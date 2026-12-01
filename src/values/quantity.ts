@@ -273,6 +273,21 @@ function lastDigitWorth(value: Decimal, unit: CanonicalUnit): Decimal {
   return new Decimal(1n, value.scale).multiply(unit.factor)
 }
 
+/**
+ * The calendar word for a calendar duration's value, singular only for
+ * exactly 1: `1 day`, `4 days`. Used where the duration came from a UCUM
+ * time code, which has no word of its own.
+ */
+export function calendarWordFor(quantity: QuantityValue): string {
+  const singular = normalizeCalendarUnit(quantity.unit)
+  const unit = CALENDAR_UNITS[singular]
+  /* v8 ignore next 3 -- coerceQuantity only produces calendar words */
+  if (unit === undefined) {
+    return quantity.unit
+  }
+  return quantity.value.equals(new Decimal(1n, 0)) ? singular : unit.plural
+}
+
 /** A calendar duration as its loose UCUM twin (`1 year` → `1 'a'`); UCUM passes through. */
 export function calendarToUcumLoose(quantity: QuantityValue): QuantityValue {
   return asUcum(quantity)
