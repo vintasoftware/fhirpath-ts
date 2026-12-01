@@ -534,6 +534,66 @@ describe('quantity arithmetic', () => {
   })
 })
 
+describe('a FHIR Quantity with a comparator', () => {
+  // FHIR marks comparator as a modifier: `<5 'mg'` is an amount below 5 mg.
+  const observation = {
+    resourceType: 'Observation',
+    status: 'final',
+    code: { text: 'level' },
+    valueQuantity: { value: 5, comparator: '<', unit: 'mg', system: 'http://unitsofmeasure.org', code: 'mg' },
+  }
+  const run = (expression: string) => evaluate(expression, observation, { model: r4Model })
+
+  it.each([
+    "Observation.value = 5 'mg'",
+    "Observation.value != 5 'mg'",
+    "Observation.value ~ 5 'mg'",
+    'Observation.value = Observation.value',
+    "Observation.value < 6 'mg'",
+    'Observation.value * 2',
+    '@2020-01-01 + Observation.value',
+    'Observation.value.abs()',
+    'Observation.value.sum()',
+    "Observation.value.comparable(5 'mg')",
+    'Observation.value.toQuantity()',
+    'Observation.value.convertsToQuantity()',
+    'Observation.value.toString()',
+    'Observation.value.convertsToString()',
+  ])('%s throws instead of reading the bare value', expression => {
+    expect(() => run(expression)).toThrow(
+      new FhirPathRuntimeError('Cannot use a FHIR.Quantity that has a comparator as a quantity')
+    )
+  })
+
+  it.each([
+    ['Observation.value.value', [5]],
+    ['Observation.value.comparator', ['<']],
+    ['Observation.value is Quantity', [true]],
+    ["Observation.value.ofType(Quantity).where(comparator.empty()) < 6 'mg'", []],
+    ['Observation.value.distinct().count()', [1]],
+    ['(Observation.value | Observation.value).count()', [1]],
+    ['Observation.value.union(Observation.code).count()', [2]],
+    ['Observation.value in Observation.value', [true]],
+    ["5 'mg' in Observation.value", [false]],
+    ['Observation.value.subsetOf(Observation.value)', [true]],
+    ['Observation.descendants().where($this is Quantity).count()', [1]],
+    ['Observation.repeat(children()).comparator', ['<']],
+  ])('%s -> %j', (expression, expected) => {
+    expect(run(expression)).toEqual(expected)
+  })
+
+  it('names the Quantity type, never the comparator', () => {
+    const condition = {
+      resourceType: 'Condition',
+      subject: { reference: 'Patient/p1' },
+      onsetAge: { value: 18, comparator: '>=', unit: 'a', system: 'http://unitsofmeasure.org', code: 'a' },
+    }
+    expect(() => evaluate('Condition.onset > 10 years', condition, { model: r4Model })).toThrow(
+      new FhirPathRuntimeError('Cannot use a FHIR.Age that has a comparator as a quantity')
+    )
+  })
+})
+
 describe('Long arithmetic through environment values', () => {
   it('keeps Long-ness for integral results', () => {
     expect(evaluate('%a + %b', undefined, { env: { a: 5n, b: 2n } })).toEqual([7n])

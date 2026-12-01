@@ -1,6 +1,6 @@
 import { FhirPathRuntimeError } from '../../errors.ts'
 import { SYSTEM_BOOLEAN, type TypedValue } from '../../values/typed-value.ts'
-import { distinctItems, pairEquals } from './equality.ts'
+import { distinctItems, itemEquals } from './equality.ts'
 import type { BinaryOperatorTable } from './index.ts'
 
 /** Merge with duplicate elimination using `=` semantics (spec "| (union collections)" / `union()`). */
@@ -17,7 +17,7 @@ function inOperator(_context: unknown, left: TypedValue[], right: TypedValue[]):
     throw new FhirPathRuntimeError("The left operand of 'in' must have at most one item")
   }
   const item = left[0] as TypedValue
-  const found = right.some(candidate => pairEquals(item, candidate) === true)
+  const found = right.some(candidate => itemEquals(item, candidate))
   return [{ type: SYSTEM_BOOLEAN, value: found }]
 }
 

@@ -1,3 +1,4 @@
+import { FhirPathRuntimeError } from '../errors.ts'
 import { Decimal } from './decimal.ts'
 import { asNumeric } from './numeric.ts'
 import { type QuantityValue, SYSTEM_QUANTITY, type TypedValue, typeLocalName } from './typed-value.ts'
@@ -85,6 +86,19 @@ export function isFhirQuantityType(localName: string): boolean {
 }
 
 /**
+ * True for a FHIR Quantity with a comparator. FHIR marks `comparator` as a
+ * modifier: `<5 'mg'` is an amount below 5 mg, which no System.Quantity holds,
+ * so `coerceQuantity` refuses it.
+ */
+export function hasComparator(item: TypedValue): boolean {
+  if (!(item.type.startsWith('FHIR.') && FHIR_QUANTITY_TYPES.has(typeLocalName(item.type)))) {
+    return false
+  }
+  const raw = item.value as { comparator?: unknown } | null
+  return typeof raw === 'object' && raw !== null && raw.comparator !== undefined
+}
+
+/**
  * A System.Quantity as FHIR Quantity JSON with a UCUM code. A calendar duration
  * keeps its word as the unit and takes its UCUM twin as the code, so
  * `coerceQuantity` reads it back as the same duration.
@@ -98,7 +112,11 @@ export function toFhirQuantity(quantity: QuantityValue): { value: number; unit: 
   }
 }
 
-/** Read a TypedValue as a quantity: System.Quantity directly, FHIR Quantity objects by value+code/unit. */
+/**
+ * Read a TypedValue as a quantity: System.Quantity directly, FHIR Quantity
+ * objects by value+code/unit. Throws for a FHIR Quantity with a comparator
+ * (`hasComparator`), as fhirpath.js does.
+ */
 export function coerceQuantity(item: TypedValue): QuantityValue | undefined {
   if (item.type === SYSTEM_QUANTITY) {
     return item.value as QuantityValue
@@ -113,6 +131,9 @@ export function coerceQuantity(item: TypedValue): QuantityValue | undefined {
   const value = Decimal.fromNumber(raw.value)
   if (!value) {
     return undefined
+  }
+  if (hasComparator(item)) {
+    throw new FhirPathRuntimeError(`Cannot use a ${item.type} that has a comparator as a quantity`)
   }
   if (raw.system === UCUM_SYSTEM && typeof raw.code === 'string' && UCUM_TIME_TO_CALENDAR[raw.code] !== undefined) {
     return { value, unit: UCUM_TIME_TO_CALENDAR[raw.code] as string, calendar: true }
