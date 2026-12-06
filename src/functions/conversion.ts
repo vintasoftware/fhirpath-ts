@@ -6,7 +6,7 @@ import { singleton, wrapBoolean } from '../values/collection.ts'
 import { Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
 import { LONG_MAX, LONG_MIN } from '../values/numeric.ts'
-import { calendarToUcumLoose, coerceQuantity, convertQuantity } from '../values/quantity.ts'
+import { calendarWordFor, coerceQuantity, convertQuantity } from '../values/quantity.ts'
 import {
   isInteger32,
   type QuantityValue,
@@ -221,14 +221,16 @@ export function valueToString(item: TypedValue): string | undefined {
         : `${quantity.value.toString()} '${quantity.unit}'`
     }
     default: {
-      // A FHIR Quantity converts as it does for operators, and keeps the UCUM
-      // code its data names: 4 'd' reads as 4 days but prints as 4 'd'.
+      // A FHIR Quantity converts as it does for operators. A UCUM time code
+      // reads as a calendar duration (FHIR fhirpath page, "Use of FHIR
+      // Quantity"), so 4 'd' prints as `(4 days).toString()` does: 4 days.
       const quantity = coerceQuantity(item)
       if (quantity === undefined) {
         return undefined
       }
-      const ucum = calendarToUcumLoose(quantity)
-      return `${ucum.value.toString()} '${ucum.unit}'`
+      return quantity.calendar
+        ? `${quantity.value.toString()} ${calendarWordFor(quantity)}`
+        : `${quantity.value.toString()} '${quantity.unit}'`
     }
   }
 }
