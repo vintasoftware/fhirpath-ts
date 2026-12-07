@@ -1,7 +1,7 @@
 import { childValue } from '../fhir/element-origin.ts'
 import { readModelProperty } from '../fhir/model-navigation.ts'
 import { rootTypeMatches } from '../values/type-compat.ts'
-import { toTypedValue, type TypedValue } from '../values/typed-value.ts'
+import { toTypedChild, type TypedValue } from '../values/typed-value.ts'
 import type { EvaluationContext } from './context.ts'
 
 /**
@@ -59,10 +59,10 @@ export function getProperty(item: TypedValue, name: string): TypedValue[] {
     const results: TypedValue[] = []
     for (const [index, element] of child.entries()) {
       if (element !== null && element !== undefined) {
-        results.push(childValue(toTypedValue(element), item, name, index))
+        results.push(childValue(toTypedChild(child, index, element), item, name, index))
       }
     }
     return results
   }
-  return [childValue(toTypedValue(child), item, name)]
+  return [childValue(toTypedChild(value, name, child), item, name)]
 }

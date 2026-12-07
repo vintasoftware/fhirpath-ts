@@ -3,7 +3,8 @@
 // Copyright Orangebot, Inc. and Medplum contributors. Licensed under the Apache License, Version 2.0.
 // Changes: rewritten for fhirpath-ts typed values, a collection becomes a comma-separated list as the R5
 // x-fhir-query rules say, a Coding without a system is the bare code, each value is search-escaped and
-// percent-encoded, and a value whose type has no search form is refused instead of written as JSON.
+// percent-encoded, a value whose type has no search form is refused instead of written as JSON, and a
+// FHIR Quantity's value keeps the decimal text parseFhirJson() read.
 
 /**
  * x-fhir-query (https://hl7.org/fhir/R5/fhir-xquery.html): a FHIR search
@@ -13,6 +14,7 @@
 import { FhirPathSyntaxError, FhirPathTypeError, syntaxErrorOfPart } from '../errors.ts'
 import { Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
+import { exactDecimal } from '../values/json-numbers.ts'
 import { isFhirQuantityType, toFhirQuantity } from '../values/quantity.ts'
 import { type QuantityValue, SYSTEM_QUANTITY, type TypedValue, typeLocalName } from '../values/typed-value.ts'
 import {
@@ -160,7 +162,8 @@ function searchForms(value: TypedValue): string[] {
       return typeof json['reference'] === 'string' ? [text(json['reference'])] : []
   }
   if (type !== undefined && isFhirQuantityType(type)) {
-    return [`${text(json['value'])}|${text(json['system'])}|${text(json['code'] ?? json['unit'])}`]
+    const value = exactDecimal(json, 'value', json['value']) ?? json['value']
+    return [`${text(value)}|${text(json['system'])}|${text(json['code'] ?? json['unit'])}`]
   }
   throw new FhirPathTypeError(`A ${value.type} value cannot be put in an x-fhir-query`)
 }

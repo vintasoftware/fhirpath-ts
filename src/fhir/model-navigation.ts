@@ -1,6 +1,7 @@
 import type { ModelProvider } from '../model/provider.ts'
 import { Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
+import { exactDecimal } from '../values/json-numbers.ts'
 import { FHIR_PRIMITIVE_TO_SYSTEM, OBJECT_TYPE, toTypedValue, type TypedValue } from '../values/typed-value.ts'
 import { childValue } from './element-origin.ts'
 
@@ -33,13 +34,13 @@ export function readModelProperty(model: ModelProvider, item: TypedValue, name: 
     for (const typeName of info.types) {
       const key = name + typeName.charAt(0).toUpperCase() + typeName.slice(1)
       if (record[key] !== undefined && record[key] !== null) {
-        return convertValues(record[key], record[`_${key}`], typeName, item, name)
+        return convertValues(record[key], record[`_${key}`], typeName, item, name, key)
       }
       // A choice primitive may be present through its `_field` sibling alone,
       // e.g. { _valueString: { extension: [...] } } with no valueString.
       const sibling = record[`_${key}`]
       if (sibling !== undefined && sibling !== null && isFhirPrimitiveType(typeName)) {
-        return convertValues(undefined, sibling, typeName, item, name)
+        return convertValues(undefined, sibling, typeName, item, name, key)
       }
     }
     return []
@@ -49,11 +50,11 @@ export function readModelProperty(model: ModelProvider, item: TypedValue, name: 
     // A primitive may be present through its `_field` sibling alone.
     const sibling = record[`_${name}`]
     if (sibling !== undefined && sibling !== null && isFhirPrimitiveType(info.types[0] as string)) {
-      return convertValues(undefined, sibling, info.types[0] as string, item, name)
+      return convertValues(undefined, sibling, info.types[0] as string, item, name, name)
     }
     return []
   }
-  return convertValues(raw, record[`_${name}`], info.types[0] as string, item, name)
+  return convertValues(raw, record[`_${name}`], info.types[0] as string, item, name, name)
 }
 
 /** `id` and `extension` on an already-navigated primitive come from its `_field` sibling. */
@@ -80,7 +81,8 @@ function convertValues(
   sibling: unknown,
   typeName: string,
   parent: TypedValue,
-  name: string
+  name: string,
+  jsonKey: string
 ): TypedValue[] {
   if (Array.isArray(raw) || Array.isArray(sibling)) {
     // The value and _name arrays align by index and either may be the longer one:
@@ -89,14 +91,14 @@ function convertValues(
     const siblings = Array.isArray(sibling) ? sibling : []
     const result: TypedValue[] = []
     for (let index = 0; index < Math.max(values.length, siblings.length); index++) {
-      const converted = convertSingle(values[index], siblings[index], typeName)
+      const converted = convertSingle(exactRaw(values, index, values[index], typeName), siblings[index], typeName)
       if (converted) {
         result.push(childValue(converted, parent, name, index))
       }
     }
     return result
   }
-  const converted = convertSingle(raw, sibling, typeName)
+  const converted = convertSingle(exactRaw(parent.value, jsonKey, raw, typeName), sibling, typeName)
   return converted ? [childValue(converted, parent, name)] : []
 }
 
@@ -136,6 +138,11 @@ export function convertSingle(raw: unknown, sibling: unknown, typeName: string):
   return typed
 }
 
+/** A decimal element's number as `parseFhirJson` read it, so `1.50` keeps its precision; else `raw`. */
+function exactRaw(holder: unknown, key: string | number, raw: unknown, typeName: string): unknown {
+  return FHIR_PRIMITIVE_TO_SYSTEM[typeName] === 'System.Decimal' ? (exactDecimal(holder, key, raw) ?? raw) : raw
+}
+
 function parsePrimitive(raw: unknown, systemType: string): unknown {
   if (raw === undefined || raw === null) {
     return undefined
@@ -151,6 +158,9 @@ function parsePrimitive(raw: unknown, systemType: string): unknown {
       return typeof raw === 'string' ? (Temporal.parseTime(raw) ?? raw) : raw
     }
     case 'System.Decimal': {
+      if (raw instanceof Decimal) {
+        return raw
+      }
       const parsed = typeof raw === 'number' ? Decimal.fromNumber(raw) : Decimal.fromString(String(raw))
       return parsed ?? raw
     }

@@ -28,8 +28,9 @@ export class Decimal {
     }
     let scale = fraction.length
     const exponent = exponentText === undefined ? 0 : Number.parseInt(exponentText, 10)
-    // JS numbers never stringify past e±308; a larger exponent can only come from
-    // hostile input and would allocate a giant BigInt.
+    // A JS number never stringifies past e±308, and FHIR JSON text read by
+    // parseFhirJson() rarely does; the bound keeps hostile text from allocating
+    // a giant BigInt.
     if (Math.abs(exponent) > 400) {
       return undefined
     }

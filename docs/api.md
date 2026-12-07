@@ -806,6 +806,39 @@ Tagged templates remain untyped because TypeScript does not preserve their
 literal types. The call form and `compile()` do preserve them. Without a model,
 the stateless evaluator navigates plain JSON.
 
+### Reading FHIR JSON text
+
+`JSON.parse` reads every number as a JavaScript number. That drops a decimal's
+trailing zeros and rounds it past about 17 significant digits: `1.50` reads as
+`1.5`, so its `precision()` is 1 and its boundaries are those of `1.5`. FHIR
+gives those zeros meaning. `parseFhirJson()` parses as `JSON.parse` does and
+returns the same plain JSON, but the engine reads each number as written:
+
+```ts
+import { parseFhirJson } from 'fhirpath-ts'
+import { r4 } from 'fhirpath-ts/r4'
+
+const observation = parseFhirJson(text) // valueQuantity.value is written 1.50
+r4.evaluate('Observation.value.value.precision()', observation) // [2]
+r4.evaluate('Observation.value.toString()', observation) // ["1.50 'mg'"]
+```
+
+- Decimal elements, Quantity values, and numbers read without a model keep
+  their text. Without a model, `2.0` reads as a Decimal, not an Integer.
+- An [x-fhir-query](#x-fhir-query) writes a Quantity's value as written, so
+  `1.50` keeps the precision a server searches with.
+- `evaluate()` returns a decimal result as a JavaScript number; read it with
+  `toString()` or `evaluateTyped()` to keep its digits.
+- The text belongs to the objects `parseFhirJson()` returned. A copy of them
+  (a spread, `structuredClone()`, a JSON round trip), or a number the host
+  changes, reads as the JavaScript number.
+- A number written with more than 100 characters, or with an exponent beyond
+  ±400, reads as the JavaScript number `JSON.parse` gives.
+- A runtime whose `JSON.parse` does not give a reviver each number's source
+  text reads every number as `JSON.parse` does. Node 22 and later give it.
+- Parsing costs more than `JSON.parse`: about seven times as long for a 6 MB
+  Bundle in Node 24.
+
 ## Options
 
 Engine construction and evaluation calls share most options. Per-call values
