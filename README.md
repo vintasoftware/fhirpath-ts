@@ -438,6 +438,10 @@ r4.evaluate('Patient.name.where(family.empty()).pathname()', patient)
   `%var` when a join condition needs the outer resource.
 - `env` contains plain host values. `vars` contains FHIRPath expressions evaluated
   against the input and keeps FHIRPath type information.
+- `JSON.parse` drops a decimal's trailing zeros, so `1.50` reads as `1.5` with a
+  `precision()` of 1. Parse FHIR JSON text with `parseFhirJson()` to read each
+  decimal as written; see
+  [Reading FHIR JSON text](docs/api.md#reading-fhir-json-text).
 
 ## Static checking
 

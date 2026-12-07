@@ -2,7 +2,7 @@ import { EqualityIndex } from '../engine/operators/equality.ts'
 import { childValue } from '../fhir/element-origin.ts'
 import { readModelProperty } from '../fhir/model-navigation.ts'
 import type { ModelProvider } from '../model/provider.ts'
-import { toTypedValue, type TypedValue } from '../values/typed-value.ts'
+import { toTypedChild, type TypedValue } from '../values/typed-value.ts'
 import { registerFunction } from './registry.ts'
 
 /**
@@ -35,11 +35,11 @@ export function childrenOf(item: TypedValue, model?: ModelProvider): TypedValue[
     if (Array.isArray(child)) {
       for (const [index, element] of child.entries()) {
         if (element !== null && element !== undefined) {
-          result.push(childValue(toTypedValue(element), item, key, index))
+          result.push(childValue(toTypedChild(child, index, element), item, key, index))
         }
       }
     } else {
-      result.push(childValue(toTypedValue(child), item, key))
+      result.push(childValue(toTypedChild(value, key, child), item, key))
     }
   }
   return result

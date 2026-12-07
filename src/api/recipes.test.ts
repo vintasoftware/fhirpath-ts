@@ -11,6 +11,7 @@ import {
   evaluateAsync,
   FhirPathEngine,
   type FhirTypeName,
+  parseFhirJson,
   type ReferenceResolver,
   type TerminologyProvider,
   type ViewBaseClass,
@@ -138,6 +139,14 @@ describe('README usage recipes', () => {
     const codeless = { ...weight, valueQuantity: { value: 176, unit: 'lbs' } }
     expect(r4.filter([weight, codeless], "value.ofType(Quantity).convertsToQuantity('kg')")).toEqual([weight])
     expect(r4.first("Observation.value.ofType(Quantity).toQuantity('kg').value", weight)).toBeCloseTo(79.83, 2)
+  })
+
+  it('reads FHIR JSON text with decimals as written', () => {
+    const text = `{"resourceType":"Observation","status":"final","code":{},
+      "valueQuantity":{"value":1.50,"unit":"mg","system":"http://unitsofmeasure.org","code":"mg"}}`
+    const observation = parseFhirJson(text)
+    expect(r4.evaluate('Observation.value.value.precision()', observation)).toEqual([2])
+    expect(r4.evaluate('Observation.value.toString()', observation)).toEqual(["1.50 'mg'"])
   })
 
   it('view rows straight from project()', () => {

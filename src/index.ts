@@ -53,6 +53,7 @@ export type {
 } from './api/engine.ts'
 export { BoundExpression, FhirPathEngine, recordEngines } from './api/engine.ts'
 export { evaluate, evaluateAsync } from './api/evaluate.ts'
+export { parseFhirJson } from './api/parse-fhir-json.ts'
 export type {
   ColumnOptions,
   ColumnResult,

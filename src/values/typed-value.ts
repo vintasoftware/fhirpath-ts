@@ -1,5 +1,6 @@
 import type { Temporal } from './datetime.ts'
 import { Decimal } from './decimal.ts'
+import { exactDecimal } from './json-numbers.ts'
 
 export const SYSTEM_BOOLEAN = 'System.Boolean'
 export const SYSTEM_STRING = 'System.String'
@@ -129,6 +130,14 @@ export function toTypedValue(value: unknown): TypedValue {
     return { type: `FHIR.${value.resourceType}`, value }
   }
   return { type: OBJECT_TYPE, value }
+}
+
+/**
+ * Wrap the JSON value found at `holder[key]`, as `toTypedValue` does. A number
+ * `parseFhirJson` read reads from its text, so `2.0` is the Decimal 2.0.
+ */
+export function toTypedChild(holder: object, key: string | number, value: unknown): TypedValue {
+  return toTypedValue(exactDecimal(holder, key, value) ?? value)
 }
 
 function isResource(value: unknown): value is { resourceType: string } {

@@ -9,6 +9,7 @@ import {
 } from '../../test-data/official/skip-manifest.ts'
 import { analyzeExpressionDetailed } from '../analyzer/analyze.ts'
 import { CompiledExpression } from '../api/compile.ts'
+import { parseFhirJson } from '../api/parse-fhir-json.ts'
 import { FhirPathError, FhirPathRuntimeError, FhirPathSyntaxError, FhirPathTypeError } from '../errors.ts'
 import { valueToString } from '../functions/conversion.ts'
 import { r4Model } from '../r4/index.ts'
@@ -61,7 +62,7 @@ function loadFixture(suite: SuiteName, inputfile: string): unknown {
   if (!fixtureCache.has(key)) {
     const jsonName = inputfile.replace(/\.xml$/, '.json')
     const content = readFileSync(testDataPath(`official/${suite}/fixtures/${jsonName}`), 'utf8')
-    fixtureCache.set(key, JSON.parse(content))
+    fixtureCache.set(key, parseFhirJson(content))
   }
   return fixtureCache.get(key)
 }

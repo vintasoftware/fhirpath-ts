@@ -8,6 +8,15 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ## Unreleased
 
+### Added
+
+- `parseFhirJson(text)` parses FHIR JSON as `JSON.parse` does and keeps the
+  text of each number, so a decimal reads as written: `1.50` keeps its
+  precision, `toString()` gives `'1.50'`, the boundaries are `1.495` and
+  `1.505`, and a Quantity goes into an x-fhir-query as `1.50|...`. The result
+  is the same plain JSON. See
+  [Reading FHIR JSON text](docs/api.md#reading-fhir-json-text).
+
 ### Fixed
 
 - With a model, a decimal element holding a value that no Decimal can hold,
