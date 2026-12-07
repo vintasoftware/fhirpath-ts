@@ -149,6 +149,18 @@ expressions that rely on that order.
 qualifiers; the official R4 and R5 suites use the `-key` form. With a qualifier, a leading minus is plain negation:
 `sort(-$this desc)` sorts numbers ascending.
 
+A FHIR Quantity without a UCUM system and code still reads as a quantity: its
+`code`, or its `unit` text when it has no code, is the unit, whatever its
+`system`. FHIR's FHIRPath page ("Use of FHIR Quantity", R4 and R5) maps a FHIR
+Quantity to a System.Quantity only when it has a UCUM code, and fhirpath.js
+converts no other. The official R4 and R5 suites compare Quantities without a
+UCUM code by their unit text (`testQuantityUnitComparison`, `testLessThan33`,
+`testLessOrEqual30`, `testGreaterThan30`), and the FHIR R6 build expects math
+that needs an unsupported unit conversion to be empty rather than an error. The
+engine follows the suites, so `{ value: 5, unit: 'mg' }` is less than a UCUM
+`6 'mg'`, and a code from another system, such as `min`, converts as the UCUM
+unit of the same name.
+
 ## Property and differential tests
 
 The Smart Forms adapter's offline probes run with
