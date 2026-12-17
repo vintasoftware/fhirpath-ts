@@ -152,9 +152,27 @@ export function toTypedValue(value: unknown): TypedValue {
     return { type: SYSTEM_DECIMAL, value }
   }
   if (isResource(value)) {
-    return { type: `FHIR.${value.resourceType}`, value }
+    return { type: resourceTypeName(value.resourceType), value }
   }
   return { type: OBJECT_TYPE, value }
+}
+
+const resourceTypeNames = new Map<string, string>()
+
+/**
+ * `FHIR.<resourceType>`, one string per resource type, so each wrapped resource
+ * shares it rather than building its own. The data names the types, so a cap
+ * bounds how many are kept.
+ */
+function resourceTypeName(resourceType: string): string {
+  let name = resourceTypeNames.get(resourceType)
+  if (name === undefined) {
+    name = `FHIR.${resourceType}`
+    if (resourceTypeNames.size < MAX_CACHED_TYPES) {
+      resourceTypeNames.set(resourceType, name)
+    }
+  }
+  return name
 }
 
 function isResource(value: unknown): value is { resourceType: string } {
@@ -182,7 +200,13 @@ export function toCollection(value: unknown): TypedValue[] {
  * no item; `evaluateTyped()` keeps it.
  */
 export function unwrapAll(collection: readonly TypedValue[]): unknown[] {
-  return collection.filter(item => item.value !== undefined).map(unwrap)
+  const values: unknown[] = []
+  for (const item of collection) {
+    if (item.value !== undefined) {
+      values.push(unwrap(item))
+    }
+  }
+  return values
 }
 
 /** Unwrap one item: internal value objects become plain JS values. */

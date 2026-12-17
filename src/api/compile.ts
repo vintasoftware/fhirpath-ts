@@ -526,7 +526,7 @@ export class ContextFactory implements HostTables {
     return this.#functionTable
   }
 
-  create(root: TypedValue[], extraEnv?: Record<string, unknown>, async?: AsyncServices): EvaluationContext {
+  create(root: TypedValue[], extraEnv?: NameTable<TypedValue[]>, async?: AsyncServices): EvaluationContext {
     if (async === undefined && this.#asyncOnly !== undefined) {
       throw new FhirPathTypeError(
         `options.${this.#asyncOnly} is only accepted by evaluateAsync() and evaluateTypedAsync()`
@@ -536,7 +536,7 @@ export class ContextFactory implements HostTables {
     const context = contextOver({
       root,
       tables: this,
-      extraEnv: extraEnv === undefined ? undefined : envCollections(extraEnv),
+      extraEnv,
       model: options?.model,
       async,
       now: options?.now,

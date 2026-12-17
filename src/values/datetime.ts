@@ -204,35 +204,35 @@ export class Temporal {
   }
 
   toString(): string {
-    const parts: string[] = []
+    let text = ''
     if (this.year !== undefined) {
-      parts.push(pad4(this.year))
+      text += pad4(this.year)
       if (this.month !== undefined) {
-        parts.push(`-${pad2(this.month)}`)
+        text += `-${pad2(this.month)}`
         if (this.day !== undefined) {
-          parts.push(`-${pad2(this.day)}`)
+          text += `-${pad2(this.day)}`
         }
       }
     }
     if (this.kind === 'dateTime' && this.hour !== undefined) {
-      parts.push('T')
+      text += 'T'
     }
     if (this.hour !== undefined) {
-      parts.push(pad2(this.hour))
+      text += pad2(this.hour)
       if (this.minute !== undefined) {
-        parts.push(`:${pad2(this.minute)}`)
+        text += `:${pad2(this.minute)}`
         if (this.second !== undefined) {
-          parts.push(`:${pad2(this.second)}`)
+          text += `:${pad2(this.second)}`
           if (this.fraction !== undefined) {
-            parts.push(`.${this.fraction}`)
+            text += `.${this.fraction}`
           }
         }
       }
       if (this.timezoneOffsetMinutes !== undefined) {
-        parts.push(formatTimezone(this.timezoneOffsetMinutes))
+        text += formatTimezone(this.timezoneOffsetMinutes)
       }
     }
-    return parts.join('')
+    return text
   }
 
   /** Literal form including the `@` (and `@T` for times); used when printing values. */
@@ -255,7 +255,18 @@ export const GREGORIAN_UTC_YEAR_OFFSET = 400
 
 /** Days in a month (1-based), correct across the full FHIRPath year range. */
 export function daysInMonth(year: number, month: number): number {
+  // The common case, a whole month of a four-digit year, without building a Date.
+  if (Number.isInteger(month) && month >= 1 && month <= 12 && Number.isInteger(year) && year >= 0 && year <= 9999) {
+    return month === 2 ? (isLeapYear(year) ? 29 : 28) : (DAYS_IN_MONTH[month - 1] as number)
+  }
   return new Date(Date.UTC(year + GREGORIAN_UTC_YEAR_OFFSET, month, 0)).getUTCDate()
+}
+
+const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+/** The proleptic Gregorian leap rule, which `Date.UTC` follows. */
+function isLeapYear(year: number): boolean {
+  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
 }
 
 function inRange(value: number | undefined, min: number, max: number): boolean {

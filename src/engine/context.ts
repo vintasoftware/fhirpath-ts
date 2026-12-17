@@ -287,11 +287,30 @@ export function bareEnvironmentName(name: string): string {
  * spellings as one namespace. Later entries win on the same bare name.
  */
 export function normalizeEnvKeys<T>(env: Readonly<Record<string, T>> | undefined): Record<string, T> {
+  return normalizedRecord(Object.entries(env ?? {}))
+}
+
+function normalizedRecord<T>(entries: readonly (readonly [string, T])[]): Record<string, T> {
   const normalized: Record<string, T> = {}
-  for (const [name, value] of Object.entries(env ?? {})) {
+  for (const [name, value] of entries) {
     normalized[bareEnvironmentName(name)] = value
   }
   return normalized
+}
+
+/**
+ * The entries `Object.entries(normalizeEnvKeys(env))` gives. Entries whose
+ * names have no `%` to strip are already that, unless one is `__proto__`,
+ * which a normalized record cannot hold as its own key.
+ */
+function normalizedEntries<T>(env: Readonly<Record<string, T>> | undefined): readonly (readonly [string, T])[] {
+  const entries = Object.entries(env ?? {})
+  for (const [name] of entries) {
+    if (name.charCodeAt(0) === 37 || name === '__proto__') {
+      return Object.entries(normalizedRecord(entries))
+    }
+  }
+  return entries
 }
 
 /**
@@ -322,7 +341,7 @@ export function envCollection(name: string, value: unknown): TypedValue[] {
  */
 export function envCollections(env: Record<string, unknown> | undefined): NameTable<TypedValue[]> {
   const collections = new Map<string, TypedValue[]>()
-  for (const [name, value] of Object.entries(normalizeEnvKeys(env))) {
+  for (const [name, value] of normalizedEntries(env)) {
     collections.set(name, envCollection(name, value))
   }
   return collections.size === 0 ? EMPTY_TABLE : collections

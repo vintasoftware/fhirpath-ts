@@ -1,4 +1,4 @@
-import { type EvaluationContext, scopeFor } from '../engine/context.ts'
+import { envCollection, type EvaluationContext, scopeFor } from '../engine/context.ts'
 import { evaluateNode } from '../engine/evaluator.ts'
 import { FhirPathRuntimeError, ProjectionRowError } from '../errors.ts'
 import type { R4TypeOf } from '../r4/generated/type-maps.ts'
@@ -349,15 +349,18 @@ export function projectRows(
     rowErrors?.checkSubject?.(subject, index)
     const root = toCollection(subject)
     const at: RowPosition = { index, total }
-    const rowEnv = { rowIndex: index, rowTotal: total }
     if (options.strict === true) {
-      const strictOptions = { ...options, env: { ...options.env, ...rowEnv } }
+      const strictOptions = { ...options, env: { ...options.env, rowIndex: index, rowTotal: total } }
       for (const [name, plannedColumn] of planned) {
         column = name
         assertStrictExpression(plannedColumn.ast, root, strictOptions)
       }
       column = undefined
     }
+    const rowEnv = new Map([
+      ['rowIndex', envCollection('rowIndex', index)],
+      ['rowTotal', envCollection('rowTotal', total)],
+    ])
     const context = contexts.create(root, rowEnv)
     const values: unknown[] = []
     for (const [name, plannedColumn] of planned) {
