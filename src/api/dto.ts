@@ -707,12 +707,11 @@ export interface DtoDefinition {
   readonly callerEnvNames: readonly string[]
   /** Static types for the caller environment, when declared. */
   readonly callerEnvTypes: FhirpathTypeDeclarations | undefined
-}
-
-type DtoBaseDefinition = Omit<DtoDefinition, 'columns' | 'columnRoots' | 'collected'> & {
   /** The `base` option, whose definition supplies the inherited columns' roots. */
   readonly base: DtoClass | undefined
 }
+
+type DtoBaseDefinition = Omit<DtoDefinition, 'columns' | 'columnRoots' | 'collected'>
 
 /** The normalized options a `defineDto()` base was created with. */
 const bases = new WeakMap<object, DtoBaseDefinition>()
@@ -1031,6 +1030,18 @@ interface ColumnFunctionSet {
 /** Function sets already built, one per definition. */
 const functionSets = new WeakMap<DtoDefinition, ColumnFunctionSet>()
 
+/** The class and column each column function was made from. */
+const columnOrigins = new WeakMap<object, { dto: DtoClass; column: string }>()
+
+/**
+ * Which DTO column a function-table entry is, or undefined for a function the
+ * host supplied. The column compiler reads it to call the column's compiled
+ * form.
+ */
+export function columnOrigin(fn: object): { dto: DtoClass; column: string } | undefined {
+  return columnOrigins.get(fn)
+}
+
 /**
  * The functions a DTO's column bodies call: its defining engine's, with a
  * registered DTO's own columns added the way `register()` adds them. Fixed with
@@ -1048,7 +1059,9 @@ function columnFunctionSet(dto: DtoClass, compile: Compiler): ColumnFunctionSet 
   const own: Record<string, ColumnCustomFunction> = {}
   if (definition.kind === 'dto') {
     for (const [name, spec] of Object.entries(definition.columns)) {
-      own[name] = columnFunction(spec, compile, definition, table)
+      const column = columnFunction(spec, compile, definition, table)
+      columnOrigins.set(column, { dto, column: name })
+      own[name] = column
     }
     addColumns(table, dto, own, definition.engine.defaults.model)
   }

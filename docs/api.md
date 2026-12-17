@@ -14,6 +14,8 @@ common behavior that affects application code.
 | `fhirpath-ts/sites` | TypeScript AST expression-site finder |
 | `fhirpath-ts/sdc` | SDC `%questionnaire`, `%qitem`, and item contexts |
 | `fhirpath-ts/medplum` | Terminology provider and reference resolver over a Medplum client |
+| `fhirpath-ts/vite` | Build plugin that compiles DTO columns to JavaScript; see [Precompiled DTOs](precompiled-dtos.md) |
+| `fhirpath-ts/precompiled` | The runtime compiled DTO modules import; the plugin adds the import |
 
 Use the bound R4 engine for most application code:
 

@@ -160,7 +160,7 @@ export interface RuntimeAnalyzeOptions extends Omit<AnalyzeOptions, 'variables' 
  * means unknown and pauses checks that need that fact. `single` is true for at
  * most one item, false for a possible collection, and undefined when unknown.
  */
-interface StaticState {
+export interface StaticState {
   types: string[] | undefined
   single: boolean | undefined
   /** True: ordered. False: unordered. Undefined: ordering is unknown. */
@@ -451,14 +451,54 @@ export function withoutEvaluationValues(options: AnalyzeOptions): Omit<AnalyzeOp
 function analyzeAstDetailed(
   ast: AstNode,
   options?: AnalyzeOptions | RuntimeAnalyzeOptions,
-  root?: AnalyzerRoot
+  root?: AnalyzerRoot,
+  observe?: NodeObserver
 ): AnalysisDetails {
-  const analyzer = new Analyzer(options, root)
+  const analyzer = new Analyzer(options, root, observe)
   const state = analyzer.walk(ast, analyzer.rootState(), emptyScope())
   return {
     diagnostics: analyzer.diagnostics,
     elementDependencies: [...analyzer.dependencies],
     result: { types: state.types, single: state.single, ordered: state.ordered },
+  }
+}
+
+/** What the analyzer knew at one node: the focus it was read on and what it yields. */
+export interface NodeStates {
+  input: StaticState
+  result: StaticState
+}
+
+type NodeObserver = (node: AstNode, input: StaticState, result: StaticState) => void
+
+/**
+ * `analyzeExpressionDetailed` for a parsed expression, plus the states of each
+ * of its nodes. The column compiler reads them to choose typed code. A node the
+ * analyzer reads more than once keeps the union of what it saw.
+ */
+export function analyzeAstStates(
+  ast: AstNode,
+  options?: AnalyzeOptions
+): AnalysisDetails & { states: Map<AstNode, NodeStates> } {
+  const states = new Map<AstNode, NodeStates>()
+  const details = analyzeAstDetailed(ast, withEvaluationVariables(options), undefined, (node, input, result) => {
+    const seen = states.get(node)
+    states.set(
+      node,
+      seen === undefined
+        ? { input, result }
+        : { input: unionOfStates(seen.input, input), result: unionOfStates(seen.result, result) }
+    )
+  })
+  return { ...details, states }
+}
+
+/** The state that covers both: every candidate type, and a fact only when both agree on it. */
+function unionOfStates(a: StaticState, b: StaticState): StaticState {
+  return {
+    types: a.types === undefined || b.types === undefined ? undefined : [...new Set([...a.types, ...b.types])],
+    single: a.single === b.single ? a.single : a.single === undefined || b.single === undefined ? undefined : false,
+    ordered: a.ordered === b.ordered ? a.ordered : undefined,
   }
 }
 
@@ -488,6 +528,8 @@ class Analyzer {
   /** Inside repeatedItems()'s exploratory walks, which read an unknown element as empty, as the runtime does. */
   private exploringRepeat = 0
   private readonly reportUnchecked: boolean
+  /** Told each node's focus and result as the walk leaves it. */
+  private readonly observe: NodeObserver | undefined
   /** The root focus, one object so a walk can tell it is analyzing the focus itself. */
   private readonly rootFocus: StaticState
   private readonly focusTypeRules: FocusTypeRules = {
@@ -496,7 +538,12 @@ class Analyzer {
     isSubtypeOf: (type, base) => this.model?.isSubtypeOf(type, base) === true,
   }
 
-  constructor(options: AnalyzeOptions | RuntimeAnalyzeOptions | undefined, root: AnalyzerRoot | undefined) {
+  constructor(
+    options: AnalyzeOptions | RuntimeAnalyzeOptions | undefined,
+    root: AnalyzerRoot | undefined,
+    observe?: NodeObserver
+  ) {
+    this.observe = observe
     this.model = options?.model
     this.runtime = root !== undefined
     this.reportUnchecked = options?.reportUnchecked === true
@@ -566,6 +613,12 @@ class Analyzer {
   }
 
   walk(node: AstNode, input: StaticState, scope: VariableScope): StaticState {
+    const result = this.walkNode(node, input, scope)
+    this.observe?.(node, input, result)
+    return result
+  }
+
+  private walkNode(node: AstNode, input: StaticState, scope: VariableScope): StaticState {
     switch (node.kind) {
       case 'null':
         // The empty literal `{}` is statically at most one item, so it satisfies
@@ -954,6 +1007,14 @@ class Analyzer {
     const expressionResult = this.expressionFunctionResult(node.name, custom, input, scope)
     if (expressionResult !== undefined) {
       return callResult(expressionResult, this.runtime)
+    }
+    const extension =
+      node.name === 'extension' && this.observe !== undefined ? this.model?.resolveType('Extension') : undefined
+    if (extension !== undefined) {
+      // The runtime types every extension() result as the model's Extension. The
+      // signature leaves it unknown, which the checks keep; a reader of the
+      // per-node states needs the type to follow the path after the call.
+      return { types: [extension], single: false, ordered: input.ordered }
     }
     return callResult(applyResultRule(signature.result, input, argStates), this.runtime)
   }

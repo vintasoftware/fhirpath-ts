@@ -106,6 +106,55 @@ export function analyzeEngineDtos(
  * analyzer result.
  */
 export function analyzeDto(dto: DtoClass, options?: AnalyzeDtoOptions): DtoDiagnostic[] {
+  const diagnostics: DtoDiagnostic[] = []
+  forEachDtoExpression(dto, options, ({ member, expression, column, options: perExpression }) => {
+    const { diagnostics: found, result } = analyzeExpressionDetailed(expression, perExpression)
+    for (const diagnostic of found) {
+      diagnostics.push({ member, expression, ...diagnostic })
+    }
+    const mismatch = column === undefined ? undefined : declaredTypeMismatch(column, result.types, perExpression)
+    if (mismatch !== undefined) {
+      // The conflicting field declaration is outside the expression, so mark the whole expression.
+      diagnostics.push({
+        member,
+        expression,
+        severity: 'error',
+        code: 'column-type',
+        message: mismatch,
+        span: { start: 0, end: expression.length, line: 1, column: 1 },
+      })
+    }
+    return result
+  })
+  return diagnostics
+}
+
+/** One expression of a DTO, with everything `analyzeDto` analyzes it with. */
+export interface DtoExpression {
+  /** The column field name, or `vars.<name>` for a DTO var. */
+  member: string
+  expression: string
+  /** The column, for a column's expression. */
+  column?: ColumnSpec
+  /** The DTO's engine context, the root the expression is checked on, and the variables bound before it. */
+  options: AnalyzeOptions
+}
+
+/**
+ * Visits a DTO's var and column expressions in the order `analyzeDto` checks
+ * them. A var's visit returns its inferred result, which later expressions
+ * read the var as. `analyzeDto` and the column compiler (`src/precompile`)
+ * share this, so compiled columns are typed exactly as the checker types them.
+ */
+export function forEachDtoExpression(
+  dto: DtoClass,
+  options: AnalyzeDtoOptions | undefined,
+  visit: (expression: DtoExpression) => {
+    types: string[] | undefined
+    single: boolean | undefined
+    ordered: boolean | undefined
+  }
+): void {
   const definition = dtoDefinition(dto)
   const { engine, ...caller } = options ?? {}
   const context = contextOf(engine ?? definingContext(dto, definition), caller)
@@ -120,37 +169,17 @@ export function analyzeDto(dto: DtoClass, options?: AnalyzeDtoOptions): DtoDiagn
     ...analyzerEnvironmentVariables(definition.env, undefined, context.model),
     ...analyzerVariables(undefined, definition.callerEnvTypes),
   }
-  const diagnostics: DtoDiagnostic[] = []
-  const analyze = (
-    member: string,
-    expression: string,
-    column?: ColumnSpec,
-    root: string = definition.fhirType
-  ): { types: string[] | undefined; single: boolean | undefined; ordered: boolean | undefined } => {
-    const inputType = context.inputType ?? root
-    const perExpression: AnalyzeOptions = {
-      ...context,
-      inputType,
-      variables: { ...callerNames, ...context.variables, ...declared, ...PROJECT_ROW_VARIABLES },
-    }
-    const { diagnostics: found, result } = analyzeExpressionDetailed(expression, perExpression)
-    for (const diagnostic of found) {
-      diagnostics.push({ member, expression, ...diagnostic })
-    }
-    const mismatch = column === undefined ? undefined : declaredTypeMismatch(column, result.types, context)
-    if (mismatch !== undefined) {
-      // The conflicting field declaration is outside the expression, so mark the whole expression.
-      diagnostics.push({
-        member,
-        expression,
-        severity: 'error',
-        code: 'column-type',
-        message: mismatch,
-        span: { start: 0, end: expression.length, line: 1, column: 1 },
-      })
-    }
-    return result
-  }
+  const analyze = (member: string, expression: string, column?: ColumnSpec, root: string = definition.fhirType) =>
+    visit({
+      member,
+      expression,
+      ...(column !== undefined && { column }),
+      options: {
+        ...context,
+        inputType: context.inputType ?? root,
+        variables: { ...callerNames, ...context.variables, ...declared, ...PROJECT_ROW_VARIABLES },
+      },
+    })
   for (const [name, value] of Object.entries(definition.vars ?? {})) {
     const source = typeof value === 'string' ? value : sourceOf(value)
     if (source !== undefined) {
@@ -171,7 +200,6 @@ export function analyzeDto(dto: DtoClass, options?: AnalyzeDtoOptions): DtoDiagn
   for (const [name, spec] of Object.entries(definition.columns)) {
     analyze(name, expressionOf(spec), spec, definition.columnRoots[name])
   }
-  return diagnostics
 }
 
 /** The expression a column reads: a criteria's `test`, else its path. */

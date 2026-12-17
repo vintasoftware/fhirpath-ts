@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
+import { realpathSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { FhirPathEngine } from 'fhirpath-ts'
 import { analyzeExpression } from 'fhirpath-ts/analyzer'
 import plugin from 'fhirpath-ts/eslint'
 import packageMetadata from 'fhirpath-ts/package.json' with { type: 'json' }
+import * as precompiled from 'fhirpath-ts/precompiled'
 import { r4 } from 'fhirpath-ts/r4'
 import { sdcScope } from 'fhirpath-ts/sdc'
 import { createSiteFinder } from 'fhirpath-ts/sites'
+import { precompileDtos } from 'fhirpath-ts/vite'
 import ts from 'typescript'
 
 assert.equal(typeof FhirPathEngine, 'function')
@@ -26,3 +30,24 @@ const sdcResponse = { resourceType: 'QuestionnaireResponse', item: [{ linkId: 'q
 const sdcQuestionnaire = { resourceType: 'Questionnaire', item: [{ linkId: 'q', type: 'integer' }] }
 const [, item] = sdcScope(r4, sdcQuestionnaire).contexts(sdcResponse)
 assert.deepEqual(r4.evaluate('answer.value + %qitem.linkId.length()', item.context, { vars: item.vars }), [3])
+
+// The build plugin runs its worker from the built package, which imports the
+// DTO fixture through the consumer's TypeScript and compiles its column.
+const precompile = precompileDtos({ dtos: 'patient.dto.fixture.ts' })
+const hooks = {
+  error: message => {
+    throw new Error(message)
+  },
+  warn: message => {
+    throw new Error(message)
+  },
+  resolve: () => Promise.resolve(null),
+}
+precompile.buildStart.call(hooks)
+const fixture = realpathSync(join(process.cwd(), 'patient.dto.fixture.ts'))
+const compiled = precompile.transform.call(hooks, '', fixture)
+assert.match(compiled.code, /from "fhirpath-ts\/precompiled";/)
+assert.match(compiled.code, /\$fp_defineCompiled\(PatientRow, /)
+for (const helper of compiled.code.matchAll(/(\w+) as \$fp_/g)) {
+  assert.equal(typeof precompiled[helper[1]], 'function', helper[1])
+}

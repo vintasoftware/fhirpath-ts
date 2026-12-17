@@ -1,0 +1,1127 @@
+import { describe, expect, it } from 'vitest'
+
+import type { DtoClass } from '../api/dto.ts'
+import { FhirPathEngine } from '../api/engine.ts'
+import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
+import type { ModelProvider } from '../model/provider.ts'
+import * as runtime from '../precompiled/index.ts'
+import { r4, r4Model } from '../r4/index.ts'
+import { type CompiledClass, DtoCompiler, HELPER_PREFIX } from './dto.ts'
+import { moduleAppendix } from './modules.ts'
+
+/**
+ * What a DTO module imports. Every test declares its classes twice from one
+ * function: on the engine, and on the precompiled runtime that a build points
+ * the same imports at.
+ */
+interface Lib {
+  FhirPathEngine: typeof FhirPathEngine
+  r4Model: typeof r4Model
+  r4: typeof r4
+}
+
+const ENGINE: Lib = { FhirPathEngine, r4Model, r4 }
+const PRECOMPILED = {
+  FhirPathEngine: runtime.FhirPathEngine,
+  r4Model: runtime.r4Model,
+  r4: runtime.r4,
+} as unknown as Lib
+
+type Classes = Record<string, object>
+type From = (input: unknown, options?: unknown) => unknown
+
+/** Runs the compiled source the way a module does: each helper bound under its import name. */
+function attach(cls: object, compiled: CompiledClass): void {
+  const names = compiled.helpers.map(name => HELPER_PREFIX + name)
+  const values = compiled.helpers.map(name => (runtime as unknown as Record<string, unknown>)[name])
+  // The source is the compiler's own output for the classes of this file.
+
+  const build = new Function(...names, `return ${compiled.code}`)(...values) as Parameters<
+    typeof runtime.defineCompiled
+  >[1]
+  runtime.defineCompiled(cls, build)
+}
+
+/** Declares the classes on both sides and attaches the compiled columns to the precompiled ones. */
+function both<T extends Classes>(
+  declare: (lib: Lib) => T
+): { engine: T; precompiled: T; code: Record<keyof T, string> } {
+  const engine = declare(ENGINE)
+  const precompiled = declare(PRECOMPILED)
+  const compiler = new DtoCompiler()
+  const code: Record<string, string> = {}
+  for (const [name, cls] of Object.entries(engine)) {
+    const result = compiler.compile(cls as DtoClass)
+    expect(result.unsupported).toEqual([])
+    const compiled = result.compiled as CompiledClass
+    attach(precompiled[name] as object, compiled)
+    code[name] = compiled.code
+  }
+  return { engine, precompiled, code: code as Record<keyof T, string> }
+}
+
+/** A projection's rows as plain objects, or the error it threw. */
+function outcome(cls: object, input: unknown, options?: unknown): unknown {
+  try {
+    const result = (cls as { from: From }).from(input, options)
+    return Array.isArray(result) ? result.map((row: object) => ({ ...row })) : { ...(result as object) }
+  } catch (error) {
+    const { name, message, cause } = error as Error
+    return { name, message, cause: cause instanceof Error ? `${cause.name}: ${cause.message}` : undefined }
+  }
+}
+
+const TIER_URL = 'http://example.org/fhir/StructureDefinition/tier'
+
+const amy = {
+  resourceType: 'Patient',
+  id: 'amy',
+  meta: { lastUpdated: '2026-01-15T12:00:00.120-03:00' },
+  active: true,
+  gender: 'female',
+  birthDate: '1987-02-20',
+  multipleBirthInteger: 2,
+  name: [
+    { use: 'official', family: 'Shaw', given: ['Amy', 'Valerie'] },
+    { use: 'nickname', text: '  Ames ', given: ['Ames'] },
+    { use: 'maiden', family: 'Stone', given: ['Amy'] },
+  ],
+  telecom: [
+    { system: 'phone', value: '555-0100', rank: 2 },
+    { system: 'email', value: 'amy@example.org', rank: 1 },
+  ],
+  // Two equal addresses that are different objects, and one that differs.
+  address: [
+    { city: 'Recife', line: ['1 Main St', 'Apt 2'] },
+    { city: 'Recife', line: ['1 Main St', 'Apt 2'] },
+    { city: 'Olinda', line: ['9 Side St'] },
+  ],
+  extension: [
+    { url: TIER_URL, valueString: 'gold' },
+    { url: 'http://example.org/fhir/StructureDefinition/score', valueInteger: 7 },
+  ],
+  contained: [
+    { resourceType: 'Organization', id: 'clinic', name: 'Clinic' },
+    { resourceType: 'Practitioner', id: 'doc' },
+  ],
+  generalPractitioner: [{ reference: 'Practitioner/doc', display: 'Dr. Song' }],
+  managingOrganization: { reference: '#clinic' },
+}
+const sparse = { resourceType: 'Patient', id: 'sparse' }
+const inactive = {
+  resourceType: 'Patient',
+  id: 'rory',
+  active: false,
+  gender: 'male',
+  deceasedBoolean: false,
+  name: [{ family: 'Williams', given: [] }],
+  extension: [{ url: TIER_URL, valueString: 'basic' }],
+}
+const patients = [amy, sparse, inactive]
+
+const weight = {
+  resourceType: 'Observation',
+  id: 'weight',
+  status: 'final',
+  code: { coding: [{ system: 'http://loinc.org', code: '29463-7', display: 'Body weight' }] },
+  subject: { reference: 'Patient/amy' },
+  effectiveDateTime: '2026-01-05T08:30:00Z',
+  issued: '2026-01-05T09:00:00.000Z',
+  valueQuantity: { value: 80.5, unit: 'kg', system: 'http://unitsofmeasure.org', code: 'kg' },
+  interpretation: [{ text: 'Normal' }, { coding: [{ code: 'N' }] }],
+}
+const pressure = {
+  resourceType: 'Observation',
+  id: 'pressure',
+  status: 'preliminary',
+  code: { text: 'Blood pressure', coding: [{ system: 'http://loinc.org', code: '85354-9' }] },
+  effectivePeriod: { start: '2026-01-05', end: '2026-01-06' },
+  component: [
+    { code: { coding: [{ system: 'http://loinc.org', code: '8480-6' }] }, valueQuantity: { value: 120, unit: 'mmHg' } },
+    { code: { coding: [{ system: 'http://loinc.org', code: '8462-4' }] }, valueQuantity: { value: 80, unit: 'mmHg' } },
+    { code: { text: 'Position' }, valueString: 'sitting' },
+  ],
+}
+const note = {
+  resourceType: 'Observation',
+  id: 'note',
+  status: 'final',
+  code: { text: 'Note' },
+  // A zero offset in its two other spellings: both sides return the text as written.
+  effectiveDateTime: '2026-01-06T10:00:00+00:00',
+  issued: '2026-01-06T10:00:00.120-00:00',
+  valueString: 'well',
+}
+const observations = [weight, pressure, note]
+
+/** One column of one class, so an expression that throws does not hide the others. */
+function single(
+  type: string,
+  expression: string,
+  kind: 'column' | 'criteria' = 'column'
+): (lib: Lib) => { Row: object } {
+  return lib => {
+    const engine = new lib.FhirPathEngine({
+      model: lib.r4Model,
+      env: {
+        tierUrl: TIER_URL,
+        'tier-url': TIER_URL,
+        limit: 1,
+        wanted: ['official', 'maiden'],
+        nothing: undefined,
+        none: null,
+      },
+      functions: {
+        // No signature: the result type is unknown.
+        anything: { fn: (input: unknown[]) => input },
+        // Each declaration answers an empty focus differently, so the one that ran shows.
+        describe: {
+          overloads: [
+            {
+              signature: { input: { types: ['System.String'] }, result: { types: ['System.String'] } },
+              fn: (input: unknown[]) => [input.length === 0 ? 'no text' : 'text'],
+            },
+            {
+              signature: { input: { types: ['System.Integer'] }, result: { types: ['System.String'] } },
+              fn: (input: unknown[]) => [input.length === 0 ? 'no number' : 'number'],
+            },
+          ],
+        },
+        size: { signature: { result: { types: ['System.Integer'] } }, fn: (input: unknown[]) => [input.length] },
+        long: { signature: { result: { types: ['System.Long'] } }, fn: () => [1n] },
+        mixed: { signature: { result: { types: ['System.String', 'System.Integer'] } }, fn: () => ['a', 1] },
+        amount: { signature: { result: { types: ['System.String', 'System.Quantity'] } }, fn: () => [] },
+        shout: {
+          signature: { input: { types: ['System.String'] }, result: { types: ['System.String'] } },
+          fn: (input: unknown[]) => input.map(value => String(value).toUpperCase()),
+        },
+        between: {
+          minArity: 2,
+          maxArity: 2,
+          signature: { result: { types: ['System.Integer'] } },
+          fn: (input: unknown[], low: unknown[], high: unknown[]) =>
+            input.filter(value => (value as number) >= (low[0] as number) && (value as number) <= (high[0] as number)),
+        },
+        // A host function may return nested arrays and nulls; the result is flattened as a collection.
+        nested: { fn: (input: unknown[]) => [input, [null, ['x', undefined]]] },
+      },
+    })
+    const base = engine.defineView(type as 'Patient', {
+      env: { official: 'official' },
+      vars: type === 'Patient' ? { legal: 'name.where(use = %official).first()', families: 'name.family' } : {},
+      callerEnv: { suffix: { type: 'string' } },
+    }) as unknown as new () => { column(path: string, options?: object): unknown; criteria(test: string): unknown }
+    class Row extends base {
+      value = kind === 'column' ? this.column(expression, { collection: true }) : this.criteria(expression)
+    }
+    return { Row }
+  }
+}
+
+const PATIENT_EXPRESSIONS = [
+  // Navigation
+  'id',
+  'name.given',
+  'name.family',
+  'Patient.name.family',
+  'Patient.id',
+  'address.line',
+  'address.city',
+  'generalPractitioner.reference',
+  'managingOrganization.reference',
+  'birthDate',
+  'meta.lastUpdated',
+  'multipleBirth',
+  'deceased',
+  'telecom.rank',
+  // Literals
+  '{}',
+  'true',
+  "'text'",
+  '42',
+  '-1',
+  '+2',
+  '1.5',
+  // Subsetting
+  'name.first().family',
+  'name.last().given',
+  'name.given.tail()',
+  'name.given.skip(1)',
+  'name.given.skip(%limit)',
+  'name.given.take(2)',
+  'name.given.take(0)',
+  'name[0].family',
+  'name[1].given',
+  'name[7].given',
+  'name.first().given.last()',
+  // Existence
+  'name.exists()',
+  'name.empty()',
+  'name.count()',
+  "name.exists(family = 'Shaw')",
+  'name.exists(family.exists() and given.count() > 1)',
+  'name.all(given.exists())',
+  'name.all(family.exists())',
+  'name.given.distinct()',
+  'name.given.distinct().count()',
+  'deceased.exists()',
+  'active.not()',
+  'name.empty().not()',
+  // Filtering and projection
+  "name.where(use = 'official').given.first()",
+  "name.where(use != 'official').text",
+  'name.where(family.exists()).family',
+  'name.where($index = 1).use',
+  'name.where($index > 0).use',
+  'name.select($this.family)',
+  "name.given.where($this.startsWith('A'))",
+  'name.select(given.first())',
+  'name.select(given.count())',
+  "name.select(given.join(' '))",
+  "name.select(family & ', ' & given.first())",
+  'name.select($index)',
+  "telecom.where(system = 'email').value.first()",
+  'telecom.where(rank > 1).value',
+  'telecom.where(rank >= 1).system',
+  'telecom.where(rank < 2).value',
+  'telecom.where(rank <= 1).value',
+  // Equality and membership
+  "gender = 'female'",
+  "gender != 'male'",
+  "'female' = gender",
+  'name.given = name.given',
+  "name.family = 'Shaw'",
+  "name.given != 'Amy'",
+  'active = true',
+  'name.first() = name.first()',
+  'name.first() = name.last()',
+  'name.first() != name.last()',
+  "gender in ('female' | 'other')",
+  "name.given contains 'Amy'",
+  "name.use contains 'old'",
+  'name.use.where($this in %wanted)',
+  "gender < 'male'",
+  'multipleBirth.ofType(integer) > 1',
+  // Logic
+  'active and name.exists()',
+  'active and deceased.ofType(boolean)',
+  'active or deceased.ofType(boolean)',
+  'active xor true',
+  'active implies name.empty()',
+  'deceased.ofType(boolean) implies active',
+  '(active or true) and name.exists()',
+  // Combining
+  'name.given | name.family',
+  'name.given.union(name.family)',
+  'name.given.combine(name.family)',
+  '(name.text | name.family).first()',
+  '(name.text | name.family | name.given).first()',
+  '(birthDate | meta.lastUpdated).first()',
+  'name.first() | name.last()',
+  // Strings
+  'name.first().family.lower()',
+  'name.first().family.upper()',
+  'name.where(text.exists()).first().text.trim()',
+  'name.first().family.length()',
+  "name.first().family.startsWith('Sh')",
+  "name.first().family.endsWith('w')",
+  "name.first().family.contains('ha')",
+  'name.first().family.substring(1)',
+  'name.first().family.substring(1, 2)',
+  'name.first().family.substring(9)',
+  'name.given.join()',
+  "name.given.join(', ')",
+  "name.first().family + ', ' + name.first().given.first()",
+  "name.first().family & ' ' & name.first().text",
+  "gender & ''",
+  'active.toString()',
+  'gender.toString()',
+  'multipleBirth.ofType(integer).toString()',
+  'name.count().toString()',
+  // Conditionals and variables
+  "iif(active, 'yes', 'no')",
+  'iif(name.exists(), name.first().family)',
+  "iif(gender = 'male', 'm')",
+  "name.select(iif(use = 'official', family, text))",
+  "defineVariable('first', name.first()).name.given.where($this != %first.family)",
+  "name.defineVariable('g', given).select(%g.count())",
+  "name.first().defineVariable('f').select(%f.family)",
+  // Types
+  'multipleBirth.ofType(integer)',
+  'multipleBirth.ofType(boolean)',
+  'deceased.ofType(boolean)',
+  'contained.ofType(Organization).name',
+  'contained.ofType(Practitioner).id',
+  'name.ofType(HumanName).family',
+  'name.ofType(Address)',
+  // Extensions
+  `extension('${TIER_URL}').value.ofType(string)`,
+  'extension(%tierUrl).value.ofType(string)',
+  'extension(%tierUrl).value.ofType(integer)',
+  "extension('http://example.org/none').exists()",
+  'extension.url',
+  'extension.value',
+  // Environment
+  '%context.id',
+  '%resource.gender',
+  '%rootResource.id',
+  '%sct',
+  '%loinc',
+  '%ucum',
+  '%`vs-administrative-gender`',
+  '%`ext-patient-birthPlace`',
+  '%rowIndex',
+  '%rowTotal',
+  '%tierUrl',
+  '%official',
+  '%legal.family',
+  '%families',
+  '%suffix',
+  'name.where(use = %official).first().family & %suffix',
+  // Host functions
+  'name.family.shout()',
+  'telecom.rank.between(2, 3)',
+  'name.given.nested()',
+  'gender.nested().count()',
+  'gender.anything().count()',
+  // A host function with two declarations: the focus type selects one, and an empty focus the first.
+  'gender.describe()',
+  'multipleBirth.ofType(integer).describe()',
+  // An empty focus
+  '{}.given',
+  '{}.ofType(string)',
+  '{}.value.ofType(string)',
+  "{} & 'a'",
+  '{}.lower()',
+  '{}.join()',
+  '{}.length()',
+  "{}.startsWith('a')",
+  '{}.substring(1)',
+  '{}.union(gender)',
+  'extension({}).value.ofType(string)',
+  // One item that is not a Boolean reads as true
+  '%rowIndex.not()',
+  "'x' and true",
+  "name.where('abc').count()",
+  'name.where(%rowIndex).count()',
+  'name.exists(%limit)',
+  // Complex values that are equal but not the same object
+  'address.distinct().count()',
+  'address[0] = address[1]',
+  'address[0] = address[2]',
+  'address[0] != address[2]',
+  'address[1] in address',
+  'address[2] in address.take(2)',
+  '(address | address).count()',
+  'address.line.distinct()',
+  'address[0].line = address[1].line',
+  'name.given = name.family',
+  'name.union(name).count()',
+  // An element only one of the focus types has
+  '(name | telecom).value',
+  // More operators
+  '-(1)',
+  "'a' != 'b'",
+  '1 != 1',
+  'name.exists() and telecom.exists()',
+  'name.exists() or telecom.exists()',
+  'telecom.rank.first() <= 1',
+  'telecom.rank.first() >= 2',
+  'name.take(-1).count()',
+  'name.skip(-1).count()',
+  'deceased.ofType(Patient)',
+  'name.first().iif(true, 1)',
+  "name.select(defineVariable('u', use).select(%u))",
+  '%nothing',
+  '%none',
+  'extension(%`tier-url`).value.ofType(string)',
+]
+
+const OBSERVATION_EXPRESSIONS = [
+  'value',
+  'value.ofType(Quantity)',
+  'value.ofType(Quantity).unit',
+  'value.ofType(Quantity).value',
+  'value.ofType(string)',
+  'value.ofType(CodeableConcept).text',
+  'effective',
+  'effective.ofType(dateTime)',
+  'effective.ofType(Period).start',
+  '(effective.ofType(dateTime) | effective.ofType(Period).start | issued).first()',
+  'issued',
+  'value.exists()',
+  'component.value.ofType(Quantity).value',
+  "component.where(code.coding.code = '8480-6').value.ofType(Quantity).value",
+  'component.where(value.ofType(string).exists()).code.text',
+  'component.select(code.coding.first().code | code.text)',
+  'component.value',
+  'code.coding.where(system = %loinc).code',
+  'interpretation.text | interpretation.coding.code',
+  'interpretation.where(coding.exists())',
+  "status in ('final' | 'amended')",
+  'subject.reference',
+  '(extension | component).value.ofType(string)',
+  'value.ofType(Patient)',
+]
+
+describe('precompiled columns give the engine result', () => {
+  const options = { env: { suffix: 'Jr.' } }
+
+  it.each(PATIENT_EXPRESSIONS)('Patient: %s', expression => {
+    const { engine, precompiled } = both(single('Patient', expression))
+    expect(outcome(precompiled.Row, patients, options)).toEqual(outcome(engine.Row, patients, options))
+  })
+
+  it.each(OBSERVATION_EXPRESSIONS)('Observation: %s', expression => {
+    const { engine, precompiled } = both(single('Observation', expression))
+    expect(outcome(precompiled.Row, observations)).toEqual(outcome(engine.Row, observations))
+  })
+
+  it.each([
+    'active',
+    'name.exists()',
+    "name.where(use = 'official').exists()",
+    'deceased.ofType(boolean)',
+    "gender = 'female' and active",
+    'name.given',
+    'id',
+  ])('criteria: %s', expression => {
+    const { engine, precompiled } = both(single('Patient', expression, 'criteria'))
+    for (const patient of patients) {
+      expect(outcome(precompiled.Row, patient)).toEqual(outcome(engine.Row, patient))
+    }
+  })
+
+  // Each of these throws on the first patient: the checker cannot count what a
+  // host function returns. Both sides throw the same error class and message.
+  it.each([
+    'name.single().family',
+    'name.where(given).family',
+    'name.given.take(telecom.rank)',
+    'name.family.shout().lower()',
+    'name.family.shout().length()',
+    "name.family.shout().startsWith('S')",
+    'name.first().family.startsWith(name.family.shout())',
+    'name.family.shout().substring(1)',
+    'name.first().family.substring(telecom.rank.between(1, 2))',
+    'name.family.shout() in name.family',
+    "name.family.shout() < 'B'",
+    'name.family.shout() and true',
+    'name.family.shout().not()',
+    "name.family.shout() + 'x'",
+    "name.family.shout() & 'x'",
+    'name.given.join(name.family.shout())',
+    'name.given.skip(telecom.rank.between(1, 2))',
+    'name.iif(true, 1)',
+    'name.family.shout().toString()',
+    'extension(name.family.shout()).url',
+  ])('error: %s', expression => {
+    const { engine, precompiled } = both(single('Patient', expression))
+    const expected = outcome(engine.Row, amy) as { name: string; message: string }
+    expect(expected.message).toBeDefined()
+    expect(outcome(precompiled.Row, amy)).toEqual(expected)
+  })
+})
+
+/** The first refusal the compiler gives for one column. */
+function refusal(type: string, expression: string): string | undefined {
+  const { Row } = single(type, expression)(ENGINE)
+  return new DtoCompiler().compile(Row as DtoClass).unsupported[0]?.reason
+}
+
+describe('expressions the compiler refuses', () => {
+  it.each([
+    ['birthDate < @2000-01-01', /date literal/],
+    ['birthDate = meta.lastUpdated', /'=' between/],
+    ['birthDate.toString()', /toString\(\) on/],
+    ['birthDate | meta.lastUpdated', /unless first\(\) reads it/],
+    ['telecom.rank.first() + 1', /'\+' between/],
+    ['name.count() * 2', /'\*' between/],
+    ['active is boolean', /type operator/],
+    ['multipleBirth as integer', /type operator/],
+    ["name.given.first().matches('A.*')", /translate matches\(\) with 1 argument$/],
+    ['today()', /translate today\(\)$/],
+    ['name[telecom.count()]', /indexer whose index is not an Integer literal/],
+    ['-telecom.rank.first()', /unary '-'/],
+    ['12345678901234567890', /number literal/],
+    ['1.50', /number literal/],
+    ["1 'kg'", /quantity literal/],
+    ['gender.extension', /read from a primitive/],
+    ["gender.extension('http://example.org')", /extension\(\) on a primitive/],
+    ['$total', /\$total here/],
+    ['name.select($total)', /\$total here/],
+    ['contained.ofType(DomainResource)', /only the data can tell apart/],
+    ['telecom.rank.distinct().count() > 1 and birthDate.distinct().exists()', /distinct\(\) on/],
+    ['%unbound', /the checker reports/],
+    ['name.nope', /the checker reports/],
+    ["defineVariable(gender, 'x')", /defineVariable\(\) with a name that is not a string literal/],
+    ["Patient { id: 'x' }", /instance selector/],
+    ['multipleBirth.ofType(integer).toString() + birthDate.count().toString() + (1 + 1).toString()', /'\+' between/],
+    ['anything().name', /'name' read from a value whose type is unknown/],
+    ['anything().ofType(Patient)', /ofType\(\) on a value whose type is unknown/],
+    ['name.take(anything())', /take\(\) with a count that is values of mixed or unknown type/],
+    ['name.skip({})', /skip\(\) with a count that is an empty collection/],
+    ['gender.substring(anything())', /substring\(\) with an argument that is values of mixed or unknown type/],
+    ['{} < 1', /'<' between an empty collection and Numeric values/],
+    ['birthDate < birthDate', /'<' between Temporal values and Temporal values/],
+    ['birthDate in birthDate', /'in' between Temporal values and Temporal values/],
+    ['gender.union(birthDate)', /union\(\) with Temporal values/],
+    ['birthDate.union(gender)', /union\(\) on Temporal values/],
+    ['long().size()', /size\(\) on a value with no JSON form/],
+    ['amount().size()', /size\(\) on a value with no JSON form/],
+    ["anything() & 'x'", /'&' between values of mixed or unknown type and String values/],
+    ['anything().value.ofType(string)', /'value' read from a value whose type is unknown/],
+    ["mixed() = 'a'", /'=' between values of mixed or unknown type and String values/],
+    ['mixed().ofType(string)', /ofType\(string\) after a step that mixes its types/],
+    ["gender.replace('a', 'b')", /translate replace\(\) with 2 arguments$/],
+  ])('%s', (expression, reason) => {
+    expect(refusal('Patient', expression)).toMatch(reason)
+  })
+
+  it.each(['(extension | component).value', '(extension | component).value.ofType(Attachment)'])(
+    'an element whose choice types differ between the focus types: %s',
+    expression => {
+      expect(refusal('Observation', expression)).toMatch(/'value', which the focus types define differently/)
+    }
+  )
+
+  it('names the class, the member, and the expression', () => {
+    const { Row } = single('Patient', 'today()')(ENGINE)
+    expect(new DtoCompiler().compile(Row as DtoClass)).toEqual({
+      compiled: undefined,
+      unsupported: [
+        {
+          dto: 'Row',
+          member: 'value',
+          expression: 'today()',
+          reason: 'the compiler does not translate today()',
+          span: expect.objectContaining({ start: 0 }),
+        },
+      ],
+    })
+  })
+})
+
+/** The shape of an application's DTO package: datatype DTOs registered on an engine, views with a base. */
+function library(lib: Lib) {
+  const engine = new lib.FhirPathEngine({
+    model: lib.r4Model,
+    env: { loincSystem: 'http://loinc.org' },
+    functions: {
+      codingIn: {
+        minArity: 1,
+        maxArity: 1,
+        signature: {
+          input: { types: ['CodeableConcept'] },
+          args: ['String'],
+          result: { types: ['Coding'], single: false },
+        },
+        fn: (input: unknown[], system: unknown[]) =>
+          (input as { coding?: { system?: string }[] }[]).flatMap(concept =>
+            (concept.coding ?? []).filter(coding => coding.system === system[0])
+          ),
+      },
+    },
+  })
+  class ConceptDto extends engine.defineDto('CodeableConcept') {
+    label = this.column('(text | coding.display.first() | coding.code.first()).first()')
+    hasLabel = this.criteria('label().exists()')
+  }
+  class CodingDto extends engine.defineDto('Coding') {
+    label = this.column('(display | code).first()')
+  }
+  class QuantityDto extends engine.defineDto('Quantity') {
+    amount = this.column('value.toString()')
+    text = this.column("amount() & ' ' & (unit | code).first()")
+  }
+  const fp = engine.register(ConceptDto, CodingDto, QuantityDto)
+  class ResourceRow extends fp.defineView('Resource') {
+    id = this.column('id', { required: true })
+    updated = this.column('meta.lastUpdated', { as: 'Date' })
+  }
+  class ObservationRow extends fp.defineView('Observation', {
+    base: ResourceRow,
+    env: { weightCode: '29463-7' },
+    vars: { loincCode: 'code.codingIn(%loincSystem).code', quantity: 'value.ofType(Quantity)' },
+    callerEnv: { patient: { type: 'Patient' } },
+  }) {
+    name = this.column('code.label()')
+    codingName = this.column('code.coding.label()', { collection: true })
+    firstInterpretation = this.column('interpretation.coding.first().label()', { default: 'none' })
+    named = this.criteria('code.hasLabel()')
+    isWeight = this.criteria('%loincCode = %weightCode')
+    reading = this.column('%quantity.text()')
+    status = this.column('status', { enum: ['final', 'preliminary'] })
+    statusLabel = this.column('status', { choices: { final: 'Final', preliminary: 'Draft' } })
+    parts = this.column('component.value.ofType(Quantity).text()', { collection: true })
+    patientName = this.column('%patient.name.first().family')
+    position = this.column('%rowIndex')
+    category = this.column('category.text')
+    isFirst = this.criteria('%rowIndex = 0')
+    hasMore = this.criteria('%rowIndex < %rowTotal and %rowTotal > 1')
+
+    get summary(): string {
+      return `${this.name ?? '?'}: ${this.reading ?? '-'}`
+    }
+  }
+  class WeightRow extends fp.defineView('Observation', { base: ObservationRow, vars: { kilos: '%quantity.value' } }) {
+    kilos = this.column('%kilos')
+    // Redeclared: the inherited `summary` getter and columns read this value.
+    override name = this.column("'Weight'")
+  }
+  return { ConceptDto, CodingDto, QuantityDto, ResourceRow, ObservationRow, WeightRow }
+}
+
+describe('precompiled classes', () => {
+  const { engine, precompiled, code } = both(library)
+  const options = { env: { patient: amy } }
+
+  it('projects one resource, an array, and a Bundle as the engine does', () => {
+    const bundle = {
+      resourceType: 'Bundle',
+      type: 'collection',
+      entry: observations.map(resource => ({ resource })),
+    }
+    for (const input of [weight, pressure, note, observations, bundle, []]) {
+      expect(outcome(precompiled.ObservationRow, input, options)).toEqual(
+        outcome(engine.ObservationRow, input, options)
+      )
+      expect(outcome(precompiled.WeightRow, input, options)).toEqual(outcome(engine.WeightRow, input, options))
+    }
+    expect(outcome(precompiled.ResourceRow, [amy, weight])).toEqual(outcome(engine.ResourceRow, [amy, weight]))
+  })
+
+  it('projects a datatype DTO', () => {
+    for (const input of [weight.code, pressure.code, {}]) {
+      expect(outcome(precompiled.ConceptDto, input)).toEqual(outcome(engine.ConceptDto, input))
+    }
+    expect(outcome(precompiled.QuantityDto, weight.valueQuantity)).toEqual({ amount: '80.5', text: '80.5 kg' })
+  })
+
+  it('returns instances of the class, so its getters read the row', () => {
+    type Row = { summary: string; fhirType: string }
+    const row = (precompiled.WeightRow.from as From)(weight, options) as Row
+    expect(row).toBeInstanceOf(precompiled.WeightRow)
+    expect(row).toBeInstanceOf(precompiled.ResourceRow)
+    expect(row.summary).toBe('Weight: 80.5 kg')
+    expect(row.summary).toBe(((engine.WeightRow.from as From)(weight, options) as Row).summary)
+    expect(precompiled.WeightRow.fhirType).toBe('Observation')
+    expect(row.fhirType).toBe('Observation')
+  })
+
+  it('keeps in a subclass only the members that differ from its base', () => {
+    expect(code.ResourceRow).toContain('"id"')
+    expect(code.ObservationRow).not.toContain('"id"')
+    expect(code.WeightRow).toContain('"kilos"')
+    expect(code.WeightRow).toContain('"name"')
+    expect(code.WeightRow).not.toContain('"reading"')
+    // Only the var the subclass adds; the base's two are inherited.
+    expect(code.WeightRow.match(/^\(a, c\) =>/gm)).toHaveLength(1)
+  })
+
+  it('refuses the subjects the engine refuses, with its messages', () => {
+    for (const input of [amy, null, 'text', 7, { id: 'x' }, [weight, amy], [weight, [weight]]]) {
+      const expected = outcome(engine.ObservationRow, input, options) as { name: string }
+      expect(expected.name).toBe('FhirPathTypeError')
+      expect(outcome(precompiled.ObservationRow, input, options)).toEqual(expected)
+    }
+    // A datatype has no resourceType to check, but a resource is never one.
+    expect(outcome(precompiled.ConceptDto, amy)).toEqual(outcome(engine.ConceptDto, amy))
+    expect(outcome(precompiled.QuantityDto, { resourceType: 'Age' })).toEqual(
+      outcome(engine.QuantityDto, { resourceType: 'Age' })
+    )
+  })
+
+  // Documented in docs/precompiled-dtos.md: an abstract root lists the resource types it excludes.
+  it('projects a resource type the model does not define on an abstract root, where the engine refuses it', () => {
+    const unknown = { resourceType: 'Citation', id: 'c1' }
+    expect(outcome(engine.ResourceRow, unknown)).toMatchObject({
+      name: 'FhirPathTypeError',
+      message: "project(): row 0 is a Citation, but ResourceRow declares fhirType 'Resource'",
+    })
+    expect(outcome(precompiled.ResourceRow, unknown)).toEqual({ id: 'c1', updated: undefined })
+    expect(outcome(precompiled.ObservationRow, unknown, options)).toEqual(
+      outcome(engine.ObservationRow, unknown, options)
+    )
+  })
+
+  it('reports a failing row through onRowError', () => {
+    const twice = { ...weight, id: 'twice', category: [{ text: 'vital-signs' }, { text: 'exam' }] }
+    const rows = [weight, twice, amy, note]
+    const collect = (cls: object): { rows: unknown; errors: unknown[] } => {
+      const errors: unknown[] = []
+      const projected = outcome(cls, rows, {
+        ...options,
+        onRowError: (error: ProjectionRowError) => {
+          errors.push({
+            message: error.message,
+            index: error.index,
+            total: error.total,
+            column: error.column,
+            subject: error.subject,
+            cause: (error.cause as Error).message,
+            enumerable: Object.keys(error).includes('subject'),
+          })
+          return 'skip'
+        },
+      })
+      return { rows: projected, errors }
+    }
+    const expected = collect(engine.ObservationRow)
+    expect(expected.errors).toHaveLength(2)
+    expect(collect(precompiled.ObservationRow)).toEqual(expected)
+
+    // One subject gives one row, or none when its error is skipped.
+    for (const subject of [weight, twice]) {
+      const one = { ...options, onRowError: () => 'skip' }
+      expect(outcome(precompiled.ObservationRow, subject, one)).toEqual(outcome(engine.ObservationRow, subject, one))
+    }
+
+    const stop = (cls: object): unknown => outcome(cls, rows, { ...options, onRowError: () => 'stop' })
+    expect(stop(precompiled.ObservationRow)).toEqual(stop(engine.ObservationRow))
+    expect(() => (precompiled.ObservationRow.from as From)(rows, { ...options, onRowError: () => 'stop' })).toThrow(
+      ProjectionRowError
+    )
+  })
+
+  it('throws a row error as it is without onRowError', () => {
+    const twice = { ...weight, category: [{ text: 'vital-signs' }, { text: 'exam' }] }
+    expect(outcome(precompiled.ObservationRow, twice, options)).toEqual(outcome(engine.ObservationRow, twice, options))
+    expect(outcome(precompiled.ObservationRow, [weight, twice], options)).toEqual(
+      outcome(engine.ObservationRow, [weight, twice], options)
+    )
+  })
+
+  it('reads a caller env value the call leaves out as empty', () => {
+    expect(outcome(precompiled.ObservationRow, weight)).toEqual(outcome(engine.ObservationRow, weight))
+    expect(outcome(precompiled.ObservationRow, weight, { env: { '%patient': sparse } })).toEqual(
+      outcome(engine.ObservationRow, weight, { env: { '%patient': sparse } })
+    )
+  })
+
+  it('runs an inherited column against the columns of the class that projects it', () => {
+    const { engine: real, precompiled: light } = both(lib => {
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model })
+      class NameDto extends fp.defineDto('HumanName') {
+        family = this.column('family')
+        formal = this.column("'Ms. ' & family()")
+      }
+      class LoudNameDto extends fp.defineDto('HumanName', { base: NameDto }) {
+        override family = this.column('family.upper()')
+      }
+      return { NameDto, LoudNameDto }
+    })
+    const name = amy.name[0]
+    expect(outcome(light.NameDto, name)).toEqual({ family: 'Shaw', formal: 'Ms. Shaw' })
+    expect(outcome(light.LoudNameDto, name)).toEqual(outcome(real.LoudNameDto, name))
+    expect(outcome(light.NameDto, name)).toEqual(outcome(real.NameDto, name))
+  })
+})
+
+describe('classes the compiler refuses', () => {
+  const reasons = (cls: object): string[] =>
+    new DtoCompiler().compile(cls as DtoClass).unsupported.map(entry => entry.reason)
+
+  it('an engine without a model', () => {
+    class Row extends new FhirPathEngine().defineView('Patient') {
+      id = this.column('id')
+    }
+    expect(reasons(Row)).toEqual(['its engine has no model, so its columns have no types to compile from'])
+  })
+
+  it('an engine with vars', () => {
+    const engine = new FhirPathEngine({ model: r4Model, vars: { first: 'name.first()' } })
+    class Row extends engine.defineView('Patient') {
+      id = this.column('id')
+    }
+    expect(reasons(Row)).toEqual(["its engine declares 'vars', which are read against the caller's root"])
+  })
+
+  it('a base that is not compiled, and every class after it', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class Base extends engine.defineView('Resource') {
+      now = this.column('today()')
+    }
+    class Row extends engine.defineView('Patient', { base: Base }) {
+      id = this.column('id')
+    }
+    expect(reasons(Row)).toEqual(['its base Base is not compiled'])
+  })
+
+  it('a call to a column of a DTO that is not compiled', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class NameDto extends engine.defineDto('HumanName') {
+      initials = this.column("given.select($this.matches('^A')).first()")
+    }
+    const fp = engine.register(NameDto)
+    class Row extends fp.defineView('Patient') {
+      initials = this.column('name.first().initials()')
+    }
+    expect(reasons(Row)).toEqual([
+      "the compiler does not translate 'initials()', a column of NameDto, which is not compiled",
+    ])
+  })
+
+  it('a call to a column of a DTO with vars', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class NameDto extends engine.defineDto('HumanName', { vars: { first: 'given.first()' } }) {
+      firstGiven = this.column('%first')
+    }
+    const fp = engine.register(NameDto)
+    class Row extends fp.defineView('Patient') {
+      first = this.column('name.first().firstGiven()')
+    }
+    expect(new DtoCompiler().compile(NameDto as DtoClass).unsupported).toEqual([])
+    expect(reasons(Row)).toEqual([
+      "the compiler does not translate 'firstGiven()', a column of a DTO with vars, which a function call does not bind",
+    ])
+  })
+
+  it('an expression-defined function of the engine', () => {
+    const engine = new FhirPathEngine({ model: r4Model, functions: { firstGiven: { expression: 'given.first()' } } })
+    class Row extends engine.defineView('Patient') {
+      given = this.column('name.first().firstGiven()')
+    }
+    expect(reasons(Row)).toEqual([
+      "the compiler does not translate 'firstGiven()', an expression-defined function that is not a DTO column",
+    ])
+  })
+
+  const unresolved = (type: string): ModelProvider => ({
+    ...r4Model,
+    resolveType: name => (name === type ? undefined : r4Model.resolveType(name)),
+  })
+  const flat = Object.fromEntries(
+    Object.entries(r4Model).filter(([key]) => key !== 'subtypesOf')
+  ) as unknown as ModelProvider
+
+  it.each([
+    ['its own type', unresolved('Patient')],
+    ['Resource', unresolved('Resource')],
+    ['subtypesOf()', flat],
+  ])('a model that does not give %s', (_missing, model) => {
+    class Row extends new FhirPathEngine({ model }).defineView('Patient') {
+      text = this.column("'x'")
+    }
+    expect(reasons(Row)).toEqual([
+      'its model does not give the type hierarchy the subject check reads: Patient, Resource, and subtypesOf()',
+    ])
+  })
+
+  it('a var bound to typed values', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class Row extends engine.defineView('Patient', { vars: { fixed: engine.evaluateTyped("'a'") } }) {
+      fixed = this.column('%fixed')
+    }
+    expect(new DtoCompiler().compile(Row as DtoClass).unsupported).toEqual([
+      expect.objectContaining({
+        member: 'vars.fixed',
+        reason: 'a var bound to typed values has no expression to compile',
+      }),
+    ])
+  })
+
+  it('an inherited var that reads the root, which the subclass narrows', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class Base extends engine.defineView('Resource', { vars: { who: 'ofType(Patient).name.first().family' } }) {
+      who = this.column('%who')
+    }
+    class Row extends engine.defineView('Observation', { base: Base }) {
+      status = this.column('status')
+    }
+    expect(reasons(Base)).toEqual([])
+    expect(reasons(Row)).toEqual(["the inherited var 'who' compiles differently than on its base"])
+  })
+
+  it('a var the compiler refuses, once', () => {
+    class Row extends new FhirPathEngine({ model: r4Model }).defineView('Patient', { vars: { now: 'today()' } }) {
+      id = this.column('id')
+    }
+    expect(reasons(Row)).toEqual(['the compiler does not translate today()'])
+  })
+
+  it('a column with a syntax error', () => {
+    class Row extends new FhirPathEngine({ model: r4Model }).defineView('Patient') {
+      bad = this.column('name..family')
+    }
+    expect(reasons(Row)).toEqual(["Expected an element or function name after '.', got '.' (line 1, column 6)"])
+  })
+
+  it('an environment name the engine declares a type for and no value', () => {
+    const engine = new FhirPathEngine({ model: r4Model, envTypes: { later: { type: 'string' } } })
+    class Row extends engine.defineView('Patient') {
+      later = this.column('%later')
+    }
+    expect(reasons(Row)).toEqual(['the compiler does not translate %later, which the class does not bind'])
+  })
+
+  it('a call whose focus does not select one declaration of the name', () => {
+    const engine = new FhirPathEngine({ model: r4Model, functions: { anything: { fn: (input: unknown[]) => input } } })
+    class ConceptDto extends engine.defineDto('CodeableConcept') {
+      label = this.column('text')
+    }
+    class CodingDto extends engine.defineDto('Coding') {
+      label = this.column('display')
+    }
+    const fp = engine.register(ConceptDto, CodingDto)
+    class Unknown extends fp.defineView('Observation') {
+      label = this.column('anything().label()')
+    }
+    class Mixed extends fp.defineView('Observation') {
+      labels = this.column('(code | code.coding).label()', { collection: true })
+    }
+    const reason = "the compiler does not translate 'label()' on a focus that does not select one of its declarations"
+    expect(reasons(Unknown)).toEqual([reason])
+    expect(reasons(Mixed)).toEqual([reason])
+  })
+
+  it('a DTO column whose name a native function declared first', () => {
+    const engine = new FhirPathEngine({
+      model: r4Model,
+      functions: {
+        label: {
+          signature: { input: { types: ['Identifier'] }, result: { types: ['System.String'] } },
+          fn: () => ['id'],
+        },
+      },
+    })
+    class ConceptDto extends engine.defineDto('CodeableConcept') {
+      label = this.column('text')
+    }
+    const fp = engine.register(ConceptDto)
+    class Row extends fp.defineView('Observation') {
+      name = this.column('code.label()')
+    }
+    class Identified extends fp.defineView('Observation') {
+      name = this.column('identifier.first().label()')
+    }
+    expect(reasons(Row)).toEqual([
+      "the compiler does not translate 'label()', whose first declaration is a native function of another type",
+    ])
+    expect(reasons(Identified)).toEqual([])
+  })
+
+  it('a var bound before the var that reads it is read; a later one is not bound yet', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class Row extends engine.defineView('Patient', { vars: { first: 'name.first()', family: '%first.family' } }) {
+      family = this.column('%family')
+    }
+    expect(reasons(Row)).toEqual([])
+  })
+})
+
+describe('the precompiled runtime', () => {
+  it('refuses compiled columns for a class of the engine', () => {
+    class Row extends new FhirPathEngine({ model: r4Model }).defineView('Patient') {
+      id = this.column('id')
+    }
+    expect(() => runtime.defineCompiled(Row, () => ({ root: { resource: true, only: [] }, columns: {} }))).toThrow(
+      FhirPathTypeError
+    )
+    expect(() => runtime.defineCompiled(Row, () => ({ root: { resource: true, only: [] }, columns: {} }))).toThrow(
+      "Row was precompiled, but its engine was constructed outside the precompiled modules; add the module that calls new FhirPathEngine() to the precompile plugin's 'dtos'"
+    )
+  })
+
+  it('names a class that has no compiled columns', () => {
+    class Row extends new PRECOMPILED.FhirPathEngine({ model: PRECOMPILED.r4Model }).defineView('Patient') {
+      id = this.column('id')
+    }
+    expect(() => (Row as unknown as { from: From }).from(amy)).toThrow(
+      "Row has no precompiled columns; add its module to the precompile plugin's 'dtos', or build without the plugin"
+    )
+  })
+
+  it('names a column added after the build', () => {
+    class Row extends new PRECOMPILED.FhirPathEngine({ model: PRECOMPILED.r4Model }).defineView('Patient') {
+      id = this.column('id')
+    }
+    runtime.defineCompiled(Row, () => ({ root: { resource: true, only: [] }, columns: {} }))
+    expect(() => (Row as unknown as { from: From }).from(amy)).toThrow(
+      "Row column 'id' was not precompiled; rebuild after changing the class"
+    )
+  })
+
+  it('declares on the bound r4 engine and projects through engine.project()', () => {
+    const { engine, precompiled } = both(lib => {
+      class Row extends lib.r4.defineView('Patient') {
+        family = this.column('name.family.first()')
+      }
+      return { Row }
+    })
+    expect(outcome(precompiled.Row, patients)).toEqual(outcome(engine.Row, patients))
+    const rows = (lib: Lib, cls: object): unknown =>
+      (lib.r4.project as unknown as (input: unknown, cls: object) => object[])(patients, cls).map(row => ({ ...row }))
+    expect(rows(PRECOMPILED, precompiled.Row)).toEqual(rows(ENGINE, engine.Row))
+    expect(rows(PRECOMPILED, precompiled.Row)).toEqual([
+      { family: 'Shaw' },
+      { family: undefined },
+      { family: 'Williams' },
+    ])
+  })
+
+  it('names an engine method that a precompiled module cannot call', () => {
+    const engine = new PRECOMPILED.FhirPathEngine({ model: PRECOMPILED.r4Model }) as unknown as Record<
+      string,
+      (...args: unknown[]) => unknown
+    >
+    for (const method of ['evaluate', 'first', 'test', 'filter', 'compile', 'checkConstraints', 'evaluateTyped']) {
+      expect(() => engine[method]?.('id', amy)).toThrow(
+        `${method}() needs the engine, which a precompiled module does not have; ` +
+          "call it from a module outside the precompile plugin's 'dtos', with its own engine import"
+      )
+      expect(() => engine[method]?.('id', amy)).toThrow(FhirPathTypeError)
+    }
+    expect(() => engine['project']?.(amy, { id: 'id' })).toThrow('project() with columns needs the engine')
+    class Plain {}
+    expect(() => engine['project']?.(amy, Plain)).toThrow('project() with columns needs the engine')
+  })
+
+  it('exports the error classes of the engine entry', () => {
+    expect(runtime.ProjectionRowError).toBe(ProjectionRowError)
+    expect(runtime.FhirPathTypeError).toBe(FhirPathTypeError)
+  })
+
+  it('collects every column when a field initializer constructs another class', () => {
+    const { engine, precompiled } = both(lib => {
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model })
+      class Inner extends fp.defineView('Patient') {
+        id = this.column('id')
+      }
+      class Outer extends fp.defineView('Patient') {
+        gender = this.column('gender')
+
+        inner = new Inner()
+
+        family = this.column('name.family.first()')
+      }
+      return { Inner, Outer }
+    })
+    expect(outcome(precompiled.Outer, amy)).toEqual({ gender: 'female', inner: { id: undefined }, family: 'Shaw' })
+    expect(outcome(precompiled.Outer, amy)).toEqual(outcome(engine.Outer, amy))
+  })
+
+  it('leaves a row empty when a class is constructed outside a projection', () => {
+    const { precompiled } = both(single('Patient', 'id'))
+    expect({ ...new (precompiled.Row as new () => object)() }).toEqual({ value: undefined })
+  })
+})
+
+describe('moduleAppendix', () => {
+  it('imports each helper once, under its prefixed name, and attaches each class', () => {
+    expect(
+      moduleAppendix([
+        { name: 'A', code: '$ => ({})', helpers: ['nav', 'union'] },
+        { name: 'B', code: '$ => ({})', helpers: ['nav'] },
+      ])
+    ).toBe(
+      [
+        '',
+        'import { defineCompiled as $fp_defineCompiled, nav as $fp_nav, union as $fp_union } from "fhirpath-ts/precompiled";',
+        '$fp_defineCompiled(A, $ => ({}));',
+        '$fp_defineCompiled(B, $ => ({}));',
+        '',
+      ].join('\n')
+    )
+  })
+})

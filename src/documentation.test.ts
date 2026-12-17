@@ -45,6 +45,7 @@ const documentation: readonly DocumentExpectation[] = [
         'Condition.code.displayText()',
         'code.displayText()'
       ),
+      valid(),
       valid(
         'Patient.name.given',
         'Patient.name.family',
@@ -180,6 +181,7 @@ const documentation: readonly DocumentExpectation[] = [
       valid(),
     ],
   },
+  { path: 'docs/precompiled-dtos.md', fences: [valid(), valid()] },
   { path: 'docs/conformance.md', fences: [] },
   { path: 'docs/engine-comparison.md', fences: [] },
   { path: 'demo/README.md', fences: [valid('Patient.name.given')] },

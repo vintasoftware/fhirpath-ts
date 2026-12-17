@@ -9,6 +9,8 @@ behavior belongs in the documentation:
   Bundles, and caching.
 - [Static checking](docs/static-checking.md): inference, ESLint, CLI, and analyzer
   behavior.
+- [Precompiled DTOs](docs/precompiled-dtos.md): the build plugin, what compiles,
+  and how a compiled column differs from the engine.
 - [Conformance](docs/conformance.md): suites, skips, fuzzing, and coverage.
 - [Engine comparison](docs/engine-comparison.md): comparison and architecture.
 - [Demo README](demo/README.md): playground development and deployment.
@@ -540,6 +542,50 @@ package's import, directly, through a base class, or through a factory function
 of the same file. The TypeScript walker also accepts a class whose `this.column`
 resolves to the package's `DtoBase`. This keeps an unrelated class's own
 `column()` method out of the analyzer.
+
+## Precompiled DTOs
+
+`src/precompile` runs in the build and may import the analyzer and the engine.
+`src/precompiled` is what the bundle runs. It imports only `errors.ts`,
+`api/bundle.ts`, and `api/column-shape.ts`; an import of the parser, the
+evaluator, the analyzer, or a model puts them back into every precompiled
+bundle. `src/precompile/vite.test.ts` builds a project with Vite and fails
+when the engine is in the output.
+
+- The compiler emits JavaScript only for what the analyzer's per-node states
+  (`analyzeAstStates`) prove equal to the engine on JSON input. Anything else
+  throws `Unsupported`. Do not add a rule that guesses a type or falls back at
+  run time: a wrong column would differ from the engine only in a production
+  build.
+- A date, dateTime, time, decimal, and Quantity stay their JSON values. They
+  pass through, and every operation that would read one is refused, because
+  the engine compares them with its own classes (precision, `Decimal`, UCUM).
+  Passing the text through is equal to the engine only while the engine
+  returns a temporal as its text was written: `Temporal.zeroOffset` keeps a
+  `+00:00` or `-00:00` offset, which would otherwise print as `Z`.
+- The build compiles every matched module or none (`precompileDtoModules`).
+  Classes share engines and call each other's columns, so a build cannot run
+  some on the engine and some on the runtime.
+- `DtoCompiler` reads a class as `analyzeDto` does, through
+  `forEachDtoExpression`, and resolves a host call with `columnFunctionTable`
+  and `unsatisfiedInput`, the functions the engine dispatches with. Keep the
+  compiler on those; a second reading of a DTO would drift from the checker.
+- The runtime links every class of a lineage with the projecting class's env,
+  engine, and columns (`linked` in `src/precompiled/runtime.ts`), because an
+  inherited column runs in the class that projects it.
+- `columnShaper` in `src/api/column-shape.ts` shapes a column's values for the
+  engine and for the runtime. Subject refusals in `subjectCheck` repeat the
+  messages of `assertInputMatchesDto`.
+- The helpers in `src/precompiled/helpers.ts` are separate exported functions
+  with no module-scope effects, and the directory is outside `sideEffects`, so
+  a bundler drops the ones no column calls.
+- Generated source holds expression text only as `JSON.stringify` output, and
+  names only after an identifier check (`property`, `declares`). Env values,
+  functions, and data are read at run time through `$.e`, `$.f`, and the
+  context, never written into the source.
+- `src/precompile/precompile.test.ts` declares each class on the engine and on
+  the runtime and compares the rows. Add every new compiler rule to its corpus,
+  and every refusal to its refusal table.
 
 ## Required checks
 

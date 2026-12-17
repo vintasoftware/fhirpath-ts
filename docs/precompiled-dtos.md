@@ -1,0 +1,158 @@
+# Precompiled DTOs
+
+A DTO or view column is a FHIRPath expression, so a browser bundle that
+projects DTOs carries the parser, the evaluator, and the R4 model: about 84 KiB
+compressed. The `fhirpath-ts/vite` plugin removes that cost from a production
+build. It compiles every column to JavaScript while the bundle is built, and
+points the DTO modules at a runtime of about 3 KiB compressed. The classes, the
+`from()` calls, and the projected rows stay the same.
+
+Compiled columns also run faster. A column navigates plain JSON directly, with
+the types the analyzer inferred, so projecting a row takes a fraction of the
+engine's time.
+
+## Setup
+
+Add the plugin to the Vite config, with the modules that construct the engine
+and declare the DTO and view classes:
+
+```ts
+import { precompileDtos } from 'fhirpath-ts/vite'
+import { defineConfig } from 'vite'
+
+export default defineConfig({
+  plugins: [precompileDtos({ dtos: 'src/**/*.dto.ts' })],
+})
+```
+
+The patterns must match:
+
+- the module that calls `new FhirPathEngine()`, or that imports `r4`;
+- every module that declares a DTO or view class the application projects, and
+  the bases and registered DTOs those classes use.
+
+Each class must be exported from the module that declares it. The plugin
+follows the Rollup plugin interface, so Rolldown and Rollup accept it too.
+
+The plugin imports the matched modules once per build, in a separate Node
+process, as the [`fhirpath-check` DTO scan](static-checking.md#dto-discovery)
+does. The same requirements apply: Node must be able to import the modules, and
+the project needs `typescript` installed.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `dtos` | required | Glob pattern or patterns of the DTO modules, relative to `cwd`. |
+| `cwd` | the build's working directory | The directory the patterns are relative to. |
+| `onUnsupported` | `'error'` | `'error'` fails the build and names each column that cannot be compiled. `'interpret'` warns and leaves every DTO module on the engine. |
+| `tests` | `false` | Also compile under Vitest, so a test suite runs the columns a production build ships. |
+
+The development server keeps the engine. Tests keep it too unless `tests` is
+set; a CI run with `tests: true` checks the compiled columns against the
+project's own DTO tests.
+
+## What a compiled module can use
+
+In a matched module, the imports from `fhirpath-ts` and `fhirpath-ts/r4` are
+read from `fhirpath-ts/precompiled`. That runtime has what DTO modules use:
+
+- `new FhirPathEngine(options)`, `r4`, and `r4Model`;
+- `engine.register()`, `engine.defineDto()`, and `engine.defineView()`;
+- a class's `from()`, with the `env` and `onRowError` options;
+- `engine.project(input, Class, options)` for a DTO or view class.
+
+Every other engine method, such as `evaluate()` or `first()`, throws a
+`FhirPathTypeError` that names the method. Keep code that evaluates expressions
+directly in a module the patterns do not match, with its own engine import.
+That module then carries the engine into the bundle, so the saving applies to
+an application whose browser code reaches FHIRPath only through DTOs.
+
+## What compiles
+
+The compiler translates an expression only when the analyzer's types prove the
+JavaScript gives the engine's result. It covers:
+
+- navigation, choice elements, `ofType()`, indexers with an Integer literal,
+  and `extension(url)`;
+- `where`, `select`, `exists`, `all`, `empty`, `count`, `first`, `last`, `tail`,
+  `skip`, `take`, `single`, `distinct`, `combine`, `union`, `not`, `iif`, and
+  `defineVariable`;
+- `=`, `!=`, `and`, `or`, `xor`, `implies`, `|`, `in`, `contains`, `&`, string
+  `+`, and `<`, `>`, `<=`, `>=` between strings or between numbers;
+- `lower`, `upper`, `trim`, `length`, `startsWith`, `endsWith`, `contains`,
+  `substring`, `join`, and `toString()` of a string, Boolean, or number;
+- `$this`, `$index`, `%context`, `%resource`, `%rootResource`, `%rowIndex`,
+  `%rowTotal`, `%ucum`, `%sct`, `%loinc`, the `vs-` and `ext-` names, and the
+  class's `env`, `vars`, and `callerEnv`;
+- native host functions of the engine, and columns of registered DTOs;
+- every column option: `collection`, `default`, `as`, `type`, `enum`,
+  `choices`, and `required`.
+
+A date, dateTime, time, decimal, or Quantity passes through navigation, filters,
+host functions, and results as its JSON value. The compiler refuses what would
+have to read one: comparison, arithmetic, `toString()`, and `distinct()` on
+those values, and date, time, and quantity literals. It also refuses `is`,
+`as`, regular expression functions, and any other function not listed above.
+
+A refused column fails the build with its class, field, and the reason:
+
+```text
+fhirpath-ts precompile: 1 expression(s) cannot be compiled:
+  PatientRow.age (src/patient.dto.ts): the compiler does not translate today()
+Rewrite them, or set onUnsupported: 'interpret' to keep the engine in the bundle.
+```
+
+Move that logic to a getter or a native host function, or set
+`onUnsupported: 'interpret'`. DTO classes share engines, so the modules compile
+together or not at all: one refused column leaves every module on the engine.
+
+## Differences from the engine
+
+A compiled column gives the engine's result for data that follows the model's
+types. These cases differ:
+
+- A build fails on an expression the strict checker rejects, such as an
+  unknown element. The engine reports those only under `strict: true`.
+- A value whose JSON type does not match its element's type, such as the text
+  `"2"` in an integer element, is read as it is. The engine types it from the
+  model first, so its result for such data can differ.
+- An element that has only its `_name` sibling, with no value, is absent. The
+  engine reads it as a valueless primitive that carries extensions.
+- A view on an abstract type such as `Resource` projects a subject whose
+  `resourceType` the model does not define. The engine refuses that subject.
+- A native host function must return what its `signature.result` declares,
+  because the compiler reads the declared type.
+- `from()` reads `env` and `onRowError` only. The other evaluation options,
+  such as `strict`, `now`, and `trace`, have no effect.
+- A per-call `env` cannot replace `%context`, `%resource`, or `%rootResource`.
+
+## How it works
+
+For each exported class, the plugin's worker analyzes every `vars` expression
+and column as `analyzeDto()` does, compiles it, and returns the source to
+append to the class's module. For a view with the column
+`family = this.column("name.where(use = 'official').first().family")`:
+
+```js
+import { defineCompiled as $fp_defineCompiled, equalTo as $fp_equalTo, nav as $fp_nav } from 'fhirpath-ts/precompiled'
+
+$fp_defineCompiled(PatientRow, $ => {
+  const E = $.e, F = $.f
+  return {
+    root: { resource: true, only: [] },
+    columns: {
+      family: (a, c) =>
+        $fp_nav(
+          $fp_nav(a, 'name')
+            .filter(x1 => $fp_equalTo($fp_nav([x1], 'use'), 'official') === true)
+            .slice(0, 1),
+          'family'
+        ),
+    },
+  }
+})
+```
+
+`a` is the subject as a collection, and `c` holds the row's variables. `E` and
+`F` are the engine's `env` values and functions, read when the class first
+projects. A bundler drops the helpers no column imports. A class with a `base`
+holds only the columns that differ from the base's.

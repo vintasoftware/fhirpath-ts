@@ -8,6 +8,16 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ## Unreleased
 
+### Added
+
+- `fhirpath-ts/vite` exports `precompileDtos()`, a build plugin that compiles
+  DTO and view columns to JavaScript. The matched modules then import the
+  runtime in `fhirpath-ts/precompiled`, about 3 KiB compressed, and the bundle
+  leaves out the parser, the evaluator, and the R4 model, about 84 KiB. A
+  column the compiler does not translate fails the build with its class,
+  field, and reason; `onUnsupported: 'interpret'` keeps the engine. See
+  [Precompiled DTOs](docs/precompiled-dtos.md).
+
 ### Fixed
 
 - A dateTime or instant written with a `+00:00` or `-00:00` offset keeps that

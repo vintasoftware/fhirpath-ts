@@ -1,0 +1,748 @@
+/**
+ * Turns one analyzed FHIRPath expression into a JavaScript expression that
+ * gives the interpreter's result on JSON input, without the interpreter.
+ *
+ * A collection is a JavaScript array of the JSON values themselves. The
+ * interpreter's typed wrappers are not needed, because the analyzer's state for
+ * each node (`analyzeAstStates`) already says what the values are. Every rule
+ * below first checks those states and refuses (`Unsupported`) whatever it
+ * cannot prove equal to the interpreter: a build then keeps the interpreter
+ * for that DTO module set.
+ *
+ * Values that the interpreter holds in its own classes stay as they are in
+ * JSON: a date or dateTime is its string, a decimal is its number, and a FHIR
+ * Quantity is its object. They pass through navigation, filters, host
+ * functions, and results, and every operation that would read them
+ * (comparison, arithmetic, `toString()`, `distinct()`) is refused.
+ */
+import type { NodeStates, StaticState } from '../analyzer/analyze.ts'
+import { typeSpecifierParts } from '../analyzer/type-guards.ts'
+import { typeMatches } from '../engine/type-matching.ts'
+import type { SourceSpan } from '../errors.ts'
+import { functions as builtInFunctions } from '../functions/registry.ts'
+import type { ModelProvider } from '../model/provider.ts'
+import type { AstNode } from '../parser/ast.ts'
+import { isTypeIdentifier, resolveSystemTypeName, rootTypeMatches, valueKindOfTypeName } from '../values/type-compat.ts'
+import { FHIR_PRIMITIVE_TO_SYSTEM, typeLocalName } from '../values/typed-value.ts'
+
+/** An expression the compiler does not translate; the message says which part and why. */
+export class Unsupported extends Error {
+  readonly span: SourceSpan
+
+  constructor(reason: string, span: SourceSpan) {
+    super(reason)
+    this.span = span
+  }
+}
+
+/**
+ * A compiled sub-expression, in the forms its consumer can pick from. `items`
+ * is always usable unless `refusal` is set; the others are cheaper readings of
+ * the same value.
+ */
+export interface Value {
+  /** An array. */
+  items?: string
+  /** Exactly one value, never null, in an expression cheap enough to repeat. */
+  one?: string
+  /** `true`, `false`, or `undefined` for empty. */
+  tri?: string
+  /** `true` or `false`. */
+  bool?: string
+  /** An array of the first item only. A union has this form even when its items cannot be compared. */
+  first?: string
+  /** Why `items` is absent. */
+  refusal?: string
+}
+
+/** A host function call, resolved by the DTO compiler. */
+export interface HostCall {
+  kind: 'native' | 'column'
+  /** The function to call. */
+  fn: string
+  /** The function an empty focus calls instead: the name's first declaration. */
+  onEmpty?: string
+}
+
+/** What an expression is compiled within: one column or var of one class. */
+export interface Unit {
+  model: ModelProvider
+  /** The subtypes of a type the model resolves; empty for a type with none. */
+  subtypesOf(type: string): readonly string[]
+  states: Map<AstNode, NodeStates>
+  /** `%name`, when no `defineVariable()` binds it. */
+  external(name: string, span: SourceSpan): Value
+  /** A call to a function that is not built in. */
+  host(node: AstNode & { kind: 'call' }, input: StaticState): HostCall
+  /** Names a runtime helper and records that the class's module must import it. */
+  helper(name: string): string
+  /** A fresh local name. */
+  local(prefix: string): string
+  /** Declares a `let` in the compiled function. */
+  declare(name: string): void
+  /** A constant shared by the class's columns. */
+  constant(source: string): string
+}
+
+interface Frame {
+  /** `$this`. */
+  focus: Value
+  /** `$index`, inside an iteration. */
+  index?: { name: string; used: boolean }
+}
+
+type Scope = Map<string, string>
+
+type Kind = ReturnType<typeof valueKindOfTypeName> | 'Empty' | undefined
+
+/** The kinds whose JSON value is what the interpreter compares: `===` decides equality. */
+const PLAIN: ReadonlySet<Kind> = new Set<Kind>(['String', 'Boolean', 'Numeric'])
+
+const STRING_METHODS: Readonly<Record<string, string>> = {
+  lower: 'toLowerCase',
+  upper: 'toUpperCase',
+  trim: 'trim',
+}
+
+const STRING_TESTS: Readonly<Record<string, string>> = {
+  startsWith: 'startsWith',
+  endsWith: 'endsWith',
+  contains: 'includes',
+}
+
+const COMPARISONS: Readonly<Record<string, string>> = { '<': 'lt', '>': 'gt', '<=': 'le', '>=': 'ge' }
+
+export function compileExpression(ast: AstNode, unit: Unit, focus: string): string {
+  const root: Value = { items: focus }
+  const compiler = new Compiler(unit)
+  return compiler.items(compiler.compile(ast, root, { focus: root }, new Map()), ast)
+}
+
+/** `compileExpression` for a criteria column: one Boolean, false when empty. */
+export function compileCriteria(ast: AstNode, unit: Unit, focus: string): string {
+  const root: Value = { items: focus }
+  const compiler = new Compiler(unit)
+  return `[${compiler.isTrue(compiler.compile(ast, root, { focus: root }, new Map()), ast.span)}]`
+}
+
+function items(value: Value, span: SourceSpan): string {
+  if (value.items !== undefined) {
+    return value.items
+  }
+  if (value.refusal !== undefined) {
+    throw new Unsupported(value.refusal, span)
+  }
+  if (value.one !== undefined) {
+    return `[${value.one}]`
+  }
+  /* v8 ignore next 3 -- every Value carries one of the forms */
+  throw new Unsupported('an expression with no value form', span)
+}
+
+class Compiler {
+  private readonly unit: Unit
+
+  constructor(unit: Unit) {
+    this.unit = unit
+  }
+
+  private state(node: AstNode): NodeStates {
+    const states = this.unit.states.get(node)
+    /* v8 ignore next 3 -- the analyzer records every node of an expression it reports no error for */
+    if (states === undefined) {
+      throw new Unsupported('an expression the analyzer did not read', node.span)
+    }
+    return states
+  }
+
+  private kindOf(state: StaticState): Kind {
+    const types = state.types
+    if (types === undefined) {
+      return undefined
+    }
+    if (types.length === 0) {
+      return 'Empty'
+    }
+    let found: Kind
+    for (const type of types) {
+      // A Long is a bigint in the interpreter and has no JSON form here.
+      if (type === 'System.Long' || type === 'System.Quantity') {
+        return undefined
+      }
+      const kind = valueKindOfTypeName(type)
+      if (found !== undefined && found !== kind) {
+        return undefined
+      }
+      found = kind
+    }
+    return found
+  }
+
+  private resultKind(node: AstNode): Kind {
+    return this.kindOf(this.state(node).result)
+  }
+
+  /** The value as an array, whichever form it has. */
+  items(value: Value, node: AstNode): string {
+    if (value.items === undefined && value.one === undefined && value.refusal === undefined) {
+      const helper = this.unit.helper('tri')
+      return value.bool !== undefined ? `[${value.bool}]` : `${helper}(${value.tri})`
+    }
+    return items(value, node.span)
+  }
+
+  private tri(value: Value, node: AstNode): string {
+    if (value.bool !== undefined) {
+      return value.bool
+    }
+    if (value.tri !== undefined) {
+      return value.tri
+    }
+    if (value.one !== undefined) {
+      return `${this.unit.helper('truthOf')}(${value.one})`
+    }
+    return `${this.unit.helper('truth')}(${this.items(value, node)})`
+  }
+
+  isTrue(value: Value, span: SourceSpan): string {
+    if (value.bool !== undefined) {
+      return value.bool
+    }
+    if (value.tri !== undefined) {
+      return `${value.tri} === true`
+    }
+    if (value.one !== undefined) {
+      return `${this.unit.helper('truthOf')}(${value.one})`
+    }
+    return `${this.unit.helper('truth')}(${items(value, span)}) === true`
+  }
+
+  compile(node: AstNode, focus: Value, frame: Frame, scope: Scope): Value {
+    switch (node.kind) {
+      case 'null':
+        return { items: '[]' }
+      case 'boolean':
+        return { one: String(node.value), bool: String(node.value) }
+      case 'string':
+        return { one: JSON.stringify(node.value) }
+      case 'number':
+        return { one: this.numberLiteral(node) }
+      case 'identifier':
+        return this.identifier(node, focus)
+      case 'special':
+        return this.special(node, frame)
+      case 'external': {
+        const bound = scope.get(node.name)
+        return bound === undefined ? this.unit.external(node.name, node.span) : { items: bound }
+      }
+      case 'dot': {
+        const { left, right } = node
+        const element = left.kind === 'dot' ? left.right : left
+        if (
+          right.kind === 'call' &&
+          right.name === 'ofType' &&
+          right.args.length === 1 &&
+          element.kind === 'identifier'
+        ) {
+          // `value.ofType(Quantity)` reads the JSON key that names the type.
+          const before = left.kind === 'dot' ? this.compile(left.left, focus, frame, scope) : focus
+          return (
+            this.choiceOfType(element, right, before) ??
+            this.compile(right, this.identifier(element, before), frame, scope)
+          )
+        }
+        return this.compile(right, this.compile(left, focus, frame, scope), frame, scope)
+      }
+      case 'indexer': {
+        if (node.index.kind !== 'number' || node.index.isDecimal || node.index.isLong === true) {
+          throw new Unsupported('an indexer whose index is not an Integer literal', node.index.span)
+        }
+        const index = Number(node.index.text)
+        const target = this.items(this.compile(node.target, focus, frame, scope), node.target)
+        return { items: `${target}.slice(${index}, ${index + 1})` }
+      }
+      case 'call':
+        return this.call(node, focus, frame, scope)
+      case 'unary': {
+        if (node.operand.kind !== 'number') {
+          throw new Unsupported(`unary '${node.operator}' on a value that is not a number literal`, node.span)
+        }
+        const literal = this.numberLiteral(node.operand)
+        return { one: node.operator === '-' ? `-${literal}` : literal }
+      }
+      case 'binary':
+        return this.binary(node, focus, frame, scope)
+      default:
+        throw new Unsupported(`a ${DESCRIPTIONS[node.kind]}`, node.span)
+    }
+  }
+
+  private numberLiteral(node: AstNode & { kind: 'number' }): string {
+    const value = Number(node.text)
+    // A literal a double does not hold exactly as written would print and compare differently.
+    if (node.isLong === true || !Number.isFinite(value) || String(value) !== node.text) {
+      throw new Unsupported(`the number literal ${node.text}, which a JSON number does not hold as written`, node.span)
+    }
+    return node.text
+  }
+
+  private special(node: AstNode & { kind: 'special' }, frame: Frame): Value {
+    if (node.name === 'this') {
+      return frame.focus
+    }
+    if (node.name === 'index' && frame.index !== undefined) {
+      frame.index.used = true
+      return { one: frame.index.name }
+    }
+    throw new Unsupported(`$${node.name} here`, node.span)
+  }
+
+  /** Element navigation, or the root rule that a type name keeps the items of that type. */
+  private identifier(node: AstNode & { kind: 'identifier' }, focus: Value): Value {
+    const { model } = this.unit
+    const types = this.state(node).input.types
+    if (types === undefined) {
+      throw new Unsupported(`'${node.name}' read from a value whose type is unknown`, node.span)
+    }
+    if (types.length === 0) {
+      return { items: '[]' }
+    }
+    if (isTypeIdentifier(node.name)) {
+      const matching = types.filter(type => rootTypeMatches(model, type, node.name))
+      if (matching.length === types.length) {
+        return focus
+      }
+      /* v8 ignore next 3 -- the checker reports a type name that is not the root's type */
+      if (matching.length > 0 || model.resolveType(node.name) !== undefined || resolveSystemTypeName(node.name)) {
+        throw new Unsupported(`the type name '${node.name}' on a focus that is not always that type`, node.span)
+      }
+    }
+    let keys: string[] | undefined
+    for (const type of types) {
+      if (isPrimitiveType(model, type)) {
+        // `id` and `extension` of a primitive live in its `_field` sibling, which a JSON value does not carry.
+        throw new Unsupported(`'${node.name}' read from a primitive`, node.span)
+      }
+      const element = model.getElement(type, node.name)
+      if (element === undefined) {
+        continue
+      }
+      const found = element.isChoice ? element.types.map(choice => choiceKey(node.name, choice)) : [node.name]
+      if (keys !== undefined && keys.join() !== found.join()) {
+        throw new Unsupported(`'${node.name}', which the focus types define differently`, node.span)
+      }
+      keys = found
+    }
+    /* v8 ignore next 3 -- the checker reports an element that no focus type defines */
+    if (keys === undefined) {
+      throw new Unsupported(`'${node.name}', which the model does not define on the focus`, node.span)
+    }
+    return { items: this.read(focus, keys, node) }
+  }
+
+  private read(focus: Value, keys: readonly string[], node: AstNode): string {
+    const input = this.items(focus, node)
+    return keys.length === 1
+      ? `${this.unit.helper('nav')}(${input}, ${JSON.stringify(keys[0])})`
+      : `${this.unit.helper('choice')}(${input}, ${this.unit.constant(JSON.stringify(keys))})`
+  }
+
+  private binary(node: AstNode & { kind: 'binary' }, focus: Value, frame: Frame, scope: Scope): Value {
+    const operator = node.operator
+    // Each operand is its own chain: a variable one defines is not visible in the other.
+    const left = this.compile(node.left, focus, frame, new Map(scope))
+    const right = this.compile(node.right, focus, frame, new Map(scope))
+    const kinds = [this.resultKind(node.left), this.resultKind(node.right)] as const
+    const all = (allowed: (kind: Kind) => boolean): boolean => kinds.every(allowed)
+    const refuse = (): never => {
+      throw new Unsupported(`'${operator}' between ${describeKind(kinds[0])} and ${describeKind(kinds[1])}`, node.span)
+    }
+    switch (operator) {
+      case '=':
+      case '!=': {
+        const negate = (value: Value): Value =>
+          value.bool !== undefined ? { bool: `!${value.bool}` } : { tri: `${this.unit.helper('not')}(${value.tri})` }
+        const equal = this.equality(node, left, right, kinds, refuse)
+        return operator === '=' ? equal : negate(equal)
+      }
+      case 'and':
+      case 'or':
+      case 'xor':
+      case 'implies': {
+        if (left.bool !== undefined && right.bool !== undefined && (operator === 'and' || operator === 'or')) {
+          return { bool: `(${left.bool} ${operator === 'and' ? '&&' : '||'} ${right.bool})` }
+        }
+        const helper = this.unit.helper(operator)
+        return { tri: `${helper}(${this.tri(left, node.left)}, () => ${this.tri(right, node.right)})` }
+      }
+      case '|': {
+        // `first()` of a union is the first operand's first item, or else the second's: nothing is compared.
+        const head = (value: Value, operand: AstNode): string => value.first ?? this.items(value, operand)
+        const first = `${this.unit.helper('firstOf')}(${head(left, node.left)}, ${head(right, node.right)})`
+        if (all(kind => PLAIN.has(kind) || kind === 'Complex' || kind === 'Empty')) {
+          return {
+            items: `${this.unit.helper('union')}(${this.items(left, node.left)}, ${this.items(right, node.right)})`,
+            first,
+          }
+        }
+        return {
+          first,
+          refusal: `'|' between ${describeKind(kinds[0])} and ${describeKind(kinds[1])}, unless first() reads it`,
+        }
+      }
+      case '&':
+        if (!all(kind => kind === 'String' || kind === 'Empty')) {
+          return refuse()
+        }
+        return {
+          items: `[${this.unit.helper('concat')}(${this.items(left, node.left)}, ${this.items(right, node.right)})]`,
+        }
+      case '+':
+        if (!all(kind => kind === 'String')) {
+          return refuse()
+        }
+        return {
+          items: `${this.unit.helper('plus')}(${this.items(left, node.left)}, ${this.items(right, node.right)})`,
+        }
+      case '<':
+      case '>':
+      case '<=':
+      case '>=':
+        if (!all(kind => kind === 'String') && !all(kind => kind === 'Numeric')) {
+          return refuse()
+        }
+        return {
+          tri: `${this.unit.helper(COMPARISONS[operator] as string)}(${this.items(left, node.left)}, ${this.items(right, node.right)})`,
+        }
+      case 'in':
+      case 'contains': {
+        if (!all(kind => PLAIN.has(kind) || kind === 'Complex')) {
+          return refuse()
+        }
+        const [item, among] = operator === 'in' ? [left, right] : [right, left]
+        const [itemNode, amongNode] = operator === 'in' ? [node.left, node.right] : [node.right, node.left]
+        return { tri: `${this.unit.helper('isIn')}(${this.items(item, itemNode)}, ${this.items(among, amongNode)})` }
+      }
+      default:
+        return refuse()
+    }
+  }
+
+  private equality(
+    node: AstNode & { kind: 'binary' },
+    left: Value,
+    right: Value,
+    kinds: readonly [Kind, Kind],
+    refuse: () => never
+  ): Value {
+    if (kinds.every(kind => PLAIN.has(kind))) {
+      if (left.one !== undefined && right.one !== undefined) {
+        return { bool: `(${left.one} === ${right.one})` }
+      }
+      if (left.one !== undefined || right.one !== undefined) {
+        const [single, other, otherNode] =
+          left.one !== undefined ? [left.one, right, node.right] : [right.one as string, left, node.left]
+        return { tri: `${this.unit.helper('equalTo')}(${this.items(other, otherNode)}, ${single})` }
+      }
+      return { tri: `${this.unit.helper('equal')}(${this.items(left, node.left)}, ${this.items(right, node.right)})` }
+    }
+    if (kinds.every(kind => kind === 'Complex')) {
+      return {
+        tri: `${this.unit.helper('deepEqualAll')}(${this.items(left, node.left)}, ${this.items(right, node.right)})`,
+      }
+    }
+    return refuse()
+  }
+
+  private call(node: AstNode & { kind: 'call' }, focus: Value, frame: Frame, scope: Scope): Value {
+    const { unit } = this
+    const input = this.state(node).input
+    const inputKind = this.kindOf(input)
+    const arity = node.args.length
+    const self = (): string => this.items(focus, node)
+    /** A value argument: read against `$this`, in its own variable scope. */
+    const argument = (index: number): Value =>
+      this.compile(node.args[index] as AstNode, frame.focus, frame, new Map(scope))
+    const argumentItems = (index: number): string => this.items(argument(index), node.args[index] as AstNode)
+    const argumentKind = (index: number): Kind => this.resultKind(node.args[index] as AstNode)
+    /** A lambda argument: read once per item, as `(item, index) => body`. */
+    const lambda = (index: number, body: (value: Value, body: AstNode) => string): string => {
+      const item = unit.local('x')
+      const position = { name: unit.local('i'), used: false }
+      const inner: Frame = { focus: { one: item }, index: position }
+      const argumentNode = node.args[index] as AstNode
+      const code = body(this.compile(argumentNode, inner.focus, inner, new Map(scope)), argumentNode)
+      return `(${item}${position.used ? `, ${position.name}` : ''}) => ${code}`
+    }
+    const refuse = (what: string): never => {
+      throw new Unsupported(`${node.name}() ${what}`.trimEnd(), node.span)
+    }
+    const requireInput = (allowed: (kind: Kind) => boolean): void => {
+      if (!allowed(inputKind)) {
+        refuse(`on ${describeKind(inputKind)}`)
+      }
+    }
+    const key = `${node.name}/${arity}`
+    switch (key) {
+      case 'first/0':
+        return { items: focus.first ?? `${self()}.slice(0, 1)` }
+      case 'last/0':
+        return { items: `${self()}.slice(-1)` }
+      case 'tail/0':
+        return { items: `${self()}.slice(1)` }
+      case 'single/0':
+        return { items: `${unit.helper('only')}(${self()})` }
+      case 'skip/1':
+      case 'take/1':
+        if (argumentKind(0) !== 'Numeric') {
+          refuse(`with a count that is ${describeKind(argumentKind(0))}`)
+        }
+        return { items: `${unit.helper(node.name)}(${self()}, ${argumentItems(0)})` }
+      case 'exists/0':
+        return { bool: `(${self()}.length > 0)` }
+      case 'empty/0':
+        return { bool: `(${self()}.length === 0)` }
+      case 'count/0':
+        return { items: `[${self()}.length]` }
+      case 'exists/1':
+        return { bool: `${self()}.some(${lambda(0, (value, body) => this.isTrue(value, body.span))})` }
+      case 'all/1':
+        return { bool: `${self()}.every(${lambda(0, (value, body) => this.isTrue(value, body.span))})` }
+      case 'where/1':
+        return { items: `${self()}.filter(${lambda(0, (value, body) => this.isTrue(value, body.span))})` }
+      case 'select/1':
+        return {
+          items: `${unit.helper('select')}(${self()}, ${lambda(0, (value, body) => this.items(value, body))})`,
+        }
+      case 'not/0':
+        return focus.bool === undefined
+          ? { tri: `${unit.helper('not')}(${this.tri(focus, node)})` }
+          : { bool: `!${focus.bool}` }
+      case 'distinct/0':
+        requireInput(kind => PLAIN.has(kind) || kind === 'Complex' || kind === 'Empty')
+        return { items: `${unit.helper('distinct')}(${self()})` }
+      case 'combine/1':
+        return { items: `${self()}.concat(${argumentItems(0)})` }
+      case 'union/1': {
+        requireInput(kind => PLAIN.has(kind) || kind === 'Complex' || kind === 'Empty')
+        const other = argumentKind(0)
+        if (!PLAIN.has(other) && other !== 'Complex' && other !== 'Empty') {
+          refuse(`with ${describeKind(other)}`)
+        }
+        return { items: `${unit.helper('union')}(${self()}, ${argumentItems(0)})` }
+      }
+      case 'iif/2':
+      case 'iif/3': {
+        const input = unit.local('f')
+        const inner: Frame = { focus: { items: input }, ...(frame.index !== undefined && { index: frame.index }) }
+        const branch = (index: number): Value =>
+          this.compile(node.args[index] as AstNode, inner.focus, inner, new Map(scope))
+        const parts = [
+          `${input} => ${this.tri(branch(0), node.args[0] as AstNode)}`,
+          `${input} => ${this.items(branch(1), node.args[1] as AstNode)}`,
+        ]
+        if (arity === 3) {
+          parts.push(`${input} => ${this.items(branch(2), node.args[2] as AstNode)}`)
+        }
+        return { items: `${unit.helper('iif')}(${self()}, ${parts.join(', ')})` }
+      }
+      case 'ofType/1':
+        return this.ofType(node, focus, input)
+      case 'join/0':
+      case 'join/1':
+        requireInput(kind => kind === 'String' || kind === 'Empty')
+        return { items: `${unit.helper('join')}(${self()}${arity === 1 ? `, () => ${argumentItems(0)}` : ''})` }
+      case 'lower/0':
+      case 'upper/0':
+      case 'trim/0':
+        requireInput(kind => kind === 'String' || kind === 'Empty')
+        return {
+          items: `${unit.helper('onString')}(${JSON.stringify(node.name)}, ${self()}, s => s.${STRING_METHODS[node.name]}())`,
+        }
+      case 'length/0':
+        requireInput(kind => kind === 'String' || kind === 'Empty')
+        return { items: `${unit.helper('onString')}("length", ${self()}, ${unit.helper('length')})` }
+      case 'startsWith/1':
+      case 'endsWith/1':
+      case 'contains/1':
+        requireInput(kind => kind === 'String' || kind === 'Empty')
+        return {
+          items: `${unit.helper('onStrings')}(${JSON.stringify(node.name)}, ${self()}, () => ${argumentItems(0)}, (s, o) => s.${STRING_TESTS[node.name]}(o))`,
+        }
+      case 'substring/1':
+      case 'substring/2': {
+        requireInput(kind => kind === 'String' || kind === 'Empty')
+        const counts = node.args.map((_argument, index) => {
+          if (argumentKind(index) !== 'Numeric' && argumentKind(index) !== 'Empty') {
+            refuse(`with an argument that is ${describeKind(argumentKind(index))}`)
+          }
+          return `() => ${argumentItems(index)}`
+        })
+        return { items: `${unit.helper('substring')}(${self()}, ${counts.join(', ')})` }
+      }
+      case 'toString/0':
+        requireInput(kind => PLAIN.has(kind) || kind === 'Empty')
+        return { items: `${unit.helper('text')}(${self()})` }
+      case 'extension/1':
+        if (input.types === undefined || input.types.some(type => isPrimitiveType(this.unit.model, type))) {
+          refuse('on a primitive or a value whose type is unknown')
+        }
+        return { items: `${unit.helper('extension')}(${self()}, ${argumentItems(0)})` }
+      case 'defineVariable/1':
+      case 'defineVariable/2': {
+        const name = node.args[0] as AstNode
+        if (name.kind !== 'string') {
+          return refuse('with a name that is not a string literal')
+        }
+        const kept = unit.local('t')
+        const bound = unit.local('v')
+        unit.declare(kept)
+        unit.declare(bound)
+        const inner: Frame = { focus: { items: kept }, ...(frame.index !== undefined && { index: frame.index }) }
+        const value =
+          arity === 2
+            ? this.items(
+                this.compile(node.args[1] as AstNode, inner.focus, inner, new Map(scope)),
+                node.args[1] as AstNode
+              )
+            : kept
+        // Later links of this chain read the variable; operands and arguments got a copy of the scope.
+        scope.set(name.value, bound)
+        return { items: `(${kept} = ${self()}, ${bound} = ${value}, ${kept})` }
+      }
+      default:
+        break
+    }
+    if (builtInFunctions.has(node.name)) {
+      return refuse(arity === 0 ? '' : `with ${arity} argument${arity === 1 ? '' : 's'}`)
+    }
+    const host = unit.host(node, input)
+    const args = node.args.map((_argument, index) => argumentItems(index))
+    let callee = host.fn
+    let subject = self()
+    if (host.onEmpty !== undefined) {
+      // An empty focus selects the first declaration of the name, whatever its type.
+      const kept = unit.local('t')
+      unit.declare(kept)
+      callee = `((${kept} = ${subject}).length > 0 ? ${host.fn} : ${host.onEmpty})`
+      subject = kept
+    }
+    if (host.kind === 'native') {
+      if (inputKind === undefined && input.types?.some(type => type === 'System.Long' || type === 'System.Quantity')) {
+        refuse('on a value with no JSON form')
+      }
+      return { items: `${unit.helper('collection')}(${callee}(${[subject, ...args].join(', ')}))` }
+    }
+    return { items: `${callee}(${subject}, c)` }
+  }
+
+  /**
+   * `ofType()` decided from the static types: every candidate matches, none
+   * does, the focus is a choice element whose JSON key names the type, or the
+   * focus holds resources, which carry their `resourceType`.
+   */
+  private ofType(node: AstNode & { kind: 'call' }, focus: Value, input: StaticState): Value {
+    const { model } = this.unit
+    const parts = typeSpecifierParts(node.args[0] as AstNode)
+    const types = input.types
+    if (parts === undefined || types === undefined) {
+      throw new Unsupported('ofType() on a value whose type is unknown', node.span)
+    }
+    const matches = (type: string): boolean => typeMatches(model, type, parts, 'ofType', noConversion)
+    const target = model.resolveType(parts.at(-1) as string)
+    // A value typed as a base type may hold the named subtype, which only the data can tell.
+    const hidden = types.filter(
+      type => !matches(type) && target !== undefined && target !== type && model.isSubtypeOf(target, type)
+    )
+    if (hidden.length > 0) {
+      const resource = model.resolveType('Resource')
+      const leaf = this.unit.subtypesOf(target as string).length === 0
+      if (
+        hidden.length === types.length &&
+        resource !== undefined &&
+        leaf &&
+        model.isSubtypeOf(target as string, resource)
+      ) {
+        const name = JSON.stringify(typeLocalName(target as string))
+        return { items: `${this.unit.helper('ofResourceType')}(${this.items(focus, node)}, ${name})` }
+      }
+      throw new Unsupported(`ofType(${parts.join('.')}) on a focus only the data can tell apart`, node.span)
+    }
+    const matching = types.filter(matches)
+    if (matching.length === types.length) {
+      return focus
+    }
+    if (matching.length === 0) {
+      return { items: '[]' }
+    }
+    throw new Unsupported(`ofType(${parts.join('.')}) after a step that mixes its types`, node.span)
+  }
+
+  /** `X.ofType(T)` where `X` is a choice element: the JSON keys of the matching types. */
+  choiceOfType(
+    left: AstNode & { kind: 'identifier' },
+    call: AstNode & { kind: 'call' },
+    focus: Value
+  ): Value | undefined {
+    const { model } = this.unit
+    const parts = typeSpecifierParts(call.args[0] as AstNode)
+    const types = this.state(left).input.types
+    if (parts === undefined || types === undefined) {
+      return undefined
+    }
+    let keys: string[] | undefined
+    for (const type of types) {
+      const element = model.getElement(type, left.name)
+      if (element === undefined || !element.isChoice) {
+        return undefined
+      }
+      const found = element.types
+        .filter(choice => typeMatches(model, canonicalElementType(model, choice), parts, 'ofType', noConversion))
+        .map(choice => choiceKey(left.name, choice))
+      if (keys !== undefined && keys.join() !== found.join()) {
+        return undefined
+      }
+      keys = found
+    }
+    if (keys === undefined) {
+      return undefined
+    }
+    return keys.length === 0 ? { items: '[]' } : { items: this.read(focus, keys, left) }
+  }
+}
+
+/* v8 ignore next -- typeMatches() asks about conversions only for 'as' */
+const noConversion = (): boolean => false
+
+/** A System type or a FHIR primitive: a value with no elements to navigate in JSON. */
+function isPrimitiveType(model: ModelProvider, type: string): boolean {
+  const local = typeLocalName(type)
+  return type.startsWith('System.') || (type === `${model.namespace}.${local}` && local in FHIR_PRIMITIVE_TO_SYSTEM)
+}
+
+/** The JSON key of one type of a choice element: `value` + `Quantity`. */
+function choiceKey(name: string, type: string): string {
+  return name + type.charAt(0).toUpperCase() + type.slice(1)
+}
+
+/** An element type name as the analyzer's states carry it. */
+function canonicalElementType(model: ModelProvider, type: string): string {
+  /* v8 ignore next -- the model resolves every type its elements name */
+  return model.resolveType(type) ?? type
+}
+
+function describeKind(kind: Kind): string {
+  if (kind === undefined) {
+    return 'values of mixed or unknown type'
+  }
+  return kind === 'Empty' ? 'an empty collection' : `${kind} values`
+}
+
+const DESCRIPTIONS: Readonly<Record<'date' | 'dateTime' | 'time' | 'quantity' | 'typeOp' | 'instance', string>> = {
+  date: 'date literal',
+  dateTime: 'dateTime literal',
+  time: 'time literal',
+  quantity: 'quantity literal',
+  typeOp: "type operator ('is' or 'as')",
+  instance: 'instance selector',
+}
