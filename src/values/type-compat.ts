@@ -140,21 +140,88 @@ export function unsatisfiedInput(
   if (model === undefined || declared === undefined) {
     return undefined
   }
-  const wanted = declared
-    .map(type => canonicalFocusType(model, type))
-    .filter((type): type is string => type !== undefined)
-  if (wanted.length === 0) {
+  const checks = declaredInput(model, declared)
+  if (checks.wanted.length === 0) {
     return undefined
   }
-  const found = new Set<string>()
+  let found: Set<string> | undefined
   for (const type of focus) {
-    const canonical = canonicalFocusType(model, type)
-    if (canonical === undefined || wanted.some(want => typesOverlap(model, canonical, want))) {
+    const canonical = checks.unfit(type)
+    if (canonical === undefined) {
       return undefined
     }
-    found.add(canonical)
+    ;(found ??= new Set()).add(canonical)
   }
-  return found.size === 0 ? undefined : { wanted, found: [...found] }
+  return found === undefined ? undefined : { wanted: [...checks.wanted], found: [...found] }
+}
+
+/**
+ * One declared input type list against one model: its canonical types, and
+ * for each focus type seen so far, its canonical name when it fits none of
+ * them. Runtime dispatch asks this of every call of a host function, with the
+ * same few focus types, so the answers are kept by model and declaration.
+ */
+class DeclaredInput {
+  readonly wanted: readonly string[]
+  /** The declared list as it was read, so a list changed in place is read again. */
+  readonly declared: readonly string[]
+  readonly #model: ModelProvider
+  readonly #unfit = new Map<string, string | null>()
+
+  constructor(model: ModelProvider, declared: readonly string[]) {
+    this.#model = model
+    this.declared = [...declared]
+    this.wanted = declared
+      .map(type => canonicalFocusType(model, type))
+      .filter((type): type is string => type !== undefined)
+  }
+
+  /** Whether `declared` still lists what this was built from. */
+  matches(declared: readonly string[]): boolean {
+    if (declared.length !== this.declared.length) {
+      return false
+    }
+    for (let index = 0; index < declared.length; index++) {
+      if (declared[index] !== this.declared[index]) {
+        return false
+      }
+    }
+    return true
+  }
+
+  /** The canonical focus type when it fits no declared type; undefined when it fits one or is unknown. */
+  unfit(type: string): string | undefined {
+    const known = this.#unfit.get(type)
+    if (known !== undefined) {
+      return known ?? undefined
+    }
+    const model = this.#model
+    const canonical = canonicalFocusType(model, type)
+    const unfit =
+      canonical === undefined || this.wanted.some(want => typesOverlap(model, canonical, want)) ? undefined : canonical
+    // Focus types come from the data, so only a bounded number are kept.
+    if (this.#unfit.size < MAX_FOCUS_TYPES) {
+      this.#unfit.set(type, unfit ?? null)
+    }
+    return unfit
+  }
+}
+
+const MAX_FOCUS_TYPES = 256
+const declaredInputs = new WeakMap<ModelProvider, WeakMap<readonly string[], DeclaredInput>>()
+
+function declaredInput(model: ModelProvider, declared: readonly string[]): DeclaredInput {
+  let byDeclared = declaredInputs.get(model)
+  if (byDeclared === undefined) {
+    byDeclared = new WeakMap()
+    declaredInputs.set(model, byDeclared)
+  }
+  let checks = byDeclared.get(declared)
+  if (checks === undefined || !checks.matches(declared)) {
+    checks = new DeclaredInput(model, declared)
+    byDeclared.set(declared, checks)
+  }
+  return checks
 }
 
 /** Either the declaration a call resolves to, or the proof that none of them fits. */
