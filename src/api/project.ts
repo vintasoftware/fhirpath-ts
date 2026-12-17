@@ -1,4 +1,4 @@
-import { envCollection, type EvaluationContext, scopeFor } from '../engine/context.ts'
+import { envCollection, type EvaluationContext, type NameTable, scopeFor } from '../engine/context.ts'
 import { evaluateNode } from '../engine/evaluator.ts'
 import { FhirPathRuntimeError, ProjectionRowError } from '../errors.ts'
 import type { R4TypeOf } from '../r4/generated/type-maps.ts'
@@ -331,15 +331,17 @@ export function rowRecord(planned: PlannedColumns, values: readonly unknown[]): 
  * Each row gets one shared context, so variables bind once and every column
  * reads the same values. Runtime `%rowIndex` and `%rowTotal` replace matching
  * environment entries. Every row is read before the caller builds row objects
- * from the values (`rowRecord`, or a DTO instance).
+ * from the values (`rowRecord`, or a DTO instance). `env`, when given, builds
+ * the env table in place of `options.env` (see `contextFactory`).
  */
 export function projectRows(
   input: unknown,
   planned: PlannedColumns,
   options: EvaluateOptions,
-  rowErrors?: RowErrorHandling
+  rowErrors?: RowErrorHandling,
+  env?: () => NameTable<TypedValue[]>
 ): unknown[][] {
-  const contexts = contextFactory(options)
+  const contexts = contextFactory(options, env)
   const subjects = toSubjects(input)
   const total = subjects.length
   // The column a failing row was reading, for its ProjectionRowError.

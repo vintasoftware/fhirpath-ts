@@ -1,4 +1,4 @@
-import { mergeEnvKeys } from '../engine/context.ts'
+import { mergeEnvKeys, type NameTable } from '../engine/context.ts'
 import { FhirPathTypeError } from '../errors.ts'
 import { type JsonElement, jsonElement, toFhirJson } from '../fhir/fhir-json.ts'
 import type { ModelProvider } from '../model/provider.ts'
@@ -28,6 +28,7 @@ import {
   type EvaluateOptions,
   fixRecord,
   type InferredExpressionResult,
+  layeredEnv,
   type PromisedAsyncOptions,
   type SingleCustomFunction,
 } from './compile.ts'
@@ -671,10 +672,10 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     options: EvaluateOptions,
     onRowError: ProjectOptions['onRowError']
   ): unknown[] {
-    const merged = this.dtoOptions(dto, options)
+    const { merged, env } = this.dtoOptions(dto, options)
     const planned = planFixedColumns(dtoDefinition(dto).columns, this.compileCached)
     return (
-      projectRows(input, planned, merged, onRowError && { onRowError, checkSubject: subjectMatchesDto(dto) })
+      projectRows(input, planned, merged, onRowError && { onRowError, checkSubject: subjectMatchesDto(dto) }, env)
         // Materialize each row as a class instance, so the DTO's own methods
         // and getters see the projected values. The instance already holds
         // every column field, so the writes keep its fast property layout.
@@ -692,11 +693,16 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
    * `merged(dtoCallOptions(dto, options))`, the options a DTO projection
    * evaluates with. Without call `functions` or `vars`, those two come from the
    * DTO and this engine alone, so they are built on the first call and reused;
-   * everything else is read from the call.
+   * everything else is read from the call. `env`, when present, builds the env
+   * table those options would give (see `layeredEnv`), and `merged.env` is not
+   * read.
    */
-  private dtoOptions(dto: DtoClass, options: EvaluateOptions): AsyncEvaluateOptions {
+  private dtoOptions(
+    dto: DtoClass,
+    options: EvaluateOptions
+  ): { merged: AsyncEvaluateOptions; env?: () => NameTable<TypedValue[]> } {
     if ('functions' in options || 'vars' in options) {
-      return this.merged(dtoCallOptions(dto, options, this.compileCached))
+      return { merged: this.merged(dtoCallOptions(dto, options, this.compileCached)) }
     }
     const { functions, vars } = this.dtoTables(dto)
     const merged: AsyncEvaluateOptions = { ...this.defaults, ...options, functions }
@@ -704,12 +710,20 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
       merged.vars = vars
     }
     const { columnEnv } = dtoDefinition(dto)
+    // Strict evaluation checks each column against the merged env record.
+    const layered =
+      columnEnv === undefined || merged.strict === true
+        ? undefined
+        : layeredEnv(this.defaults.env, options.env, columnEnv)
+    if (layered !== undefined) {
+      return { merged, env: layered }
+    }
     // As dtoCallOptions and merged() lay them: engine defaults, then the call, then the DTO.
     const env = columnEnv === undefined ? options.env : mergeEnvKeys(options.env, columnEnv)
     if (env !== undefined) {
       merged.env = this.defaults.env ? mergeEnvKeys(this.defaults.env, env) : env
     }
-    return merged
+    return { merged }
   }
 
   /** The `functions` and `vars` a DTO projects with when the call passes neither, built once per engine and DTO. */
