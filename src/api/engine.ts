@@ -26,6 +26,7 @@ import {
   type declaredRoot,
   type Declaring,
   type EvaluateOptions,
+  fixRecord,
   type InferredExpressionResult,
   type PromisedAsyncOptions,
   type SingleCustomFunction,
@@ -54,6 +55,8 @@ import {
   withDtos,
 } from './dto.ts'
 import {
+  planColumns,
+  planFixedColumns,
   type Projection,
   type ProjectionColumns,
   type ProjectOptions,
@@ -228,6 +231,15 @@ export type ViewBaseClass<
     ? DtoBaseClass<Root, EngineDtoContext<Defaults, Options>, Fields, 'view', DtoContext<Options>>
     : never
 
+/** What `dtoOptions` reuses across calls: a DTO's merged `functions` and, when it declares any, `vars`. */
+interface DtoTables {
+  readonly functions: Record<string, CustomFunction>
+  readonly vars: Record<string, AnyExpression | readonly TypedValue[]> | undefined
+}
+
+/** DTO tables by engine and DTO class (see `dtoOptions`). */
+const dtoTables = new WeakMap<FhirPathEngine, WeakMap<DtoClass, DtoTables>>()
+
 /** Engines created during the current recording session. */
 let session: FhirPathEngine[] | undefined
 
@@ -315,6 +327,9 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     this.compileCached = derivation?.compile ?? createCachedCompiler(cacheSize)
     this.dtos = derivation?.dtos ?? []
     this.defaults = this.precompiled(withDtos(defaults as EvaluateOptions, this.dtos, this.compileCached))
+    // precompiled() built these two records for this engine alone, and nothing changes them.
+    if (this.defaults.functions !== undefined) fixRecord(this.defaults.functions)
+    if (this.defaults.vars !== undefined) fixRecord(this.defaults.vars)
     recordEngine(this.untyped())
   }
 
@@ -630,18 +645,80 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     }
     const rows =
       typeof columns === 'function'
-        ? projectRows(
-            input,
-            dtoDefinition(columns).columns,
-            this.merged(dtoCallOptions(columns, options, this.compileCached)),
-            this.compileCached,
-            onRowError && { onRowError, checkSubject: subjectMatchesDto(columns) }
-          )
-            // Materialize each row as a class instance, so the DTO's own methods
-            // and getters see the projected values.
-            .map(row => Object.assign(new columns(), row))
-        : projectRows(input, columns, this.merged(options), this.compileCached, onRowError && { onRowError })
+        ? this.projectDto(input, columns, options, onRowError)
+        : this.projectColumns(input, columns, options, onRowError)
     return Array.isArray(input) || isBundle(input) ? rows : rows[0]
+  }
+
+  /** `project()` with plain columns, planned on every call since the caller owns the record. */
+  private projectColumns(
+    input: unknown,
+    columns: ProjectionColumns,
+    options: EvaluateOptions,
+    onRowError: ProjectOptions['onRowError']
+  ): Record<string, unknown>[] {
+    const merged = this.merged(options)
+    return projectRows(input, planColumns(columns, this.compileCached), merged, onRowError && { onRowError })
+  }
+
+  /** `project()` with a DTO: its columns plan once per compiler, and each row becomes a class instance. */
+  private projectDto(
+    input: unknown,
+    dto: DtoClass,
+    options: EvaluateOptions,
+    onRowError: ProjectOptions['onRowError']
+  ): unknown[] {
+    const merged = this.dtoOptions(dto, options)
+    const planned = planFixedColumns(dtoDefinition(dto).columns, this.compileCached)
+    return (
+      projectRows(input, planned, merged, onRowError && { onRowError, checkSubject: subjectMatchesDto(dto) })
+        // Materialize each row as a class instance, so the DTO's own methods
+        // and getters see the projected values.
+        .map(row => Object.assign(new dto(), row))
+    )
+  }
+
+  /**
+   * `merged(dtoCallOptions(dto, options))`, the options a DTO projection
+   * evaluates with. Without call `functions` or `vars`, those two come from the
+   * DTO and this engine alone, so they are built on the first call and reused;
+   * everything else is read from the call.
+   */
+  private dtoOptions(dto: DtoClass, options: EvaluateOptions): AsyncEvaluateOptions {
+    if ('functions' in options || 'vars' in options) {
+      return this.merged(dtoCallOptions(dto, options, this.compileCached))
+    }
+    const { functions, vars } = this.dtoTables(dto)
+    const merged: AsyncEvaluateOptions = { ...this.defaults, ...options, functions }
+    if (vars !== undefined) {
+      merged.vars = vars
+    }
+    const { columnEnv } = dtoDefinition(dto)
+    // As dtoCallOptions and merged() lay them: engine defaults, then the call, then the DTO.
+    const env = columnEnv === undefined ? options.env : mergeEnvKeys(options.env, columnEnv)
+    if (env !== undefined) {
+      merged.env = this.defaults.env ? mergeEnvKeys(this.defaults.env, env) : env
+    }
+    return merged
+  }
+
+  /** The `functions` and `vars` a DTO projects with when the call passes neither, built once per engine and DTO. */
+  private dtoTables(dto: DtoClass): DtoTables {
+    let byDto = dtoTables.get(this.untyped())
+    if (byDto === undefined) {
+      byDto = new WeakMap()
+      dtoTables.set(this.untyped(), byDto)
+    }
+    let tables = byDto.get(dto)
+    if (tables === undefined) {
+      const merged = this.merged(dtoCallOptions(dto, {}, this.compileCached))
+      tables = {
+        functions: fixRecord(merged.functions ?? {}),
+        vars: dtoDefinition(dto).vars === undefined ? undefined : fixRecord(merged.vars ?? {}),
+      }
+      byDto.set(dto, tables)
+    }
+    return tables
   }
 
   /**

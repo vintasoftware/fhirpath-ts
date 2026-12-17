@@ -281,6 +281,37 @@ export interface RowErrorHandling {
   checkSubject?: (subject: unknown, index: number) => void
 }
 
+/** A projection's columns, each planned once and run for every row. */
+export type PlannedColumns = readonly (readonly [name: string, column: PlannedColumn])[]
+
+/** Plans every column of a projection; see `planColumn`. */
+export function planColumns(columns: ProjectionColumns, compile: Compiler): PlannedColumns {
+  return Object.entries(columns).map(([name, column]) => [name, planColumn(name, column, compile)] as const)
+}
+
+/** Plans already made, by column record and compiler (see `planFixedColumns`). */
+const fixedPlans = new WeakMap<ProjectionColumns, WeakMap<Compiler, PlannedColumns>>()
+
+/**
+ * `planColumns` for a column record that never changes, such as a DTO
+ * definition's: the plan is made on the first call and reused after. A record
+ * a caller passes to `project()` may change between calls, so it is planned
+ * with `planColumns` every time.
+ */
+export function planFixedColumns(columns: ProjectionColumns, compile: Compiler): PlannedColumns {
+  let byCompiler = fixedPlans.get(columns)
+  if (byCompiler === undefined) {
+    byCompiler = new WeakMap()
+    fixedPlans.set(columns, byCompiler)
+  }
+  let planned = byCompiler.get(compile)
+  if (planned === undefined) {
+    planned = planColumns(columns, compile)
+    byCompiler.set(compile, planned)
+  }
+  return planned
+}
+
 /**
  * Projects one row per input subject. Each row gets one shared context, so
  * variables bind once and every column reads the same values. Runtime
@@ -288,12 +319,10 @@ export interface RowErrorHandling {
  */
 export function projectRows(
   input: unknown,
-  columns: ProjectionColumns,
+  planned: PlannedColumns,
   options: EvaluateOptions,
-  compile: Compiler,
   rowErrors?: RowErrorHandling
 ): Record<string, unknown>[] {
-  const planned = Object.entries(columns).map(([name, column]) => [name, planColumn(name, column, compile)] as const)
   const makeContext = contextFactory(options)
   const subjects = toSubjects(input)
   const total = subjects.length
