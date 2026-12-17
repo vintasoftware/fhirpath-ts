@@ -541,6 +541,28 @@ of the same file. The TypeScript walker also accepts a class whose `this.column`
 resolves to the package's `DtoBase`. This keeps an unrelated class's own
 `column()` method out of the analyzer.
 
+## Evaluation caches
+
+Evaluation keeps work across calls, keyed by object identity. Each cache rests
+on one rule:
+
+- `fixRecord` in `src/api/compile.ts` freezes the `functions` and `vars`
+  records the engine builds (its defaults and each DTO's tables), and context
+  factories keep the tables and var plans derived from them. Key a cache on a
+  record the engine or a DTO definition built, or on a caller's object through
+  a `WeakMap`; read a caller's record afresh on every call, so a changed
+  per-call value takes effect. `engine defaults` in `src/api/engine.test.ts`
+  pins this.
+- `scopeFor` in `src/engine/context.ts` gives an operand or argument its own
+  defineVariable() scope only when `definesVariables` finds a
+  `defineVariable()` call under it. A function that writes `context.variables`
+  must be counted there as well. The scoping cases in
+  `src/functions/functions-advanced.test.ts` pin this.
+- `layeredEnv` in `src/api/compile.ts` lays a DTO's env over the engine's and
+  the call's without merging records, and gives the names and values the
+  merge would. It falls back to the merge for `%%` keys and strict
+  evaluation. `src/api/dto-env.test.ts` pins this.
+
 ## Required checks
 
 Run the checks that match the change:

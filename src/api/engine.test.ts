@@ -884,6 +884,35 @@ describe('vars: per-call FHIRPath bindings', () => {
   })
 })
 
+describe('engine defaults', () => {
+  // Evaluation keeps tables built from these records; a write would leave them out of date.
+  it('freezes the functions and vars records it built, and per-call records still apply on every call', () => {
+    const vars = { label: "id & '!'" }
+    const engine = new FhirPathEngine({
+      model: r4Model,
+      functions: { shout: { expression: "id & '!!'" } },
+      vars,
+    })
+    expect(Object.isFrozen(engine.defaults.functions)).toBe(true)
+    expect(Object.isFrozen(engine.defaults.vars)).toBe(true)
+    expect(Object.isFrozen(vars)).toBe(false)
+    expect(() => Object.assign(engine.defaults.functions ?? {}, { other: { expression: 'id' } })).toThrow(TypeError)
+
+    expect(engine.evaluate('shout() | %label', patient)).toEqual(['example!!', 'example!'])
+    expect(
+      engine.evaluate('shout() | %label', patient, {
+        functions: { shout: { expression: "id & '?'" } },
+        vars: { label: "id & '?!'" },
+      })
+    ).toEqual(['example?', 'example?!'])
+    const callFunctions = { shout: { expression: "id & '1'" } }
+    expect(engine.evaluate('shout()', patient, { functions: callFunctions })).toEqual(['example1'])
+    callFunctions.shout = { expression: "id & '2'" }
+    expect(engine.evaluate('shout()', patient, { functions: callFunctions })).toEqual(['example2'])
+    expect(engine.evaluate('shout() | %label', patient)).toEqual(['example!!', 'example!'])
+  })
+})
+
 describe('evaluate/first result type declaration', () => {
   const displayName =
     "(Patient.name.where(use = 'official') | Patient.name).first().select(given.first() & ' ' & family)"

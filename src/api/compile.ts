@@ -445,9 +445,13 @@ function planVars(vars: Record<string, AnyExpression | readonly TypedValue[]>): 
  */
 const fixedRecords = new WeakSet<object>()
 
-/** Marks a record the engine built as fixed (see `fixedRecords`); it must never change afterwards. */
+/**
+ * Freezes a record the engine built and marks it fixed (see `fixedRecords`).
+ * Freezing makes a later write fail where it happens, instead of leaving the
+ * kept tables out of date. Never pass a record a caller owns.
+ */
 export function fixRecord<T extends object>(record: T): T {
-  fixedRecords.add(record)
+  fixedRecords.add(Object.freeze(record))
   return record
 }
 
