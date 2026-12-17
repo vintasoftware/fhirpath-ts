@@ -25,15 +25,16 @@ function localName(canonical: string): string {
   return canonical.startsWith(PREFIX) ? canonical.slice(PREFIX.length) : canonical
 }
 
+/** The longest base chain the walks follow: a guard against a cycle, far above the generated tables' depth. */
+const MAX_DEPTH = 64
+
 /**
  * Walk a type and its ancestors for an element. Backbone elements are typed by
  * their path (`Patient.contact`), which is itself a key in the generated tables.
  */
 function findElement(typeName: string, element: string): GeneratedElement | undefined {
   let current: string | undefined = typeName
-  const visited = new Set<string>()
-  while (current !== undefined && !visited.has(current)) {
-    visited.add(current)
+  for (let depth = 0; current !== undefined && depth < MAX_DEPTH; depth++) {
     const definition = lookupType(current)
     if (!definition) {
       return undefined
@@ -47,6 +48,64 @@ function findElement(typeName: string, element: string): GeneratedElement | unde
   }
   return undefined
 }
+
+/**
+ * Element lookups already answered, by type as given and element name. Only
+ * elements the model has are kept, so the entries are bounded by the model
+ * however many unknown names the data or expressions use. Callers read the
+ * shared ElementInfo and never change it.
+ */
+const elementInfos = new Map<string, Map<string, ElementInfo>>()
+
+function elementInfo(type: string, element: string): ElementInfo | undefined {
+  const known = elementInfos.get(type)?.get(element)
+  if (known !== undefined) {
+    return known
+  }
+  const found = findElement(localName(type), element)
+  if (!found) {
+    return undefined
+  }
+  const info: ElementInfo = {
+    types: found.t,
+    isCollection: found.a === 1,
+    isChoice: found.c === 1,
+    ...(found.r !== undefined && { referenceTargets: found.r }),
+    ...(found.m === 1 && { isRequired: true }),
+  }
+  let byName = elementInfos.get(type)
+  if (byName === undefined) {
+    byName = new Map()
+    elementInfos.set(type, byName)
+  }
+  byName.set(element, info)
+  return info
+}
+
+/** Each known type's chain of local names, itself first, built on first use. */
+const baseChains = new Map<string, readonly string[]>()
+
+/** A type and its bases by local name; just the name for a type the model does not know. */
+function baseChain(name: string): readonly string[] {
+  const known = baseChains.get(name)
+  if (known !== undefined) {
+    return known
+  }
+  if (!lookupType(name)) {
+    return [name]
+  }
+  const chain: string[] = []
+  let current: string | undefined = name
+  for (let depth = 0; current !== undefined && depth < MAX_DEPTH && !chain.includes(current); depth++) {
+    chain.push(current)
+    current = lookupType(current)?.b
+  }
+  baseChains.set(name, chain)
+  return chain
+}
+
+/** Canonical names of known types, so resolving one does not build a new string each time. */
+const canonicalNames = new Map<string, string>()
 
 let subtypes: Map<string, string[]> | undefined
 
@@ -72,22 +131,19 @@ export const r4Model: ModelProvider = {
   namespace: NAMESPACE,
 
   resolveType(name: string): string | undefined {
-    return lookupType(name) ? `${PREFIX}${name}` : undefined
-  },
-
-  getElement(type: string, element: string): ElementInfo | undefined {
-    const found = findElement(localName(type), element)
-    if (!found) {
+    const known = canonicalNames.get(name)
+    if (known !== undefined) {
+      return known
+    }
+    if (!lookupType(name)) {
       return undefined
     }
-    return {
-      types: found.t,
-      isCollection: found.a === 1,
-      isChoice: found.c === 1,
-      ...(found.r !== undefined && { referenceTargets: found.r }),
-      ...(found.m === 1 && { isRequired: true }),
-    }
+    const canonical = `${PREFIX}${name}`
+    canonicalNames.set(name, canonical)
+    return canonical
   },
+
+  getElement: elementInfo,
 
   listElements(type: string): string[] | undefined {
     let current: string | undefined = localName(type)
@@ -133,17 +189,7 @@ export const r4Model: ModelProvider = {
   },
 
   isSubtypeOf(type: string, base: string): boolean {
-    const target = localName(base)
-    let current: string | undefined = localName(type)
-    const visited = new Set<string>()
-    while (current !== undefined && !visited.has(current)) {
-      if (current === target) {
-        return true
-      }
-      visited.add(current)
-      current = lookupType(current)?.b
-    }
-    return false
+    return baseChain(localName(type)).includes(localName(base))
   },
 }
 
