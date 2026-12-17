@@ -10,6 +10,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ### Fixed
 
+- A dateTime or instant written with a `+00:00` or `-00:00` offset keeps that
+  text. `evaluate()`, `toString()`, and DTO columns returned it with `Z`
+  ([#161](https://github.com/vintasoftware/fhirpath-ts/issues/161)). The value
+  compares as before.
 - With a model, a decimal element holding a value that no Decimal can hold,
   such as the `Infinity` that `JSON.parse` reads for `1e999`, `NaN`, or text,
   no longer crashes with a raw `TypeError` such as

@@ -95,7 +95,18 @@ describe('literal form', () => {
     expect(Temporal.parseTime('14:30')?.toLiteralString()).toBe('@T14:30')
   })
 
-  it('prints a zero offset as Z', () => {
-    expect(Temporal.parseDateTime('2014-01-25T14:30+00:00')?.toString()).toBe('2014-01-25T14:30Z')
+  it('prints a zero offset as it was written', () => {
+    expect(Temporal.parseDateTime('2014-01-25T14:30+00:00')?.toString()).toBe('2014-01-25T14:30+00:00')
+    expect(Temporal.parseDateTime('2014-01-25T14:30-00:00')?.toString()).toBe('2014-01-25T14:30-00:00')
+    expect(Temporal.parseDateTime('2014-01-25T14:30Z')?.toString()).toBe('2014-01-25T14:30Z')
+    expect(Temporal.parseDateTime('2014-01-25T14:30+00:00')?.toLiteralString()).toBe('@2014-01-25T14:30+00:00')
+  })
+
+  it('prints a zero offset it was built with as Z, and drops a written form from another offset', () => {
+    const fields = { year: 2014, month: 1, day: 25, hour: 14 }
+    expect(Temporal.fromFields('dateTime', { ...fields, timezoneOffsetMinutes: 0 })?.toString()).toBe('2014-01-25T14Z')
+    expect(
+      Temporal.fromFields('dateTime', { ...fields, timezoneOffsetMinutes: 60, zeroOffset: '+00:00' })?.toString()
+    ).toBe('2014-01-25T14+01:00')
   })
 })
