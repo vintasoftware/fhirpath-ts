@@ -189,9 +189,22 @@ export function toCollection(value: unknown): TypedValue[] {
     return []
   }
   if (Array.isArray(value)) {
-    return value.flatMap(item => toCollection(item))
+    const collection: TypedValue[] = []
+    appendCollection(collection, value)
+    return collection
   }
   return [toTypedValue(value)]
+}
+
+/** Appends the items of `values` as `toCollection` wraps them, flattening nested arrays. */
+function appendCollection(collection: TypedValue[], values: readonly unknown[]): void {
+  for (const value of values) {
+    if (Array.isArray(value)) {
+      appendCollection(collection, value)
+    } else if (value !== undefined && value !== null) {
+      collection.push(toTypedValue(value))
+    }
+  }
 }
 
 /**
