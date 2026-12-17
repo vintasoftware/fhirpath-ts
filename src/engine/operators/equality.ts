@@ -26,6 +26,12 @@ export function pairEquals(a: TypedValue, b: TypedValue): boolean | undefined {
     // Valueless primitives (extension-only _field elements) never equal anything.
     return false
   }
+  // Two Strings or two Booleans compare by value; none of the numeric,
+  // temporal, or quantity rules below applies to them.
+  const plain = plainSystemType(a)
+  if (plain !== undefined && plainSystemType(b) === plain) {
+    return a.value === b.value
+  }
   const numericA = asNumeric(a)
   const numericB = asNumeric(b)
   if (numericA && numericB) {
@@ -123,6 +129,9 @@ export class EqualityIndex {
 
 /** Duplicate elimination with `=` semantics: `distinct()`, `|`, `union()`, and `intersect()`. */
 export function distinctItems(input: Iterable<TypedValue>): TypedValue[] {
+  if (Array.isArray(input) && input.length < 2) {
+    return [...input]
+  }
   const distinct = new EqualityIndex()
   for (const item of input) {
     distinct.add(item)
@@ -140,6 +149,10 @@ function equalityKey(item: TypedValue): string | undefined {
   if (item.value === undefined) {
     return undefined
   }
+  const plain = plainSystemType(item)
+  if (plain !== undefined) {
+    return `${plain}|${String(item.value)}`
+  }
   if (item.value instanceof Temporal) {
     return `t${temporalEqualityKey(item.value)}`
   }
@@ -147,11 +160,16 @@ function equalityKey(item: TypedValue): string | undefined {
   if (quantity) {
     return `q${quantityEqualityKey(quantity)}`
   }
-  const type = systemTypeOf(item)
-  if (type === SYSTEM_STRING || type === SYSTEM_BOOLEAN) {
-    return `${type}|${String(item.value)}`
-  }
   return undefined
+}
+
+/**
+ * `System.String` or `System.Boolean` for an item of that type holding a
+ * string or boolean, which compares by value alone; otherwise undefined.
+ */
+function plainSystemType(item: TypedValue): string | undefined {
+  const type = systemTypeOf(item)
+  return (type === SYSTEM_STRING || type === SYSTEM_BOOLEAN) && typeof item.value !== 'object' ? type : undefined
 }
 
 /** Single-item `~` semantics (spec "~ (Equivalent)"). Never empty. */

@@ -27,7 +27,8 @@ export function resolveSystemTypeName(name: string): string | undefined {
  * has that name.
  */
 export function isTypeIdentifier(name: string): boolean {
-  return /^[A-Z]/.test(name)
+  const first = name.charCodeAt(0)
+  return first >= 65 && first <= 90
 }
 
 /** Runtime root rule: an uppercase name matches an item's own type or a model supertype. */
