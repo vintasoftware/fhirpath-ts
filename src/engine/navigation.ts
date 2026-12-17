@@ -14,7 +14,7 @@ export function navigateIdentifier(context: EvaluationContext, name: string, inp
   for (const item of input) {
     if (rootTypeMatches(context.model, item.type, name)) {
       results.push(item)
-    } else if (context.model && item.type.startsWith(`${context.model.namespace}.`)) {
+    } else if (context.model && inNamespace(item.type, context.model.namespace)) {
       const modelRead = readModelProperty(context.model, item, name)
       if (modelRead === undefined) {
         // Unknown model elements navigate to empty. Strict evaluation runs the
@@ -38,6 +38,11 @@ export function navigateIdentifier(context: EvaluationContext, name: string, inp
     }
   }
   return results
+}
+
+/** True for a type name qualified by `namespace`, such as `FHIR.Patient` in `FHIR`. */
+function inNamespace(type: string, namespace: string): boolean {
+  return type.length > namespace.length && type.charCodeAt(namespace.length) === 46 && type.startsWith(namespace)
 }
 
 /** Read one child element from a complex value, flattening arrays. Missing → empty. */
