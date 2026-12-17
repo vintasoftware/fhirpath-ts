@@ -387,6 +387,10 @@ export class DtoBase<
    * error. A registered criteria function keeps the same behavior.
    */
   protected criteria(expr: string): boolean {
+    // As in column(): projected rows need no spec.
+    if (!collecting.has(this.constructor)) {
+      return undefined as unknown as boolean
+    }
     return mark(this, { test: expr }) as unknown as boolean
   }
 }
