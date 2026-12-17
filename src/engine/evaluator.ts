@@ -23,13 +23,11 @@ import {
 } from '../values/typed-value.ts'
 import { alsoCollecting } from './async.ts'
 import {
+  bodyContext,
   type EvaluationContext,
   forkVariables,
   type HostFunction,
   resolveEnvironmentVariable,
-  withEnvOverlay,
-  withFrame,
-  withFunctionOverlay,
 } from './context.ts'
 import { evaluateInstanceSelector } from './instance-selector.ts'
 import { navigateIdentifier } from './navigation.ts'
@@ -69,12 +67,10 @@ function evaluateHostFunction(
     }
     context.activeExpressionFunctions.add(name)
     try {
-      // Keep the function's environment local and recursion detection active.
-      const withEnv = host.env === undefined ? context : withEnvOverlay(context, host.env)
-      const scoped = host.functions === undefined ? withEnv : withFunctionOverlay(withEnv, host.functions)
-      // withFrame rebinds $this to the input and forks variables, so the
-      // body's defineVariable() bindings stay local to the body.
-      const result = withFrame(scoped, { thisValue: input }, forked => evaluateNode(host.ast, forked, input))
+      // The body sees the input as $this, its own environment and functions,
+      // and a variable scope of its own, so its defineVariable() bindings stay
+      // local to the body.
+      const result = evaluateNode(host.ast, bodyContext(context, input, host.env, host.functions), input)
       // Inside the try, so a body that returns several items still removes its
       // name from activeExpressionFunctions on the way out.
       return host.criteria === true ? wrapBoolean(criteriaBoolean(result)) : result
