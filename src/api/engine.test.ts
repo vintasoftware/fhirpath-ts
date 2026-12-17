@@ -812,6 +812,21 @@ describe('vars: per-call FHIRPath bindings', () => {
     )
   })
 
+  it('a variable defined inside a var or a column stays there', () => {
+    const vars = { inner: "defineVariable('t', status).select(%t)" }
+    expect(() => r4.evaluate('%t', weighed, { vars })).toThrow('Undefined environment variable %t')
+    expect(() => r4.evaluate('%later', weighed, { vars: { ...vars, later: '%t' } })).toThrow(
+      'Undefined environment variable %t'
+    )
+    expect(() => r4.project(weighed, { inner: "defineVariable('t', status).select(%t)", later: '%t' })).toThrow(
+      'Undefined environment variable %t'
+    )
+    expect(r4.project(weighed, { inner: "defineVariable('t', status).select(%t)", same: '%inner' }, { vars })).toEqual({
+      inner: 'final',
+      same: 'final',
+    })
+  })
+
   it('merges engine-bound vars with per-call vars per name', () => {
     const engine = new FhirPathEngine({ model: r4Model, vars: { kind: 'code.text', status: 'status' } })
     expect(engine.evaluate('%kind & %status', weighed, { vars: { status: "'overridden'" } })).toEqual([

@@ -229,7 +229,7 @@ export interface EvaluationContext {
    * Variables from defineVariable(), seeded with the call's `vars` bindings.
    * The scope is local to one expression chain: dots thread it along, while
    * operator operands, function arguments, and iteration frames evaluate in a
-   * child scope (see forkVariables).
+   * child scope (see scopeFor).
    */
   variables: VariableScope
   /** Host-supplied functions by name; never contains a built-in name (createContext rejects overrides). */
@@ -533,8 +533,66 @@ export function bodyContext(
 }
 
 /** A context whose defineVariable() scope is detached from the parent chain. */
-export function forkVariables(context: EvaluationContext): EvaluationContext {
+function forkVariables(context: EvaluationContext): EvaluationContext {
   return { ...context, variables: new VariableScope(context.variables) }
+}
+
+/**
+ * The context to evaluate `node` in as its own defineVariable() scope: a fork
+ * when the node can define a variable, `context` itself otherwise. A node with
+ * no defineVariable() call writes nothing to its scope, and a fork reads what
+ * its parent holds when the fork is made, so the fork would change nothing.
+ * Iteration frames and function bodies still get their own scope.
+ */
+export function scopeFor(context: EvaluationContext, node: AstNode): EvaluationContext {
+  return definesVariables(node) ? forkVariables(context) : context
+}
+
+/** Whether a node or any node under it calls defineVariable(), by node. */
+const definingNodes = new WeakMap<AstNode, boolean>()
+
+function definesVariables(node: AstNode): boolean {
+  let defines = definingNodes.get(node)
+  if (defines === undefined) {
+    defines = childNodes(node).some(definesVariables) || (node.kind === 'call' && node.name === 'defineVariable')
+    definingNodes.set(node, defines)
+  }
+  return defines
+}
+
+function childNodes(node: AstNode): readonly AstNode[] {
+  switch (node.kind) {
+    case 'dot':
+    case 'binary':
+      return [node.left, node.right]
+    case 'indexer':
+      return [node.target, node.index]
+    case 'call':
+      return node.args
+    case 'unary':
+    case 'typeOp':
+      return [node.operand]
+    case 'instance':
+      return node.elements.map(element => element.value)
+    case 'null':
+    case 'boolean':
+    case 'string':
+    case 'number':
+    case 'date':
+    case 'dateTime':
+    case 'time':
+    case 'quantity':
+    case 'identifier':
+    case 'special':
+    case 'external':
+      return []
+    /* v8 ignore start -- exhaustive fallback, unreachable for real ASTs */
+    default: {
+      const unreachable: never = node
+      throw new FhirPathRuntimeError(`Unhandled node ${String(unreachable)}`)
+    }
+    /* v8 ignore stop */
+  }
 }
 
 /** The value bound to `%name`, or undefined when nothing binds it. */

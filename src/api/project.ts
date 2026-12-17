@@ -1,4 +1,4 @@
-import { type EvaluationContext, forkVariables } from '../engine/context.ts'
+import { type EvaluationContext, scopeFor } from '../engine/context.ts'
 import { evaluateNode } from '../engine/evaluator.ts'
 import { FhirPathRuntimeError, ProjectionRowError } from '../errors.ts'
 import type { R4TypeOf } from '../r4/generated/type-maps.ts'
@@ -222,7 +222,7 @@ function planColumn(name: string, column: ProjectionColumn, compile: Compiler): 
     const criteria = compile(column.test)
     return {
       ast: criteria.ast,
-      read: (root, context) => criteriaBoolean(evaluateNode(criteria.ast, forkVariables(context), root)),
+      read: (root, context) => criteriaBoolean(evaluateNode(criteria.ast, scopeFor(context, criteria.ast), root)),
     }
   }
   const spec: Extract<ProjectionColumn, { path: string }> = typeof column === 'string' ? { path: column } : column
@@ -233,7 +233,7 @@ function planColumn(name: string, column: ProjectionColumn, compile: Compiler): 
   return {
     ast: expression.ast,
     read: (root, context, at) => {
-      const values = unwrapAll(evaluateNode(expression.ast, forkVariables(context), root))
+      const values = unwrapAll(evaluateNode(expression.ast, scopeFor(context, expression.ast), root))
       if (spec.collection === true) {
         return applyAs(values)
       }

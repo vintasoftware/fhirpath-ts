@@ -5,7 +5,6 @@ import {
   EMPTY_TABLE,
   envCollections,
   type EvaluationContext,
-  forkVariables,
   type HostExpressionFunction,
   type HostFunction,
   hostFunctionTable,
@@ -17,6 +16,7 @@ import {
   type NarrativeSanitizer,
   normalizeEnvKeys,
   type RegexEngine,
+  scopeFor,
   typedOrJsonCollection,
 } from '../engine/context.ts'
 import { evaluateNode } from '../engine/evaluator.ts'
@@ -416,7 +416,7 @@ function bindVars(context: EvaluationContext, vars: readonly PlannedVar[]): void
     }
     context.variables.set(
       name,
-      isResolvedCollection(value) ? [...value] : evaluateNode(value, forkVariables(context), context.root)
+      isResolvedCollection(value) ? [...value] : evaluateNode(value, scopeFor(context, value), context.root)
     )
   }
 }

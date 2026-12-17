@@ -25,9 +25,9 @@ import { alsoCollecting } from './async.ts'
 import {
   bodyContext,
   type EvaluationContext,
-  forkVariables,
   type HostFunction,
   resolveEnvironmentVariable,
+  scopeFor,
 } from './context.ts'
 import { evaluateInstanceSelector } from './instance-selector.ts'
 import { navigateIdentifier } from './navigation.ts'
@@ -39,8 +39,7 @@ function evaluateArgument(node: AstNode, context: EvaluationContext, _input: Typ
   // Arguments evaluate against $this (the current context item), not the function's
   // input collection: `name.given.combine(name.family)` resolves name.family on the
   // Patient. Lambda-style functions bind their own frame first, so they see each item.
-  const forked = forkVariables(context)
-  return evaluateNode(node, forked, forked.frame.thisValue)
+  return evaluateNode(node, scopeFor(context, node), context.frame.thisValue)
 }
 
 /**
@@ -138,13 +137,13 @@ export function evaluateNode(node: AstNode, context: EvaluationContext, input: T
       // independent, a suspended left operand also collects the right's requests.
       let left: TypedValue[]
       try {
-        left = evaluateNode(node.left, forkVariables(context), input)
+        left = evaluateNode(node.left, scopeFor(context, node.left), input)
       } catch (error) {
-        throw alsoCollecting(error, () => evaluateNode(node.right, forkVariables(context), input))
+        throw alsoCollecting(error, () => evaluateNode(node.right, scopeFor(context, node.right), input))
       }
       return (
         decidedByLeft(node.operator, left) ??
-        evaluateBinary(context, node.operator, left, evaluateNode(node.right, forkVariables(context), input))
+        evaluateBinary(context, node.operator, left, evaluateNode(node.right, scopeFor(context, node.right), input))
       )
     }
     case 'typeOp':
