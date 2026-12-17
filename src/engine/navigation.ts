@@ -10,34 +10,41 @@ import type { EvaluationContext } from './context.ts'
  * how `Patient.name` works when the context is a Patient.
  */
 export function navigateIdentifier(context: EvaluationContext, name: string, input: TypedValue[]): TypedValue[] {
+  if (input.length === 1) {
+    return navigateItem(context, name, input[0] as TypedValue)
+  }
   const results: TypedValue[] = []
   for (const item of input) {
-    if (rootTypeMatches(context.model, item.type, name)) {
-      results.push(item)
-    } else if (context.model && inNamespace(item.type, context.model.namespace)) {
-      const modelRead = readModelProperty(context.model, item, name)
-      if (modelRead === undefined) {
-        // Unknown model elements navigate to empty. Strict evaluation runs the
-        // analyzer before reaching this point, including for choice-key misuse.
-        // Types the model has never heard of (custom resourceTypes) still read
-        // like raw JSON.
-        if (
-          name === 'resourceType' ||
-          (context.model.listElements !== undefined && context.model.listElements(item.type) === undefined)
-        ) {
-          results.push(...getProperty(item, name))
-        }
-      } else {
-        results.push(...modelRead)
-      }
-    } else if (context.model) {
-      const modelRead = readModelProperty(context.model, item, name)
-      results.push(...(modelRead ?? getProperty(item, name)))
-    } else {
-      results.push(...getProperty(item, name))
+    for (const child of navigateItem(context, name, item)) {
+      results.push(child)
     }
   }
   return results
+}
+
+/** What `name` gives for one item, as a new array the caller may keep or change. */
+function navigateItem(context: EvaluationContext, name: string, item: TypedValue): TypedValue[] {
+  if (rootTypeMatches(context.model, item.type, name)) {
+    return [item]
+  }
+  if (context.model && inNamespace(item.type, context.model.namespace)) {
+    const modelRead = readModelProperty(context.model, item, name)
+    if (modelRead !== undefined) {
+      return modelRead
+    }
+    // Unknown model elements navigate to empty. Strict evaluation runs the
+    // analyzer before reaching this point, including for choice-key misuse.
+    // Types the model has never heard of (custom resourceTypes) still read
+    // like raw JSON.
+    return name === 'resourceType' ||
+      (context.model.listElements !== undefined && context.model.listElements(item.type) === undefined)
+      ? getProperty(item, name)
+      : []
+  }
+  if (context.model) {
+    return readModelProperty(context.model, item, name) ?? getProperty(item, name)
+  }
+  return getProperty(item, name)
 }
 
 /** True for a type name qualified by `namespace`, such as `FHIR.Patient` in `FHIR`. */
