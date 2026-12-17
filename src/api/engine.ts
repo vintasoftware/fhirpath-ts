@@ -57,11 +57,13 @@ import {
 import {
   planColumns,
   planFixedColumns,
+  type PlannedColumns,
   type Projection,
   type ProjectionColumns,
   type ProjectOptions,
   type ProjectOptionsFor,
   projectRows,
+  rowRecord,
 } from './project.ts'
 import { toTyped, type ToTypedOptions } from './to-typed.ts'
 import { CompiledXFhirQuery } from './x-fhir-query.ts'
@@ -658,7 +660,8 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     onRowError: ProjectOptions['onRowError']
   ): Record<string, unknown>[] {
     const merged = this.merged(options)
-    return projectRows(input, planColumns(columns, this.compileCached), merged, onRowError && { onRowError })
+    const planned = planColumns(columns, this.compileCached)
+    return projectRows(input, planned, merged, onRowError && { onRowError }).map(values => rowRecord(planned, values))
   }
 
   /** `project()` with a DTO: its columns plan once per compiler, and each row becomes a class instance. */
@@ -673,8 +676,15 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     return (
       projectRows(input, planned, merged, onRowError && { onRowError, checkSubject: subjectMatchesDto(dto) })
         // Materialize each row as a class instance, so the DTO's own methods
-        // and getters see the projected values.
-        .map(row => Object.assign(new dto(), row))
+        // and getters see the projected values. The instance already holds
+        // every column field, so the writes keep its fast property layout.
+        .map(values => {
+          const row = new dto() as unknown as Record<string, unknown>
+          for (let index = 0; index < planned.length; index++) {
+            row[(planned[index] as PlannedColumns[number])[0]] = values[index]
+          }
+          return row
+        })
     )
   }
 

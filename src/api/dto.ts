@@ -372,6 +372,10 @@ export class DtoBase<
     ? RequiredColumnResult<Expr, Root, Context>
     : ColumnResult<{ path: Expr } & Options, Root, Context>
   protected column(path: string, options: ColumnOptions | RequiredColumnOptions = {}): unknown {
+    // Projected rows construct the class too; only collection needs the spec.
+    if (!collecting.has(this.constructor)) {
+      return undefined
+    }
     // `required` is a claim about the input type; the recorded column is a plain one.
     const { required: _required, ...spec } = options as ColumnOptions & { required?: true }
     return mark(this, { path, ...spec })

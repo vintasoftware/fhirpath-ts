@@ -313,40 +313,58 @@ export function planFixedColumns(columns: ProjectionColumns, compile: Compiler):
 }
 
 /**
- * Projects one row per input subject. Each row gets one shared context, so
- * variables bind once and every column reads the same values. Runtime
- * `%rowIndex` and `%rowTotal` replace matching environment entries.
+ * A row as an object with one property per column, in column order. Keyed
+ * stores past a dozen properties leave an object in V8's slow dictionary form,
+ * so the DTO path writes values into its class instance instead (see
+ * `projectRows`).
+ */
+export function rowRecord(planned: PlannedColumns, values: readonly unknown[]): Record<string, unknown> {
+  const row: Record<string, unknown> = {}
+  for (let index = 0; index < planned.length; index++) {
+    row[(planned[index] as PlannedColumns[number])[0]] = values[index]
+  }
+  return row
+}
+
+/**
+ * Projects one row per input subject, as each column's value in column order.
+ * Each row gets one shared context, so variables bind once and every column
+ * reads the same values. Runtime `%rowIndex` and `%rowTotal` replace matching
+ * environment entries. Every row is read before the caller builds row objects
+ * from the values (`rowRecord`, or a DTO instance).
  */
 export function projectRows(
   input: unknown,
   planned: PlannedColumns,
   options: EvaluateOptions,
   rowErrors?: RowErrorHandling
-): Record<string, unknown>[] {
+): unknown[][] {
   const makeContext = contextFactory(options)
   const subjects = toSubjects(input)
   const total = subjects.length
   // The column a failing row was reading, for its ProjectionRowError.
   let column: string | undefined
-  const projectRow = (subject: unknown, index: number): Record<string, unknown> => {
+  const projectRow = (subject: unknown, index: number): unknown[] => {
     column = undefined
     rowErrors?.checkSubject?.(subject, index)
     const root = toCollection(subject)
     const at: RowPosition = { index, total }
     const rowEnv = { rowIndex: index, rowTotal: total }
-    const strictOptions = options.strict === true ? { ...options, env: { ...options.env, ...rowEnv } } : options
-    for (const [name, plannedColumn] of planned) {
-      column = name
-      assertStrictExpression(plannedColumn.ast, root, strictOptions)
+    if (options.strict === true) {
+      const strictOptions = { ...options, env: { ...options.env, ...rowEnv } }
+      for (const [name, plannedColumn] of planned) {
+        column = name
+        assertStrictExpression(plannedColumn.ast, root, strictOptions)
+      }
+      column = undefined
     }
-    column = undefined
     const context = makeContext(root, rowEnv)
-    const row: Record<string, unknown> = {}
+    const values: unknown[] = []
     for (const [name, plannedColumn] of planned) {
       column = name
-      row[name] = plannedColumn.read(root, context, at)
+      values.push(plannedColumn.read(root, context, at))
     }
-    return row
+    return values
   }
   if (rowErrors === undefined) {
     return subjects.map((subject, index) => projectRow(subject.value, index))
