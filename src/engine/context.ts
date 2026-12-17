@@ -120,6 +120,37 @@ export interface NarrativeSanitizer {
   accepts(xhtml: string): boolean
 }
 
+/**
+ * The defineVariable() bindings one expression chain sees: its own, then those
+ * of the chains it is nested in. A child scope reads its parent's bindings
+ * through a link instead of a copy, which gives the same answers because
+ * evaluation is nested: a chain defines a variable only after the operands,
+ * arguments, and frames it forked have finished, so no child reads its parent
+ * after the parent changed.
+ */
+export class VariableScope {
+  /** The nearest enclosing scope that held a binding when this one was made. */
+  readonly #outer: VariableScope | undefined
+  #own: Map<string, TypedValue[]> | undefined
+
+  constructor(parent?: VariableScope) {
+    this.#outer = parent === undefined || parent.#own !== undefined ? parent : parent.#outer
+  }
+
+  get(name: string): TypedValue[] | undefined {
+    return this.#own?.get(name) ?? this.#outer?.get(name)
+  }
+
+  has(name: string): boolean {
+    return this.get(name) !== undefined
+  }
+
+  /** Binds `name` in this scope only; enclosing scopes never see it. */
+  set(name: string, value: TypedValue[]): void {
+    ;(this.#own ??= new Map()).set(name, value)
+  }
+}
+
 /** `$this` / `$index` / `$total` bindings; iteration functions push one frame per element. */
 export interface Frame {
   parent: Frame | undefined
@@ -157,11 +188,11 @@ export interface EvaluationContext {
   trace: (name: string, values: TypedValue[]) => void
   /**
    * Variables from defineVariable(), seeded with the call's `vars` bindings.
-   * The map is local to one expression chain: dots thread it along, while
-   * operator operands, function arguments, and iteration frames evaluate
-   * against a copy (see forkVariables).
+   * The scope is local to one expression chain: dots thread it along, while
+   * operator operands, function arguments, and iteration frames evaluate in a
+   * child scope (see forkVariables).
    */
-  variables: Map<string, TypedValue[]>
+  variables: VariableScope
   /** Host-supplied functions by name; never contains a built-in name (createContext rejects overrides). */
   functions: ReadonlyMap<string, HostFunction>
   /**
@@ -311,7 +342,7 @@ export function createContext(options: {
     model: options.model,
     now: options.now ?? new Date(),
     trace: options.trace ?? (() => {}),
-    variables: new Map(),
+    variables: new VariableScope(),
     functions: hostFunctions,
     activeExpressionFunctions: new Set(),
     regex: options.regex,
@@ -373,7 +404,7 @@ export function withFunctionOverlay(
 
 /** A context whose defineVariable() scope is detached from the parent chain. */
 export function forkVariables(context: EvaluationContext): EvaluationContext {
-  return { ...context, variables: new Map(context.variables) }
+  return { ...context, variables: new VariableScope(context.variables) }
 }
 
 /** The value bound to `%name`, or undefined when nothing binds it. */
@@ -431,5 +462,5 @@ export function withFrame<T>(
   if (frame.hidesIndex !== undefined) {
     child.hidesIndex = frame.hidesIndex
   }
-  return body({ ...context, frame: child, variables: new Map(context.variables) })
+  return body({ ...context, frame: child, variables: new VariableScope(context.variables) })
 }
