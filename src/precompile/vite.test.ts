@@ -152,7 +152,7 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
       'patient.dto.ts': PATIENT_MODULE.replace("this.column('%clinic')", "this.column('today()')"),
     })
     await expect(bundle(directory)).rejects.toThrow(
-      /1 expression\(s\) cannot be compiled:\n {2}PatientRow\.clinic \(.*patient\.dto\.ts\): the compiler does not translate today\(\)\nRewrite them, or set onUnsupported: 'interpret'/
+      /1 expression\(s\) cannot be compiled:\n {2}PatientRow\.clinic \(patient\.dto\.ts\): the compiler does not translate today\(\)\nRewrite them, or set onUnsupported: 'interpret'/
     )
   })
 

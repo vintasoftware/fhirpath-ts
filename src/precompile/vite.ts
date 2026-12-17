@@ -9,7 +9,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { realpathSync } from 'node:fs'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import type { UnsupportedExpression } from './dto.ts'
@@ -59,11 +59,12 @@ function fileOf(id: string): string {
   return query === -1 ? id : id.slice(0, query)
 }
 
-function describe(unsupported: readonly (UnsupportedExpression & { file: string })[]): string {
+/** One line per refused expression, with its module's path from `cwd`. */
+function describe(unsupported: readonly (UnsupportedExpression & { file: string })[], cwd: string): string {
   return unsupported
     .map(entry => {
       const where = entry.member === undefined ? entry.dto : `${entry.dto}.${entry.member}`
-      return `  ${where} (${entry.file}): ${entry.reason}`
+      return `  ${where} (${relative(cwd, entry.file)}): ${entry.reason}`
     })
     .join('\n')
 }
@@ -122,7 +123,7 @@ export function precompileDtos(options: PrecompileOptions): PrecompilePlugin {
         )
       }
       if (result.unsupported.length > 0) {
-        const message = `fhirpath-ts precompile: ${result.unsupported.length} expression(s) cannot be compiled:\n${describe(result.unsupported)}`
+        const message = `fhirpath-ts precompile: ${result.unsupported.length} expression(s) cannot be compiled:\n${describe(result.unsupported, cwd)}`
         if (options.onUnsupported !== 'interpret') {
           this.error(`${message}\nRewrite them, or set onUnsupported: 'interpret' to keep the engine in the bundle.`)
         }
