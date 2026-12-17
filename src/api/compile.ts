@@ -11,6 +11,7 @@ import {
   hostFunctionTable,
   type HostNativeFunction,
   type HostSingleFunction,
+  type HostTables,
   isReservedVariableName,
   type NameTable,
   type NarrativeSanitizer,
@@ -244,7 +245,7 @@ export class CompiledExpression<
    */
   evaluateTyped(input?: TInput | readonly TypedValue[], options?: EvaluateOptions): TypedValue[] {
     const root = this.root(input, options)
-    return brandTyped(evaluateNode(this.ast, contextFactory(options)(root), root))
+    return brandTyped(evaluateNode(this.ast, contextFactory(options).create(root), root))
   }
 
   /**
@@ -294,7 +295,7 @@ export class CompiledExpression<
       traces = []
       return evaluateNode(
         this.ast,
-        contextFor(root, undefined, { cache, terminology: options?.terminology, resolver: options?.resolver }),
+        contextFor.create(root, undefined, { cache, terminology: options?.terminology, resolver: options?.resolver }),
         root
       )
     })
@@ -480,44 +481,62 @@ function varPlanOf(vars: Record<string, AnyExpression | readonly TypedValue[]>):
 }
 
 /**
- * Prepares options once, then creates an evaluation context for each root.
- * Variables bind in order. `extraEnv` contains call-specific values, such as
- * projection row numbers, and replaces matching option values.
+ * Prepares options once, then creates an evaluation context for each root
+ * (`create`). Variables bind in order. `extraEnv` contains call-specific
+ * values, such as projection row numbers, and replaces matching option values.
  */
-export function contextFactory(
-  options: EvaluateOptions | undefined
-): (root: TypedValue[], extraEnv?: Record<string, unknown>, async?: AsyncServices) => EvaluationContext {
-  const host = options?.functions === undefined ? undefined : hostRecordOf(options.functions)
-  const env = normalizeEnvKeys(options?.env)
-  const vars = options?.vars === undefined ? undefined : varPlanOf(options.vars)
-  // The types keep these options to the async entry points; an untyped caller
-  // that passes one to a sync evaluation would otherwise see it ignored.
-  const asyncOnly = ASYNC_ONLY_OPTIONS.find(key => (options as AsyncEvaluateOptions | undefined)?.[key] !== undefined)
+export function contextFactory(options: EvaluateOptions | undefined): ContextFactory {
+  return new ContextFactory(options)
+}
+
+export class ContextFactory implements HostTables {
+  readonly #options: EvaluateOptions | undefined
+  readonly #host: Record<string, HostFunction> | undefined
+  readonly #env: Record<string, unknown>
+  readonly #vars: PlannedVar[] | undefined
+  readonly #asyncOnly: AsyncOnlyOption | undefined
   // Built on the first root and kept for the rest; a table that fails to build
   // is built again, so each root reports its error.
-  let envTable: NameTable<TypedValue[]> | undefined
-  let functionTable = host === undefined ? EMPTY_TABLE : functionTables.get(host)
-  const tables = {
-    env: () => (envTable ??= envCollections(env)),
-    functions: () => {
-      if (functionTable === undefined) {
-        functionTable = hostFunctionTable(host)
-        if (host !== undefined && fixedRecords.has(options?.functions as object)) {
-          functionTables.set(host, functionTable)
-        }
-      }
-      return functionTable
-    },
+  #envTable: NameTable<TypedValue[]> | undefined
+  #functionTable: NameTable<HostFunction> | undefined
+
+  constructor(options: EvaluateOptions | undefined) {
+    this.#options = options
+    this.#host = options?.functions === undefined ? undefined : hostRecordOf(options.functions)
+    this.#env = normalizeEnvKeys(options?.env)
+    this.#vars = options?.vars === undefined ? undefined : varPlanOf(options.vars)
+    // The types keep these options to the async entry points; an untyped caller
+    // that passes one to a sync evaluation would otherwise see it ignored.
+    this.#asyncOnly = ASYNC_ONLY_OPTIONS.find(key => (options as AsyncEvaluateOptions | undefined)?.[key] !== undefined)
+    this.#functionTable = this.#host === undefined ? EMPTY_TABLE : functionTables.get(this.#host)
   }
-  return (root, extraEnv, async) => {
-    if (async === undefined && asyncOnly !== undefined) {
-      throw new FhirPathTypeError(`options.${asyncOnly} is only accepted by evaluateAsync() and evaluateTypedAsync()`)
+
+  env(): NameTable<TypedValue[]> {
+    return (this.#envTable ??= envCollections(this.#env))
+  }
+
+  functions(): NameTable<HostFunction> {
+    if (this.#functionTable === undefined) {
+      const table = hostFunctionTable(this.#host)
+      if (this.#host !== undefined && fixedRecords.has(this.#options?.functions as object)) {
+        functionTables.set(this.#host, table)
+      }
+      this.#functionTable = table
     }
+    return this.#functionTable
+  }
+
+  create(root: TypedValue[], extraEnv?: Record<string, unknown>, async?: AsyncServices): EvaluationContext {
+    if (async === undefined && this.#asyncOnly !== undefined) {
+      throw new FhirPathTypeError(
+        `options.${this.#asyncOnly} is only accepted by evaluateAsync() and evaluateTypedAsync()`
+      )
+    }
+    const options = this.#options
     const context = contextOver({
       root,
-      env: tables.env,
+      tables: this,
       extraEnv: extraEnv === undefined ? undefined : envCollections(extraEnv),
-      functions: tables.functions,
       model: options?.model,
       async,
       now: options?.now,
@@ -525,8 +544,8 @@ export function contextFactory(
       regex: options?.regex,
       narrativeSanitizer: options?.narrativeSanitizer,
     })
-    if (vars !== undefined) {
-      bindVars(context, vars)
+    if (this.#vars !== undefined) {
+      bindVars(context, this.#vars)
     }
     return context
   }

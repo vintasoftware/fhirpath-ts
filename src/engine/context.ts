@@ -349,24 +349,31 @@ export function createContext(options: {
 }): EvaluationContext {
   return contextOver({
     ...options,
-    env: () => envCollections(options.env),
-    functions: () => hostFunctionTable(options.functions),
+    tables: {
+      env: () => envCollections(options.env),
+      functions: () => hostFunctionTable(options.functions),
+    },
   })
 }
 
 /**
- * The settings `contextOver` builds a context from. `env` and `functions` give
- * the host's tables on demand, so a caller that keeps them across evaluations
- * builds them once and one that cannot reports their errors where
+ * The host's tables, given on demand: a caller that keeps them across
+ * evaluations builds them once, and one that cannot reports their errors where
  * `createContext` does.
  */
+export interface HostTables {
+  /** The host's environment values, names normalized, over the seeded `%context` and `%resource`. */
+  env(): NameTable<TypedValue[]>
+  /** Host functions, checked by `hostFunctionTable`. */
+  functions(): NameTable<HostFunction>
+}
+
+/** The settings `contextOver` builds a context from. */
 export interface ContextSettings {
   root: TypedValue[]
-  /** The host's environment values, names normalized, over the seeded `%context` and `%resource`. */
-  env: () => NameTable<TypedValue[]>
-  /** Values laid over `env`, such as projection row numbers. */
+  tables: HostTables
+  /** Values laid over the host's env, such as projection row numbers. */
   extraEnv?: NameTable<TypedValue[]> | undefined
-  functions: () => NameTable<HostFunction>
   model?: ModelProvider | undefined
   async?: AsyncServices | undefined
   now?: Date | undefined
@@ -375,11 +382,14 @@ export interface ContextSettings {
   narrativeSanitizer?: NarrativeSanitizer | undefined
 }
 
+/** The default trace sink, which drops what it is given. */
+function ignoreTrace(): void {}
+
 /** A fresh evaluation context, as `createContext` makes it, from tables the caller may have kept. */
 export function contextOver(settings: ContextSettings): EvaluationContext {
   const resources = contextResources(settings.root)
   const seeded = new SeededEnv(settings.root, resources.owner)
-  let env = overlaid(seeded, settings.env())
+  let env = overlaid(seeded, settings.tables.env())
   if (settings.extraEnv !== undefined) {
     env = overlaid(env, settings.extraEnv)
   }
@@ -395,9 +405,9 @@ export function contextOver(settings: ContextSettings): EvaluationContext {
     env,
     model: settings.model,
     now: settings.now ?? new Date(),
-    trace: settings.trace ?? (() => {}),
+    trace: settings.trace ?? ignoreTrace,
     variables: new VariableScope(),
-    functions: settings.functions(),
+    functions: settings.tables.functions(),
     activeExpressionFunctions: new Set(),
     regex: settings.regex,
     narrativeSanitizer: settings.narrativeSanitizer,

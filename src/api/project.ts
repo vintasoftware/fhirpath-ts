@@ -339,7 +339,7 @@ export function projectRows(
   options: EvaluateOptions,
   rowErrors?: RowErrorHandling
 ): unknown[][] {
-  const makeContext = contextFactory(options)
+  const contexts = contextFactory(options)
   const subjects = toSubjects(input)
   const total = subjects.length
   // The column a failing row was reading, for its ProjectionRowError.
@@ -358,7 +358,7 @@ export function projectRows(
       }
       column = undefined
     }
-    const context = makeContext(root, rowEnv)
+    const context = contexts.create(root, rowEnv)
     const values: unknown[] = []
     for (const [name, plannedColumn] of planned) {
       column = name
