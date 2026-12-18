@@ -133,6 +133,20 @@ describe('parseFhirJson', () => {
     expect(r4.evaluate('item.answer.value.weight().toString()', response, { env: { questionnaire } })).toEqual(['1.50'])
   })
 
+  it('reads a weight from a terminology lookup as written', async () => {
+    const lookupText = `{ "resourceType": "Parameters", "parameter": [{ "name": "property", "part": [
+      { "name": "code", "valueCode": "itemWeight" }, { "name": "value", "valueDecimal": 1.50 }
+    ] }] }`
+    const terminology = { lookup: async () => parseFhirJson(lookupText) }
+    const observation = {
+      resourceType: 'Observation' as const,
+      status: 'final' as const,
+      code: { coding: [{ system: 'urn:scores', code: 'a' }] },
+    }
+    const weights = await r4.evaluateTypedAsync('Observation.code.coding.weight()', observation, { terminology })
+    expect(weights.map(weight => String(weight.value))).toEqual(['1.50'])
+  })
+
   it('leaves a number no Decimal holds as JSON.parse reads it', () => {
     const exact = parseFhirJson(observationText)
     expect(() => r4.evaluate("Observation.extension.where(url = 'http://example.org/huge').value + 1", exact)).toThrow(
