@@ -180,8 +180,10 @@ or a conversion such as `toString()`, throws a `FhirPathRuntimeError`, whatever
 its `system`. Its elements still read, and `distinct()`, `union()`, `in`, the
 other membership functions, and the answer matching of `weight()` compare it by
 its JSON, so tree walks such as `descendants()` work on data that holds one.
-fhirpath.js throws only for such a Quantity with a UCUM code, and throws in
-`in`, `union()`, and `repeat()` too. To leave such values out, filter first:
+FHIRPath defines those functions through `=`, which throws here, so comparing by
+JSON is a deliberate difference. fhirpath.js differs as well: it throws only for
+such a Quantity with a UCUM code, and throws in `in`, `union()`, and `repeat()`
+too. To leave such values out, filter first:
 `value.ofType(Quantity).where(comparator.empty())`.
 
 ### Map status labels
