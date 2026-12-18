@@ -19,12 +19,16 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - `toString()` and `convertsToString()` convert a FHIR `Quantity`, and its
   subtypes such as `Age`, as they convert a System Quantity: with a model,
   `Observation.value.toString()` on a `valueQuantity` gives `1.5 'kg'`, where
-  it gave empty. A UCUM time code reads as a calendar duration (FHIR's
-  FHIRPath page, "Use of FHIR Quantity") and prints as one, as
-  `(4 days).toString()` does in FHIRPath 3.0.0: a Quantity of 4 with code `d`
-  gives `4 days`, and one of 1 with code `a` gives `1 year`, so the text reads
-  back as the same duration. The static analyzer already accepted
-  `toString()` on a Quantity.
+  it gave empty. A UCUM time code that FHIR's FHIRPath page maps to a
+  calendar unit (`a`, `mo`, `d`, `h`, `min`, `s`; "Use of FHIR Quantity")
+  reads as a calendar duration and prints as one, as `(4 days).toString()`
+  does in FHIRPath 3.0.0: a Quantity of 4 with code `d` gives `4 days`, and
+  one of 1 with code `a` gives `1 year`, so the text reads back as the same
+  duration. The static analyzer already accepted `toString()` on a Quantity.
+- A FHIR Quantity with UCUM code `wk` or `ms` stays a UCUM quantity, as FHIR's
+  map has neither code: it prints as `4 'wk'`, and arithmetic results keep the
+  UCUM unit. It read as the calendar duration `4 weeks`; its value and
+  comparisons do not change.
 - Date and time arithmetic whose result lies past the JavaScript `Date` range,
   such as `@2020-01-01 + 100000000 days`, is empty, as any result outside the
   years 0001 to 9999 already was. It threw

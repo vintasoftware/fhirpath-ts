@@ -25,17 +25,26 @@ interface CalendarUnit {
   factor: string
   ucum: string
   exact: boolean
+  /** FHIR's FHIRPath page maps a FHIR Quantity with this UCUM code to this keyword. */
+  fhirMapped: boolean
 }
 
 const CALENDAR_UNITS: Readonly<Record<string, CalendarUnit>> = {
-  year: { plural: 'years', family: 'month', factor: '12', ucum: 'a', exact: false },
-  month: { plural: 'months', family: 'month', factor: '1', ucum: 'mo', exact: false },
-  week: { plural: 'weeks', family: 'second', factor: '604800', ucum: 'wk', exact: true },
-  day: { plural: 'days', family: 'second', factor: '86400', ucum: 'd', exact: true },
-  hour: { plural: 'hours', family: 'second', factor: '3600', ucum: 'h', exact: true },
-  minute: { plural: 'minutes', family: 'second', factor: '60', ucum: 'min', exact: true },
-  second: { plural: 'seconds', family: 'second', factor: '1', ucum: 's', exact: true },
-  millisecond: { plural: 'milliseconds', family: 'second', factor: '0.001', ucum: 'ms', exact: true },
+  year: { plural: 'years', family: 'month', factor: '12', ucum: 'a', exact: false, fhirMapped: true },
+  month: { plural: 'months', family: 'month', factor: '1', ucum: 'mo', exact: false, fhirMapped: true },
+  week: { plural: 'weeks', family: 'second', factor: '604800', ucum: 'wk', exact: true, fhirMapped: false },
+  day: { plural: 'days', family: 'second', factor: '86400', ucum: 'd', exact: true, fhirMapped: true },
+  hour: { plural: 'hours', family: 'second', factor: '3600', ucum: 'h', exact: true, fhirMapped: true },
+  minute: { plural: 'minutes', family: 'second', factor: '60', ucum: 'min', exact: true, fhirMapped: true },
+  second: { plural: 'seconds', family: 'second', factor: '1', ucum: 's', exact: true, fhirMapped: true },
+  millisecond: {
+    plural: 'milliseconds',
+    family: 'second',
+    factor: '0.001',
+    ucum: 'ms',
+    exact: true,
+    fhirMapped: false,
+  },
 }
 
 const CALENDAR_UNIT_ENTRIES = Object.entries(CALENDAR_UNITS)
@@ -69,12 +78,13 @@ const CALENDAR_TO_UCUM_LOOSE: Readonly<Record<string, string>> = Object.fromEntr
 )
 
 /**
- * FHIR Quantities with UCUM time-valued codes convert to calendar duration
- * keywords (FHIR fhirpath page, "Use of FHIR Quantity"): a Duration of 1 'a'
- * behaves as `1 year`.
+ * The UCUM time codes a FHIR Quantity converts to calendar duration keywords
+ * with (FHIR fhirpath page, "Use of FHIR Quantity", R4 and R5): a Duration of
+ * 1 'a' behaves as `1 year`. The page maps a, mo, d, h, min, and s; `wk` and
+ * `ms` stay UCUM units.
  */
 const UCUM_TIME_TO_CALENDAR: Readonly<Record<string, string>> = Object.fromEntries(
-  CALENDAR_UNIT_ENTRIES.map(([singular, unit]) => [unit.ucum, singular])
+  CALENDAR_UNIT_ENTRIES.filter(([, unit]) => unit.fhirMapped).map(([singular, unit]) => [unit.ucum, singular])
 )
 
 const UCUM_SYSTEM = 'http://unitsofmeasure.org'
