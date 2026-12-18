@@ -51,9 +51,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   such as `8 'wk.g'`, where it gave empty. It read as the calendar duration
   `4 weeks`; its value and comparisons do not change.
 - `toString()` writes a calendar duration's word for its value, singular only
-  for exactly 1: `(1 day + 1 day).toString()` gives `2 days` and
-  `(4 days / 4).toString()` gives `1 day`, where they gave `2 day` and
-  `1 days`. An arithmetic result kept the word of an operand, so a FHIR
+  for 1 and -1: `(1 day + 1 day).toString()` gives `2 days`,
+  `(4 days / 4).toString()` gives `1 day`, and `(1 day - 2 days).toString()`
+  gives `-1 day`, where they gave `2 day`, `1 days`, and `-1 days`. An arithmetic result kept the word of an operand, so a FHIR
   Quantity of 4 with code `d` times 2 printed `8 day`.
 - Date and time arithmetic whose result lies past the JavaScript `Date` range,
   such as `@2020-01-01 + 100000000 days`, is empty, as any result outside the
