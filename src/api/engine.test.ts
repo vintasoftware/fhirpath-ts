@@ -1,11 +1,12 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
+import { analyzeExpression } from '../analyzer/analyze.ts'
 import { FhirPathRuntimeError, FhirPathSyntaxError, ProjectionRowError } from '../errors.ts'
 import type { Bundle, Condition, Observation, Patient } from '../r4/generated/type-maps.ts'
 import { r4, r4Model } from '../r4/index.ts'
 import type { TerminologyProvider } from '../terminology/provider.ts'
 import type { TypedValue } from '../values/typed-value.ts'
-import { type AnyExpression, compile, CompiledExpression } from './compile.ts'
+import { type AnyExpression, compile, CompiledExpression, type SingleCustomFunction } from './compile.ts'
 import { BoundExpression, FhirPathEngine, recordEngines } from './engine.ts'
 import type { Projection } from './project.ts'
 import { fhirpath } from './tagged.ts'
@@ -954,6 +955,50 @@ describe('engine defaults', () => {
     expect(() => Object.assign(engine.defaults.functions?.['fromCompiled'] ?? {}, { expression: 'id' })).toThrow(
       TypeError
     )
+  })
+
+  it('reads the signature and overload list of an expression function when the engine is built', () => {
+    const tag = { expression: "id & '!'", signature: { input: { types: ['Patient'] } } }
+    const overloads = [{ expression: "'observation'", signature: { input: { types: ['Observation'] } } }]
+    const engine = new FhirPathEngine({ model: r4Model, functions: { tag, kind: { overloads } } })
+    const errors = (expression: string): string[] =>
+      analyzeExpression(expression, {
+        model: r4Model,
+        inputType: 'Patient',
+        functions: engine.defaults.functions ?? {},
+      }).map(found => found.code)
+    const refused = "Function 'kind' expects FHIR.Observation as input, but the focus is FHIR.Patient"
+
+    // A change to the caller's declaration has no effect, before the first call or after it.
+    tag.signature.input = { types: ['Observation'] }
+    overloads.push({ expression: "'patient'", signature: { input: { types: ['Patient'] } } })
+    expect(engine.evaluate('tag()', patient)).toEqual(['example!'])
+    expect(() => engine.evaluate('kind()', patient)).toThrow(refused)
+    tag.signature.input.types = ['Condition']
+    overloads.length = 0
+    expect(engine.evaluate('tag()', patient)).toEqual(['example!'])
+    expect(() => engine.evaluate('kind()', patient)).toThrow(refused)
+
+    // The analyzer reads the declaration evaluation reads, so the two agree.
+    expect(errors('tag()')).toEqual([])
+    expect(engine.evaluate('tag()', patient, { strict: true })).toEqual(['example!'])
+    expect(errors('kind()')).toEqual(['input-type'])
+
+    // A write through the engine's own copy fails where it happens.
+    const owned = engine.defaults.functions ?? {}
+    expect(() => {
+      Object.assign(owned['tag']?.signature?.input ?? {}, { types: ['Observation'] })
+    }).toThrow(TypeError)
+    expect(() => {
+      Object.assign(owned['tag']?.signature ?? {}, { input: { types: ['Observation'] } })
+    }).toThrow(TypeError)
+    expect(() => {
+      const kind = owned['kind']
+      if (kind !== undefined && 'overloads' in kind) {
+        ;(kind.overloads as SingleCustomFunction[]).push({ expression: "'patient'" })
+      }
+    }).toThrow(TypeError)
+    expect(engine.evaluate('tag()', patient)).toEqual(['example!'])
   })
 })
 

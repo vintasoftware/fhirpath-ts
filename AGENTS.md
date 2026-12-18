@@ -572,8 +572,12 @@ call. Each cache rests on one rule:
 - `fixRecord` in `src/api/compile.ts` freezes the `functions` and `vars`
   records the engine builds (its defaults and each DTO's tables), and context
   factories keep the tables and var plans derived from them. Those tables hold
-  the parsed body of a function declared with an `expression`, so
-  `fixFunctions` replaces each one in the engine's defaults with a frozen copy.
+  the parsed body and input types of a function declared with an `expression`,
+  and the members of an overload set, so `fixFunctions` replaces each one in
+  the engine's defaults with a frozen copy, its `signature` copied and frozen
+  with it. The analyzer reads that same copy through `engine.defaults`, so it
+  and evaluation cannot disagree about a declaration. The record an `env`
+  names stays the caller's and is converted on the function's first call.
   A native function stays the caller's object: `declaredInputTypes` and the
   call read its input types and its `fn` every time, so a replaced `fn`, such
   as a test spy, runs. A record a caller passes per call is read afresh on

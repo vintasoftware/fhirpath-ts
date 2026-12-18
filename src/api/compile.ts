@@ -460,21 +460,41 @@ export function fixRecord<T extends object>(record: T): T {
 
 /**
  * `fixRecord` for the `functions` record an engine builds from its options.
- * The kept tables hold the parsed body, env, and input types of a function
- * declared with an `expression`, so each one is replaced by a frozen copy
- * first: the engine reads the caller's declaration once, here. A native
- * function stays the caller's object, because the engine only calls it.
+ * The kept tables hold the parsed body and input types of a function declared
+ * with an `expression`, and the members of an overload set. Each of those is
+ * replaced by a frozen copy first, `signature` included: the engine reads the
+ * caller's declaration once, here, and the analyzer reads that same copy, so
+ * the two cannot disagree about the input types. Two parts stay the caller's.
+ * A native function is called through the caller's object, which also holds
+ * its declared types. The record an `env` names is converted when the function
+ * is first called (`envOverlay`).
  */
 export function fixFunctions(functions: Record<string, CustomFunction>): Record<string, CustomFunction> {
   for (const [name, fn] of Object.entries(functions)) {
     functions[name] =
-      'overloads' in fn ? Object.freeze({ overloads: fn.overloads.map(ownedFunction) }) : ownedFunction(fn)
+      'overloads' in fn
+        ? Object.freeze({ overloads: Object.freeze(fn.overloads.map(ownedFunction)) })
+        : ownedFunction(fn)
   }
   return fixRecord(functions)
 }
 
 function ownedFunction(fn: SingleCustomFunction): SingleCustomFunction {
-  return 'expression' in fn ? Object.freeze({ ...fn }) : fn
+  if (!('expression' in fn)) {
+    return fn
+  }
+  return Object.freeze(fn.signature === undefined ? { ...fn } : { ...fn, signature: frozenCopy(fn.signature) })
+}
+
+/** A frozen deep copy of declaration data: plain objects, arrays, and primitives. */
+function frozenCopy<T>(data: T): T {
+  if (typeof data !== 'object' || data === null) {
+    return data
+  }
+  const copy = Array.isArray(data)
+    ? data.map(frozenCopy)
+    : Object.fromEntries(Object.entries(data).map(([key, value]) => [key, frozenCopy(value)]))
+  return Object.freeze(copy) as T
 }
 
 /** Host function records already converted from fixed `functions` records. */

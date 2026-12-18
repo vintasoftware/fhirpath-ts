@@ -302,11 +302,6 @@ function engineModel(model: ModelProvider | undefined, what: string): ModelProvi
 }
 
 /**
- * A FHIRPath engine with shared model and evaluation defaults. Per-call values
- * replace defaults, while `env`, `vars`, and `functions` merge by name. Keep an
- * engine for reuse because its parse cache is private to that instance.
- */
-/**
  * The defaults an engine was built with. Evaluation keeps tables built from
  * `functions` and `vars`, so the engine freezes both records (see `fixRecord`),
  * and their types are read-only to match.
@@ -316,6 +311,11 @@ export interface EngineDefaults extends Omit<EvaluateOptions, 'functions' | 'var
   readonly vars?: Readonly<NonNullable<EvaluateOptions['vars']>>
 }
 
+/**
+ * A FHIRPath engine with shared model and evaluation defaults. Per-call values
+ * replace defaults, while `env`, `vars`, and `functions` merge by name. Keep an
+ * engine for reuse because its parse cache is private to that instance.
+ */
 export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeContext> {
   /** The per-call options bound at construction, with registered DTO columns in `functions`. */
   readonly defaults: EngineDefaults
