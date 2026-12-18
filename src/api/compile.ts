@@ -3,7 +3,6 @@ import { type AsyncServices, resolveSuspensions } from '../engine/async.ts'
 import {
   contextOver,
   EMPTY_TABLE,
-  envCollection,
   envCollections,
   type EvaluationContext,
   type HostExpressionFunction,
@@ -16,7 +15,6 @@ import {
   type NameTable,
   type NarrativeSanitizer,
   normalizeEnvKeys,
-  overlaid,
   type RegexEngine,
   scopeFor,
   typedOrJsonCollection,
@@ -247,7 +245,7 @@ export class CompiledExpression<
    */
   evaluateTyped(input?: TInput | readonly TypedValue[], options?: EvaluateOptions): TypedValue[] {
     const root = this.root(input, options)
-    return brandTyped(evaluateNode(this.ast, contextFactory(options).create(root), root))
+    return brandTyped(evaluateNode(this.ast, new ContextFactory(options).create(root), root))
   }
 
   /**
@@ -286,7 +284,7 @@ export class CompiledExpression<
   private typedAsync(input: unknown, options: AsyncEvaluateOptions | undefined): TypedValue[] | Promise<TypedValue[]> {
     const root = this.root(input, options)
     let traces: [string, TypedValue[]][] = []
-    const contextFor = contextFactory({
+    const contextFor = new ContextFactory({
       ...options,
       now: options?.now ?? new Date(),
       trace: (name, values) => {
@@ -410,7 +408,7 @@ function isResolvedCollection<T>(value: T | readonly TypedValue[]): value is rea
   return Array.isArray(value)
 }
 
-/** Bind planned vars into a fresh context (see contextFactory for the scoping rules). */
+/** Bind planned vars into a fresh context, in declaration order; each may read the ones before it. */
 function bindVars(context: EvaluationContext, vars: readonly PlannedVar[]): void {
   for (const [name, value] of vars) {
     if (isReservedVariableName(context, name)) {
@@ -442,6 +440,11 @@ function planVars(vars: Record<string, AnyExpression | readonly TypedValue[]>): 
  * context factory keeps what it derives from one of these with the record, so
  * the next evaluation with the same record skips the work. A record that is
  * not fixed, such as any record a caller passes, is read afresh every time.
+ *
+ * What is kept is derived from the record's own parts alone: its names, its
+ * parsed expressions, and references to what it points to. A value the caller
+ * still owns is read when it is used: a native function's `fn` and input
+ * types, and a pre-resolved var's items.
  */
 const fixedRecords = new WeakSet<object>()
 
@@ -453,6 +456,25 @@ const fixedRecords = new WeakSet<object>()
 export function fixRecord<T extends object>(record: T): T {
   fixedRecords.add(Object.freeze(record))
   return record
+}
+
+/**
+ * `fixRecord` for the `functions` record an engine builds from its options.
+ * The kept tables hold the parsed body, env, and input types of a function
+ * declared with an `expression`, so each one is replaced by a frozen copy
+ * first: the engine reads the caller's declaration once, here. A native
+ * function stays the caller's object, because the engine only calls it.
+ */
+export function fixFunctions(functions: Record<string, CustomFunction>): Record<string, CustomFunction> {
+  for (const [name, fn] of Object.entries(functions)) {
+    functions[name] =
+      'overloads' in fn ? Object.freeze({ overloads: fn.overloads.map(ownedFunction) }) : ownedFunction(fn)
+  }
+  return fixRecord(functions)
+}
+
+function ownedFunction(fn: SingleCustomFunction): SingleCustomFunction {
+  return 'expression' in fn ? Object.freeze({ ...fn }) : fn
 }
 
 /** Host function records already converted from fixed `functions` records. */
@@ -488,18 +510,11 @@ function varPlanOf(vars: Record<string, AnyExpression | readonly TypedValue[]>):
 
 /**
  * Prepares options once, then creates an evaluation context for each root
- * (`create`). Variables bind in order. `extraEnv` contains call-specific
- * values, such as projection row numbers, and replaces matching option values.
- * `env`, when given, builds the env table in place of `options.env` (see
- * `layeredEnv`).
+ * (`create`). Variables bind in order. `create`'s `extraEnv` holds
+ * call-specific values, such as projection row numbers, and replaces matching
+ * option values. `env`, when given, builds the env table in place of
+ * `options.env` (see `dtoEnv` in `dto.ts`).
  */
-export function contextFactory(
-  options: EvaluateOptions | undefined,
-  env?: () => NameTable<TypedValue[]>
-): ContextFactory {
-  return new ContextFactory(options, env)
-}
-
 export class ContextFactory implements HostTables {
   readonly #options: EvaluateOptions | undefined
   readonly #host: Record<string, HostFunction> | undefined
@@ -524,7 +539,7 @@ export class ContextFactory implements HostTables {
     // The types keep these options to the async entry points; an untyped caller
     // that passes one to a sync evaluation would otherwise see it ignored.
     this.#asyncOnly = ASYNC_ONLY_OPTIONS.find(key => (options as AsyncEvaluateOptions | undefined)?.[key] !== undefined)
-    this.#functionTable = this.#host === undefined ? EMPTY_TABLE : functionTables.get(this.#host)
+    this.#functionTable = this.#host && functionTables.get(this.#host)
   }
 
   env(): NameTable<TypedValue[]> {
@@ -532,14 +547,15 @@ export class ContextFactory implements HostTables {
   }
 
   functions(): NameTable<HostFunction> {
-    if (this.#functionTable === undefined) {
-      const table = hostFunctionTable(this.#host)
-      if (this.#host !== undefined && fixedRecords.has(this.#options?.functions as object)) {
-        functionTables.set(this.#host, table)
-      }
-      this.#functionTable = table
+    return (this.#functionTable ??= this.#host === undefined ? EMPTY_TABLE : this.#checkedFunctions(this.#host))
+  }
+
+  #checkedFunctions(host: Record<string, HostFunction>): NameTable<HostFunction> {
+    const table = hostFunctionTable(host)
+    if (fixedRecords.has(this.#options?.functions as object)) {
+      functionTables.set(host, table)
     }
-    return this.#functionTable
+    return table
   }
 
   create(root: TypedValue[], extraEnv?: NameTable<TypedValue[]>, async?: AsyncServices): EvaluationContext {
@@ -590,10 +606,8 @@ function toHostFunction(name: string, custom: SingleCustomFunction): HostSingleF
     }
     return hostExpressionFunction(custom)
   }
-  const inputTypes = custom.signature?.input?.types
-  // Copy rather than pass through. `custom` is the caller's own object, and the
-  // runtime form carries fields the API form does not.
-  return inputTypes === undefined ? custom : { ...custom, inputTypes }
+  // The caller's own object: its `fn` and declared input types are read on every call.
+  return custom
 }
 
 /**
@@ -634,76 +648,13 @@ function hostExpressionFunction(custom: ColumnCustomFunction): HostExpressionFun
 const overlays = new WeakMap<object, NameTable<TypedValue[]>>()
 
 /** A definition's own env as the collections the context binds, wrapped once per record. */
-function envOverlay(env: Record<string, unknown>): NameTable<TypedValue[]> {
+export function envOverlay(env: Record<string, unknown>): NameTable<TypedValue[]> {
   let overlay = overlays.get(env)
   if (overlay === undefined) {
     overlay = envCollections(env)
     overlays.set(env, overlay)
   }
   return overlay
-}
-
-/**
- * The env table `envCollections(mergeEnvKeys(base, mergeEnvKeys(call, fixed)))`
- * gives, the env a DTO projection evaluates with, without merging records or
- * converting `fixed` on every call. `fixed` is a definition's own record, such
- * as `DtoDefinition.columnEnv`, which never changes: its collections are built
- * once (`envOverlay`) and laid over the base and call values it does not bind.
- * `base` and `call` are read now, as the merge reads them, and converted when
- * the returned function runs, in the merged record's order, so a value that
- * cannot convert reports the same error.
- *
- * Undefined when a name would need more than one `%` stripped: each merge
- * strips one, so the layers alone would not name it the same way.
- */
-export function layeredEnv(
-  base: Record<string, unknown> | undefined,
-  call: Record<string, unknown> | undefined,
-  fixed: Record<string, unknown>
-): (() => NameTable<TypedValue[]>) | undefined {
-  if (!fixedEnvNamesAreBare(fixed) || stripsTwice(base) || stripsTwice(call)) {
-    return undefined
-  }
-  const baseValues = base === undefined ? undefined : normalizeEnvKeys(base)
-  const callValues = normalizeEnvKeys(call)
-  return () => {
-    let fixedTable: NameTable<TypedValue[]>
-    try {
-      fixedTable = envOverlay(fixed)
-    } catch {
-      // The merged record converts in its own order and throws its first error.
-      return envCollections({ ...baseValues, ...callValues, ...fixed })
-    }
-    const own = new Map<string, TypedValue[]>()
-    for (const [name, value] of Object.entries(baseValues ?? {})) {
-      if (!fixedTable.has(name)) {
-        own.set(name, envCollection(name, Object.hasOwn(callValues, name) ? callValues[name] : value))
-      }
-    }
-    for (const [name, value] of Object.entries(callValues)) {
-      if (!fixedTable.has(name) && !(baseValues !== undefined && Object.hasOwn(baseValues, name))) {
-        own.set(name, envCollection(name, value))
-      }
-    }
-    return own.size === 0 ? fixedTable : overlaid(own, fixedTable)
-  }
-}
-
-/** Whether a definition record's names have no `%` left, by record. */
-const bareFixedEnvs = new WeakMap<object, boolean>()
-
-function fixedEnvNamesAreBare(fixed: Record<string, unknown>): boolean {
-  let bare = bareFixedEnvs.get(fixed)
-  if (bare === undefined) {
-    bare = Object.keys(fixed).every(name => name.charCodeAt(0) !== 37)
-    bareFixedEnvs.set(fixed, bare)
-  }
-  return bare
-}
-
-/** Whether a record has a name starting with `%%`, which two normalizations would strip twice. */
-function stripsTwice(env: Record<string, unknown> | undefined): boolean {
-  return env !== undefined && Object.keys(env).some(name => name.charCodeAt(0) === 37 && name.charCodeAt(1) === 37)
 }
 
 /** Function overlays already built, by the table they were built from (see `overlays`). */

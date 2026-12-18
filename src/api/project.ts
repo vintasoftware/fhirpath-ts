@@ -6,7 +6,7 @@ import type { EmptyFhirpathTypeContext, FhirpathResultForContext } from '../type
 import { criteriaBoolean } from '../values/collection.ts'
 import { toCollection, type TypedValue, unwrapAll } from '../values/typed-value.ts'
 import { type BundleLike, toSubjects } from './bundle.ts'
-import { type Compiler, contextFactory, type EvaluateOptions } from './compile.ts'
+import { type Compiler, ContextFactory, type EvaluateOptions } from './compile.ts'
 import { assertStrictExpression } from './strict.ts'
 
 /**
@@ -289,27 +289,44 @@ export function planColumns(columns: ProjectionColumns, compile: Compiler): Plan
   return Object.entries(columns).map(([name, column]) => [name, planColumn(name, column, compile)] as const)
 }
 
-/** Plans already made, by column record and compiler (see `planFixedColumns`). */
-const fixedPlans = new WeakMap<ProjectionColumns, WeakMap<Compiler, PlannedColumns>>()
+/** Whether a column's plan indexes a table its caller owns: a `choices` table or an `enum` list. */
+function indexesCallerTable(column: ProjectionColumn): boolean {
+  return typeof column !== 'string' && 'path' in column && (Array.isArray(column.choices) || column.enum !== undefined)
+}
+
+/** What `planFixedColumns` keeps for a column record: a function that gives the plan for one call. */
+const fixedPlans = new WeakMap<ProjectionColumns, () => PlannedColumns>()
 
 /**
  * `planColumns` for a column record that never changes, such as a DTO
- * definition's: the plan is made on the first call and reused after. A record
- * a caller passes to `project()` may change between calls, so it is planned
- * with `planColumns` every time.
+ * definition's: a column is planned on the first call and its plan reused
+ * after. A column that indexes a `choices` table or an `enum` list is planned
+ * on every call instead, as `planColumns` does, because the caller owns the
+ * table and may have changed it. A record a caller passes to `project()` may
+ * change between calls, so it is planned with `planColumns` every time.
  */
 export function planFixedColumns(columns: ProjectionColumns, compile: Compiler): PlannedColumns {
-  let byCompiler = fixedPlans.get(columns)
-  if (byCompiler === undefined) {
-    byCompiler = new WeakMap()
-    fixedPlans.set(columns, byCompiler)
+  let plan = fixedPlans.get(columns)
+  if (plan === undefined) {
+    plan = fixedPlan(columns, compile)
+    fixedPlans.set(columns, plan)
   }
-  let planned = byCompiler.get(compile)
-  if (planned === undefined) {
-    planned = planColumns(columns, compile)
-    byCompiler.set(compile, planned)
+  return plan()
+}
+
+function fixedPlan(columns: ProjectionColumns, compile: Compiler): () => PlannedColumns {
+  const entries = Object.entries(columns)
+  const kept = entries.map(([name, column]) =>
+    indexesCallerTable(column) ? undefined : ([name, planColumn(name, column, compile)] as const)
+  )
+  if (kept.every(planned => planned !== undefined)) {
+    return () => kept
   }
-  return planned
+  return () =>
+    kept.map((planned, index) => {
+      const [name, column] = entries[index] as (typeof entries)[number]
+      return planned ?? ([name, planColumn(name, column, compile)] as const)
+    })
 }
 
 /**
@@ -332,7 +349,7 @@ export function rowRecord(planned: PlannedColumns, values: readonly unknown[]): 
  * reads the same values. Runtime `%rowIndex` and `%rowTotal` replace matching
  * environment entries. Every row is read before the caller builds row objects
  * from the values (`rowRecord`, or a DTO instance). `env`, when given, builds
- * the env table in place of `options.env` (see `contextFactory`).
+ * the env table in place of `options.env` (see `ContextFactory`).
  */
 export function projectRows(
   input: unknown,
@@ -341,7 +358,7 @@ export function projectRows(
   rowErrors?: RowErrorHandling,
   env?: () => NameTable<TypedValue[]>
 ): unknown[][] {
-  const contexts = contextFactory(options, env)
+  const contexts = new ContextFactory(options, env)
   const subjects = toSubjects(input)
   const total = subjects.length
   // The column a failing row was reading, for its ProjectionRowError.

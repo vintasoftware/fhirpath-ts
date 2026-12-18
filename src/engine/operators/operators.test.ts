@@ -440,6 +440,17 @@ describe('membership and union', () => {
     expect(evaluate("(id | 'p1' | gender | 'male').count()", patient, { model: r4Model })).toEqual([2])
   })
 
+  it('keeps apart the items `=` tells apart when a string element holds an object', () => {
+    // Not valid FHIR, but input is not validated: two family names that are objects.
+    const patient = { resourceType: 'Patient', name: [{ family: { a: 1 } }, { family: { b: 2 } }] }
+    const options = { model: r4Model }
+    expect(evaluate('name[0].family = name[1].family', patient, options)).toEqual([false])
+    expect(evaluate('name.family.distinct().count()', patient, options)).toEqual([2])
+    expect(evaluate('name.family.isDistinct()', patient, options)).toEqual([true])
+    expect(evaluate('(name[0].family | name[1].family).count()', patient, options)).toEqual([2])
+    expect(evaluate('(name[0].family | name[0].family).count()', patient, options)).toEqual([1])
+  })
+
   it("errors when 'in' has a multi-item left operand", () => {
     expect(() => evaluate('(1 | 2) in (1 | 2)')).toThrow(FhirPathRuntimeError)
   })

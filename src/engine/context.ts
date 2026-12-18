@@ -25,6 +25,11 @@ export interface HostNativeFunction {
    */
   inputTypes?: readonly string[]
   /**
+   * The API form's declaration. Evaluation reads `input.types` alone, which
+   * means what `inputTypes` means and wins over it (see `declaredInputTypes`).
+   */
+  signature?: { input?: { types?: readonly string[] } }
+  /**
    * The implementation. `input` is the unwrapped input collection; each
    * argument is eagerly evaluated against `$this` — the enclosing context
    * item, like built-in value arguments — and arrives as an unwrapped
@@ -83,6 +88,15 @@ export interface HostOverloadedFunction {
 }
 
 export type HostFunction = HostSingleFunction | HostOverloadedFunction
+
+/**
+ * The focus types a host function declares, or undefined when it takes any
+ * focus. A native function is the caller's own object, so its declaration is
+ * read on every call, like its `fn`.
+ */
+export function declaredInputTypes(host: HostSingleFunction): readonly string[] | undefined {
+  return 'ast' in host ? host.inputTypes : (host.signature?.input?.types ?? host.inputTypes)
+}
 
 /**
  * A pluggable regular-expression engine for matches()/matchesFull()/
@@ -232,7 +246,7 @@ export interface EvaluationContext {
    * child scope (see scopeFor).
    */
   variables: VariableScope
-  /** Host-supplied functions by name; never contains a built-in name (createContext rejects overrides). */
+  /** Host-supplied functions by name; never contains a built-in name (`hostFunctionTable` rejects overrides). */
   functions: NameTable<HostFunction>
   /**
    * Names of expression-defined functions currently on the call stack. One
@@ -256,7 +270,7 @@ const BUILTIN_CONSTANTS: ReadonlyMap<string, string> = new Map([
 
 /**
  * Names a host variable or `defineVariable()` can never take: the environment
- * variables createContext seeds, and `%terminologies`, which a terminology
+ * variables `SeededEnv` binds, and `%terminologies`, which a terminology
  * provider binds. They stay reserved when nothing binds them, such as
  * `%resource` for unattached input or `%terminologies` without a provider. The
  * static analyzer protects the same names, so keep this list next to the code
@@ -303,8 +317,8 @@ function normalizedRecord<T>(entries: readonly (readonly [string, T])[]): Record
  * names have no `%` to strip are already that, unless one is `__proto__`,
  * which a normalized record cannot hold as its own key.
  */
-function normalizedEntries<T>(env: Readonly<Record<string, T>> | undefined): readonly (readonly [string, T])[] {
-  const entries = Object.entries(env ?? {})
+export function normalizedEntries<T>(env: Readonly<Record<string, T>>): readonly (readonly [string, T])[] {
+  const entries = Object.entries(env)
   for (const [name] of entries) {
     if (name.charCodeAt(0) === 37 || name === '__proto__') {
       return Object.entries(normalizedRecord(entries))
@@ -339,7 +353,7 @@ export function envCollection(name: string, value: unknown): TypedValue[] {
  * into the engine's, used both to seed a context and to build a function's own
  * overlay.
  */
-export function envCollections(env: Record<string, unknown> | undefined): NameTable<TypedValue[]> {
+export function envCollections(env: Record<string, unknown>): NameTable<TypedValue[]> {
   const collections = new Map<string, TypedValue[]>()
   for (const [name, value] of normalizedEntries(env)) {
     collections.set(name, envCollection(name, value))
@@ -355,30 +369,10 @@ export function mergeEnvKeys<T>(
   return { ...normalizeEnvKeys(base), ...normalizeEnvKeys(override) }
 }
 
-export function createContext(options: {
-  root: TypedValue[]
-  env?: Record<string, unknown> | undefined
-  model?: ModelProvider | undefined
-  async?: AsyncServices | undefined
-  now?: Date | undefined
-  trace?: ((name: string, values: TypedValue[]) => void) | undefined
-  functions?: Record<string, HostFunction> | undefined
-  regex?: RegexEngine | undefined
-  narrativeSanitizer?: NarrativeSanitizer | undefined
-}): EvaluationContext {
-  return contextOver({
-    ...options,
-    tables: {
-      env: () => envCollections(options.env),
-      functions: () => hostFunctionTable(options.functions),
-    },
-  })
-}
-
 /**
  * The host's tables, given on demand: a caller that keeps them across
- * evaluations builds them once, and one that cannot reports their errors where
- * `createContext` does.
+ * evaluations builds them once, and a table that cannot be built reports its
+ * error when `contextOver` asks for it.
  */
 export interface HostTables {
   /** The host's environment values, names normalized, over the seeded `%context` and `%resource`. */
@@ -404,7 +398,7 @@ export interface ContextSettings {
 /** The default trace sink, which drops what it is given. */
 function ignoreTrace(): void {}
 
-/** A fresh evaluation context, as `createContext` makes it, from tables the caller may have kept. */
+/** A fresh evaluation context over the host's tables, which the caller may have kept. */
 export function contextOver(settings: ContextSettings): EvaluationContext {
   const resources = contextResources(settings.root)
   const seeded = new SeededEnv(settings.root, resources.owner)
@@ -486,9 +480,9 @@ class SeededEnv implements NameTable<TypedValue[]> {
  * Host functions by name, checked: a host function may not take a built-in's
  * name. An empty record gives an empty table.
  */
-export function hostFunctionTable(functions: Record<string, HostFunction> | undefined): NameTable<HostFunction> {
+export function hostFunctionTable(functions: Record<string, HostFunction>): NameTable<HostFunction> {
   const hostFunctions = new Map<string, HostFunction>()
-  for (const [name, fn] of Object.entries(functions ?? {})) {
+  for (const [name, fn] of Object.entries(functions)) {
     // Overriding a built-in would silently change spec behavior — fail loudly.
     if (builtinFunctions.has(name)) {
       throw new FhirPathTypeError(`Cannot override the built-in function '${name}'`)
@@ -638,7 +632,7 @@ export function resolveEnvironmentVariable(context: EvaluationContext, name: str
         "Type it with toTyped(value, type, { in: resource }), or set it in 'env'"
     )
   }
-  // Only a provider binds the spec's terminology service (see createContext).
+  // Only a provider binds the spec's terminology service (see contextOver).
   if (name === 'terminologies') throw missingTerminology(context, '%terminologies')
   throw new FhirPathTypeError(`Undefined environment variable %${name}`)
 }

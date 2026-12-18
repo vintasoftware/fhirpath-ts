@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
+import { ContextFactory } from '../api/compile.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import { parse } from '../parser/parser.ts'
 import { toCollection, toTypedValue } from '../values/typed-value.ts'
-import { createContext, withFrame } from './context.ts'
+import { withFrame } from './context.ts'
 import { evaluateNode } from './evaluator.ts'
 
 describe('withFrame', () => {
   it('binds $this, $index, and $total for the body only', () => {
-    const context = createContext({ root: toCollection('root') })
+    const context = new ContextFactory(undefined).create(toCollection('root'))
     const result = withFrame(
       context,
       { thisValue: toCollection('inner'), index: 3, total: toCollection(10) },
@@ -25,7 +26,7 @@ describe('withFrame', () => {
   })
 
   it('inner frames inherit $index and $total from enclosing frames', () => {
-    const context = createContext({ root: [] })
+    const context = new ContextFactory(undefined).create([])
     const values = withFrame(context, { thisValue: [], index: 1, total: toCollection(5) }, outer =>
       withFrame(outer, { thisValue: toCollection('x') }, inner => ({
         index: evaluateNode(parse('$index'), inner, []),
@@ -48,7 +49,7 @@ describe('model-aware root identifiers', () => {
 
   it('matches supertypes through the model', () => {
     const patient = toTypedValue({ resourceType: 'Patient', id: 'x' })
-    const context = createContext({ root: [patient], model })
+    const context = new ContextFactory({ model }).create([patient])
     expect(evaluateNode(parse('Resource.id'), context, [patient]).map(item => item.value)).toEqual(['x'])
     // A mismatched root type name navigates to empty (the analyzer flags it statically).
     expect(evaluateNode(parse('Observation.id'), context, [patient])).toEqual([])

@@ -175,8 +175,10 @@ export function distinctItems(input: Iterable<TypedValue>): TypedValue[] {
  * A key that decides `pairEquals` on its own: two keyed items are equal exactly
  * when their keys are the same. A number takes the key of a Quantity with unit
  * '1', which it equals. Undefined for complex values, compared by deep equality,
- * and for valueless items, which equal nothing. Strings and Booleans never
- * reach it: `EqualityIndex` keeps them by value.
+ * and for valueless items, which equal nothing. A String or Boolean item that
+ * holds a string or boolean never reaches it: `EqualityIndex` keeps those by
+ * value. One that holds an object, which only invalid data gives, has no key
+ * and is compared with `pairEquals`, like any other object.
  */
 function equalityKey(item: TypedValue): string | undefined {
   if (item.value === undefined) {

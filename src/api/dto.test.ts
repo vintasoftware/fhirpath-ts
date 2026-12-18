@@ -732,6 +732,35 @@ describe('DTO projection', () => {
     void NoTable
   })
 
+  it("reads a view's lookup tables on every call, since the caller owns them", () => {
+    const labels: Record<string, string> = {}
+    const rows: { code: string; label: string }[] = []
+    const allowed: string[] = []
+    class Looked extends r4.defineView('Observation') {
+      fromRecord = this.column('status', { choices: labels, default: 'none' })
+
+      fromTable = this.column('status', { choices: rows, pick: 'label', default: 'none' })
+
+      listed = this.column('status', { enum: allowed, default: 'none' })
+
+      text = this.column('code.text')
+    }
+    const empty = { fromRecord: 'none', fromTable: 'none', listed: 'none', text: 'Weight' }
+    expect(Looked.from(weighed)).toEqual(empty)
+    labels['final'] = 'Final'
+    rows.push({ code: 'final', label: 'Final' })
+    allowed.push('final')
+    expect(Looked.from(weighed)).toEqual({ fromRecord: 'Final', fromTable: 'Final', listed: 'final', text: 'Weight' })
+    expect(Looked.from([weighed, weighed]).map(row => row.fromTable)).toEqual(['Final', 'Final'])
+    rows.length = 0
+    allowed.length = 0
+    delete labels['final']
+    expect(Looked.from(weighed)).toEqual(empty)
+    // The check that a table has the picked field runs on the table as it is now.
+    rows.push({ code: 'final' } as never)
+    expect(() => Looked.from(weighed)).toThrow("column 'fromTable' picks 'label', which no row of its table has")
+  })
+
   it('a fhirType outside the model is a compile error', () => {
     // @ts-expect-error -- not a model type name
     class Bad extends r4.defineView('Observationn') {

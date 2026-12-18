@@ -243,6 +243,40 @@ describe('a DTO env reaches its own columns and stops there', () => {
       'The env value %requestId mixes typed values and JSON; pass one or the other',
       'The env value %requestId mixes typed values and JSON; pass one or the other',
     ])
+    // Strict evaluation analyzes each column against the same three layers.
+    expect(Layered.from(weighed, { strict: true, env: { requestId: 'r-6' } }).seen).toBe('engine/dto/r-6/0')
+    // Each merge strips one `%`, so with an engine env a doubled prefix still names the variable.
+    expect(Layered.from(weighed, { env: { '%%requestId': 'r-7' } }).seen).toBe('engine/dto/r-7/0')
+  })
+
+  it('reads what a caller changed since the last call', () => {
+    const engineEnv: Record<string, unknown> = { site: 'engine' }
+    const engine = new FhirPathEngine({ model: r4Model, env: engineEnv })
+    const knownUnits = ['g']
+    class Live extends engine.defineView('Observation', {
+      env: { knownUnits },
+      callerEnv: { region: { type: 'string' } },
+    }) {
+      known = this.criteria('value.ofType(Quantity).unit in %knownUnits')
+
+      where = this.column("%site & '/' & %region", { type: 'string', default: '' })
+    }
+    expect(Live.from(weighed, { env: { region: 'call' } })).toMatchObject({ known: false, where: 'engine/call' })
+    // An array the DTO env holds is the caller's own and may gain items.
+    knownUnits.push('kg')
+    expect(Live.from(weighed, { env: { region: 'call' } }).known).toBe(true)
+    // The engine's env record is the caller's too. A name it gains is one the DTO leaves free.
+    engineEnv['region'] = 'engine-wide'
+    expect(Live.from(weighed).where).toBe('engine/engine-wide')
+    expect(Live.from(weighed, { env: { region: 'call' } }).where).toBe('engine/call')
+  })
+
+  it('reports a DTO env value that mixes typed values and JSON', () => {
+    const typed = r4.evaluateTyped('status', weighed)
+    class Mixed extends r4.defineView('Observation', { env: { mixed: [typed[0], 'json'] } as never }) {
+      status = this.column('status', { type: 'string', default: '' })
+    }
+    expect(() => Mixed.from(weighed)).toThrow('The env value %mixed mixes typed values and JSON; pass one or the other')
   })
 
   it('does not weaken the recursion guard', () => {

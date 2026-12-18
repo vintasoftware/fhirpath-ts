@@ -26,9 +26,9 @@ import {
   type declaredRoot,
   type Declaring,
   type EvaluateOptions,
+  fixFunctions,
   fixRecord,
   type InferredExpressionResult,
-  layeredEnv,
   type PromisedAsyncOptions,
   type SingleCustomFunction,
 } from './compile.ts'
@@ -46,6 +46,7 @@ import {
   type DtoContext,
   dtoDefinition,
   type DtoDefinitionOptions,
+  dtoEnv,
   type DtoOptions,
   type DtoProjection,
   type DtoProjectionInput,
@@ -331,7 +332,7 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     this.dtos = derivation?.dtos ?? []
     this.defaults = this.precompiled(withDtos(defaults as EvaluateOptions, this.dtos, this.compileCached))
     // precompiled() built these two records for this engine alone, and nothing changes them.
-    if (this.defaults.functions !== undefined) fixRecord(this.defaults.functions)
+    if (this.defaults.functions !== undefined) fixFunctions(this.defaults.functions)
     if (this.defaults.vars !== undefined) fixRecord(this.defaults.vars)
     recordEngine(this.untyped())
   }
@@ -690,40 +691,32 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
   }
 
   /**
-   * `merged(dtoCallOptions(dto, options))`, the options a DTO projection
-   * evaluates with. Without call `functions` or `vars`, those two come from the
-   * DTO and this engine alone, so they are built on the first call and reused;
-   * everything else is read from the call. `env`, when present, builds the env
-   * table those options would give (see `layeredEnv`), and `merged.env` is not
-   * read.
+   * The options a DTO projection evaluates with, `merged(dtoCallOptions(dto,
+   * options))`, by one of two routes. A call that passes `functions` or `vars`,
+   * evaluates strictly, or names a variable `dtoEnv` cannot lay takes that
+   * merge as it is. Any other call reuses the `functions` and `vars` built for
+   * this engine and DTO, and reads its env from `env`, the table the merge
+   * would give; `merged.env` is then not read.
    */
   private dtoOptions(
     dto: DtoClass,
     options: EvaluateOptions
   ): { merged: AsyncEvaluateOptions; env?: () => NameTable<TypedValue[]> } {
-    if ('functions' in options || 'vars' in options) {
+    const merged: AsyncEvaluateOptions = { ...this.defaults, ...options }
+    // Strict evaluation analyzes each column against the merged env record.
+    const env =
+      'functions' in options || 'vars' in options || merged.strict === true
+        ? undefined
+        : dtoEnv(dto, this.defaults.env, options.env)
+    if (env === undefined) {
       return { merged: this.merged(dtoCallOptions(dto, options, this.compileCached)) }
     }
     const { functions, vars } = this.dtoTables(dto)
-    const merged: AsyncEvaluateOptions = { ...this.defaults, ...options, functions }
+    merged.functions = functions
     if (vars !== undefined) {
       merged.vars = vars
     }
-    const { columnEnv } = dtoDefinition(dto)
-    // Strict evaluation checks each column against the merged env record.
-    const layered =
-      columnEnv === undefined || merged.strict === true
-        ? undefined
-        : layeredEnv(this.defaults.env, options.env, columnEnv)
-    if (layered !== undefined) {
-      return { merged, env: layered }
-    }
-    // As dtoCallOptions and merged() lay them: engine defaults, then the call, then the DTO.
-    const env = columnEnv === undefined ? options.env : mergeEnvKeys(options.env, columnEnv)
-    if (env !== undefined) {
-      merged.env = this.defaults.env ? mergeEnvKeys(this.defaults.env, env) : env
-    }
-    return { merged }
+    return { merged, env }
   }
 
   /** The `functions` and `vars` a DTO projects with when the call passes neither, built once per engine and DTO. */

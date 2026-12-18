@@ -5,7 +5,7 @@ import type { Bundle, Condition, Observation, Patient } from '../r4/generated/ty
 import { r4, r4Model } from '../r4/index.ts'
 import type { TerminologyProvider } from '../terminology/provider.ts'
 import type { TypedValue } from '../values/typed-value.ts'
-import { compile, CompiledExpression } from './compile.ts'
+import { type AnyExpression, compile, CompiledExpression } from './compile.ts'
 import { BoundExpression, FhirPathEngine, recordEngines } from './engine.ts'
 import type { Projection } from './project.ts'
 import { fhirpath } from './tagged.ts'
@@ -910,6 +910,41 @@ describe('engine defaults', () => {
     callFunctions.shout = { expression: "id & '2'" }
     expect(engine.evaluate('shout()', patient, { functions: callFunctions })).toEqual(['example2'])
     expect(engine.evaluate('shout() | %label', patient)).toEqual(['example!!', 'example!'])
+  })
+
+  it('calls a native function through the object the caller passed', () => {
+    const types = ['Patient']
+    const functions = {
+      typed: { fn: (): unknown => 'a', signature: { input: { types } } },
+      untyped: { fn: (): unknown => 'a' },
+    }
+    const engine = new FhirPathEngine({ model: r4Model, functions })
+    expect(engine.defaults.functions?.['typed']).toBe(functions.typed)
+    expect(engine.evaluate('typed() | untyped()', patient)).toEqual(['a'])
+    // A replaced implementation, such as a test spy, runs on the next call.
+    functions.typed.fn = () => 'b'
+    functions.untyped.fn = () => 'c'
+    expect(engine.evaluate('typed() | untyped()', patient)).toEqual(['b', 'c'])
+    // So does a changed input type list.
+    types[0] = 'Observation'
+    expect(() => engine.evaluate('typed()', patient)).toThrow(
+      "Function 'typed' expects FHIR.Observation as input, but the focus is FHIR.Patient"
+    )
+  })
+
+  it('reads a function declared with an expression when the engine is built', () => {
+    const fromText = { expression: "id & '!'" }
+    const fromCompiled: { expression: AnyExpression } = { expression: compile("id & '!'") }
+    const engine = new FhirPathEngine({ model: r4Model, functions: { fromText, fromCompiled } })
+    expect(engine.evaluate('fromText() | fromCompiled()', patient)).toEqual(['example!'])
+    // The engine holds a frozen copy of each declaration, so the caller's object is not frozen.
+    fromText.expression = "id & '?'"
+    fromCompiled.expression = compile("id & '?'")
+    expect(engine.evaluate('fromText() | fromCompiled()', patient)).toEqual(['example!'])
+    expect(Object.isFrozen(engine.defaults.functions?.['fromCompiled'])).toBe(true)
+    expect(() => Object.assign(engine.defaults.functions?.['fromCompiled'] ?? {}, { expression: 'id' })).toThrow(
+      TypeError
+    )
   })
 })
 

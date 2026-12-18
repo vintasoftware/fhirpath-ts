@@ -7,7 +7,7 @@ import {
   unsatisfiedInput,
 } from '../values/type-compat.ts'
 import { OBJECT_TYPE, systemTypeOf, type TypedValue, typeLocalName } from '../values/typed-value.ts'
-import type { EvaluationContext, HostFunction, HostSingleFunction } from './context.ts'
+import { declaredInputTypes, type EvaluationContext, type HostFunction, type HostSingleFunction } from './context.ts'
 
 // `Quantity` is left out: FHIR's Quantity is a complex type whose subtypes
 // (Age, Duration, ...) `as` and `ofType` return, as `is` does.
@@ -118,10 +118,11 @@ export function resolveHostCall(
     // `unsatisfiedInput` handles an undeclared input too. Returning first is
     // what stops the many host functions that declare no types from walking the
     // focus at all.
-    if (host.inputTypes === undefined) {
+    const declared = declaredInputTypes(host)
+    if (declared === undefined) {
       return host
     }
-    const unsatisfied = unsatisfiedInput(context.model, host.inputTypes, focusTypes(input))
+    const unsatisfied = unsatisfiedInput(context.model, declared, focusTypes(input))
     if (unsatisfied === undefined) {
       return host
     }
@@ -130,7 +131,7 @@ export function resolveHostCall(
   const resolution = resolveByInput(
     context.model,
     host.overloads,
-    overload => overload.inputTypes,
+    declaredInputTypes,
     input.map(item => item.type)
   )
   if ('resolved' in resolution) {

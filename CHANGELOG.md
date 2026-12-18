@@ -12,14 +12,24 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 - Evaluation and DTO projection are faster. With the R4 model, `evaluate()`
   takes about a third of the time, and projecting a row of a DTO or view about
-  a quarter. Results are the same.
-- **Breaking:** `engine.defaults.functions` and `engine.defaults.vars` are
-  frozen, because the engine keeps tables built from them. A write to one,
-  which took effect on the next call, throws a `TypeError`. The records passed
-  to `new FhirPathEngine()` and to a call stay writable; build a new engine, or
-  pass `functions` and `vars` per call.
+  a quarter.
+- **Breaking:** An engine's default `functions` and `vars` are fixed when the
+  engine is built, because the engine keeps tables built from them.
+  `engine.defaults.functions` and `engine.defaults.vars` are frozen, and so is
+  each function in them that is declared with an `expression`. A write to one,
+  which took effect on the next call, throws a `TypeError`. A function declared
+  with a compiled `expression` is read once, as one declared with text already
+  was, so a later change to the object that was passed in has no effect. The
+  records passed to `new FhirPathEngine()` and to a call stay writable, and a
+  native function's `fn` is still read on every call. To change a default,
+  build a new engine, or pass `functions` and `vars` per call.
 
 ### Fixed
+
+- `distinct()`, `isDistinct()`, `|`, and the other functions that compare items
+  by equality tell apart two string or boolean elements that hold different
+  objects, as `=` does. They counted them as one item. Such elements are not
+  valid FHIR, but input is not validated.
 
 - With a model, a decimal element holding a value that no Decimal can hold,
   such as the `Infinity` that `JSON.parse` reads for `1e999`, `NaN`, or text,
