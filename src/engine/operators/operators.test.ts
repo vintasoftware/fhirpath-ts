@@ -534,6 +534,37 @@ describe('quantity arithmetic', () => {
   })
 })
 
+describe('a FHIR Quantity without a UCUM code', () => {
+  // The official suites compare unit text and missing units (testQuantityUnitComparison,
+  // testLessThan33). The conversions of mg-text and other-system go further than any
+  // suite case; docs/conformance.md records both.
+  const parameters = {
+    resourceType: 'Parameters',
+    parameter: [
+      { name: 'tablets', valueQuantity: { value: 2, unit: 'tablets' } },
+      { name: 'tablets-again', valueQuantity: { value: 2, unit: 'tablets' } },
+      { name: 'no-unit', valueQuantity: { value: 2 } },
+      { name: 'mg-text', valueQuantity: { value: 5, unit: 'mg' } },
+      { name: 'other-system', valueQuantity: { value: 4, system: 'http://example.org/units', code: 'min' } },
+    ],
+  }
+  const value = (name: string) => `Parameters.parameter.where(name = '${name}').value`
+
+  it.each([
+    [`${value('tablets')} = ${value('tablets-again')}`, [true]],
+    [`${value('tablets')} < 3 'tablets'`, [true]],
+    [`${value('tablets')} = ${value('no-unit')}`, []],
+    [`${value('tablets')} ~ ${value('no-unit')}`, [false]],
+    [`${value('no-unit')} = 2`, [true]],
+    [`${value('tablets')} = 2 'mg'`, []],
+    [`${value('mg-text')} < 6 'mg'`, [true]],
+    [`${value('mg-text')} = 5000 'ug'`, [true]],
+    [`${value('other-system')} = 240 's'`, [true]],
+  ])('%s -> %j', (expression, expected) => {
+    expect(evaluate(expression, parameters, { model: r4Model })).toEqual(expected)
+  })
+})
+
 describe('a FHIR Quantity with a comparator', () => {
   // FHIR marks comparator as a modifier: `<5 'mg'` is an amount below 5 mg.
   const observation = {
