@@ -577,10 +577,11 @@ call. Each cache rests on one rule:
   the engine's defaults with a frozen copy, its `signature` copied and frozen
   with it. The analyzer reads that same copy through `engine.defaults`, so the
   two agree on its body and input types. The record an `env` names stays the
-  caller's and is the one exception to reading it when used: evaluation
-  converts it the first time the engine evaluates anything (`envOverlay`) and
-  keeps that table, while strict evaluation analyzes the body against the
-  record as it is at that call.
+  caller's and is the one exception to reading it when used: it is converted
+  the first time any evaluation uses that record, on any engine or call
+  (`envOverlay` keys the table by the record), and that table is kept, while
+  strict evaluation analyzes the body against the record as it is at that
+  call.
   A native function stays the caller's object: `declaredInputTypes` and the
   call read its input types and its `fn` every time, so a replaced `fn`, such
   as a test spy, runs. A record a caller passes per call is read afresh on
@@ -598,7 +599,7 @@ call. Each cache rests on one rule:
   `FhirPathEngine.dtoOptions` takes the merge itself for call `functions` or
   `vars`, strict evaluation, and `%%` keys. `src/api/dto-env.test.ts` pins
   this. A column called as a function is the `env` exception above: it reads
-  the record as `envOverlay` converted it on the engine's first evaluation.
+  the record as `envOverlay` converted it the first time.
 - `scopeFor` in `src/engine/context.ts` gives an operand or argument its own
   defineVariable() scope only when `definesVariables` finds a
   `defineVariable()` call under it. A function that writes `context.variables`
