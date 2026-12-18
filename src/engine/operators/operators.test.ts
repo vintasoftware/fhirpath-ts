@@ -592,6 +592,16 @@ describe('a FHIR Quantity with a comparator', () => {
       new FhirPathRuntimeError('Cannot use a FHIR.Age that has a comparator as a quantity')
     )
   })
+
+  it('applies to a Quantity without a UCUM code, which fhirpath.js leaves unconverted', () => {
+    const tablets = { ...observation, valueQuantity: { value: 5, comparator: '<', unit: 'tablets' } }
+    for (const expression of ["Observation.value = 5 'tablets'", 'Observation.value.toString()']) {
+      expect(() => evaluate(expression, tablets, { model: r4Model })).toThrow(
+        new FhirPathRuntimeError('Cannot use a FHIR.Quantity that has a comparator as a quantity')
+      )
+    }
+    expect(evaluate('Observation.value in Observation.value', tablets, { model: r4Model })).toEqual([true])
+  })
 })
 
 describe('Long arithmetic through environment values', () => {

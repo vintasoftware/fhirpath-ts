@@ -176,10 +176,13 @@ r4.first("Observation.value.ofType(Quantity).toQuantity('kg').value", weight)
 
 A FHIR Quantity with a `comparator` is a bound, not an amount: `<5 'mg'` is
 some amount below 5 mg. Using one as a quantity, in a comparison, arithmetic,
-or a conversion such as `toString()`, throws a `FhirPathRuntimeError`, as in
-fhirpath.js. Its elements still read, and `distinct()`, `union()`, `in`, and
-the other membership functions compare it by its JSON. To leave such values
-out, filter first: `value.ofType(Quantity).where(comparator.empty())`.
+or a conversion such as `toString()`, throws a `FhirPathRuntimeError`, whatever
+its `system`. Its elements still read, and `distinct()`, `union()`, `in`, the
+other membership functions, and the answer matching of `weight()` compare it by
+its JSON, so tree walks such as `descendants()` work on data that holds one.
+fhirpath.js throws only for such a Quantity with a UCUM code, and throws in
+`in`, `union()`, and `repeat()` too. To leave such values out, filter first:
+`value.ofType(Quantity).where(comparator.empty())`.
 
 ### Map status labels
 
