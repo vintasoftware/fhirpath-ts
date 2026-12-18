@@ -23,9 +23,14 @@ const TEXT_TO_KEEP = String.raw`-0(?![.\deE])|-?(?:\d+(?:\.\d+)?[eE]|\d+\.\d*0(?
  * object or array follows `:`, `,`, or `[` and ends before `,`, `]`, or `}`; a
  * number that is the whole text has no holder to record its text on. Requiring
  * both ends keeps the times in dateTime strings (`10:20:30.000Z`) from matching.
- * A match inside a string only costs the reviver.
+ * A match inside a string only costs the reviver. The lookahead and
+ * backreference take the whitespace after the delimiter in one step: with a
+ * plain `\s*`, each failed test steps back one space and retries, which on
+ * indented JSON costs more than `JSON.parse`.
  */
-const NUMBER_TEXT_TO_KEEP = new RegExp(String.raw`[:,[]\s*(?=${TEXT_TO_KEEP})-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\s*[,\]}]`)
+const NUMBER_TEXT_TO_KEEP = new RegExp(
+  String.raw`[:,[](?=(?<space>\s*))\k<space>(?=${TEXT_TO_KEEP})-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\s*[,\]}]`
+)
 
 /**
  * Parse FHIR JSON text as `JSON.parse` does, and keep the text of each number
