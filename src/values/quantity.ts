@@ -285,8 +285,9 @@ function lastDigitWorth(value: Decimal, unit: CanonicalUnit): Decimal {
 
 /**
  * The calendar word for a calendar duration's value, singular only for
- * exactly 1: `1 day`, `4 days`. Used where the duration came from a UCUM
- * time code, which has no word of its own.
+ * exactly 1: `1 day`, `4 days`. `toString()` prints every duration with it:
+ * one from a UCUM time code has no word of its own, and an arithmetic
+ * result keeps an operand's word, as `1 day + 1 day` keeps `day`.
  */
 export function calendarWordFor(quantity: QuantityValue): string {
   const singular = normalizeCalendarUnit(quantity.unit)

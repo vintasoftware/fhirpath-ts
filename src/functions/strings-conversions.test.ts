@@ -224,6 +224,10 @@ describe('conversions', () => {
     ['true.toString()', ['true']],
     ["4.5 'mg'.toString()", ["4.5 'mg'"]],
     ['4 days.toString()', ['4 days']],
+    // A duration's word follows its value, not the word the expression wrote.
+    ['(1 day + 1 day).toString()', ['2 days']],
+    ['(4 days / 4).toString()', ['1 day']],
+    ['(1 year + 1 year).toString()', ['2 years']],
     ['@2014-01-25.toString()', ['2014-01-25']],
     ['@T14:30.toString()', ['14:30']],
     ['1.convertsToString()', [true]],
@@ -323,6 +327,7 @@ describe('conversions', () => {
       ],
     }
     expect(evaluate('Patient.extension.value.toString()', patient, { model: r4Model })).toEqual(['30 years'])
+    expect(evaluate('(Patient.extension.value * 2).toString()', patient, { model: r4Model })).toEqual(['60 years'])
   })
 
   it('the text of a FHIR duration reads back as the same duration', () => {
