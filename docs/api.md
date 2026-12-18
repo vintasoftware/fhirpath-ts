@@ -842,9 +842,13 @@ r4.evaluate('Observation.value.toString()', observation) // ["1.50 'mg'"]
   ±400, reads as the JavaScript number `JSON.parse` gives.
 - A runtime whose `JSON.parse` does not give a reviver each number's source
   text reads every number as `JSON.parse` does. Node 22 and later give it.
-- Parsing takes three to seven times as long as `JSON.parse`, depending on the
-  data and the machine. Any `JSON.parse` reviver costs that much, so parse
-  each text once.
+- `parseFhirJson()` first scans the text for a number whose text a JavaScript
+  number drops. A text without one parses with plain `JSON.parse`, and the scan
+  adds up to the time `JSON.parse` takes. A text with one, such as `1.50` or
+  `2.0`, takes three to seven times as long as `JSON.parse`, the cost of any
+  `JSON.parse` reviver. A string that holds such a number after `:` or `,`
+  and before `,`, `]`, or `}` (`"ratio: 1.50, high"`) also takes the slower
+  path. Parse each text once.
 
 ## Options
 

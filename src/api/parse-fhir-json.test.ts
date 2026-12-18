@@ -1,8 +1,10 @@
+import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import { FhirPathTypeError } from '../errors.ts'
 import { r4 } from '../r4/index.ts'
-import { MAX_NUMBER_SOURCE_LENGTH } from '../values/json-numbers.ts'
+import { Decimal } from '../values/decimal.ts'
+import { jsonValue, MAX_NUMBER_SOURCE_LENGTH } from '../values/json-numbers.ts'
 import { evaluate } from './evaluate.ts'
 import { parseFhirJson } from './parse-fhir-json.ts'
 import { compileXFhirQuery } from './x-fhir-query.ts'
@@ -24,6 +26,58 @@ describe('parseFhirJson', () => {
     expect(parseFhirJson(observationText)).toEqual(JSON.parse(observationText))
     expect(parseFhirJson('[1.50, "a", null, true]')).toEqual([1.5, 'a', null, true])
     expect(parseFhirJson('2.0')).toBe(2)
+  })
+
+  it('keeps the text of every number String() does not give back, whatever the text around it', () => {
+    const digits = (minLength: number, maxLength: number) =>
+      fc.string({ unit: fc.constantFrom(...'0123456789'), minLength, maxLength })
+    const written = fc
+      .tuple(
+        fc.constantFrom('', '-'),
+        fc.oneof(
+          fc.constant('0'),
+          fc.tuple(fc.constantFrom(...'123456789'), digits(0, 24)).map(([a, b]) => a + b),
+          // 16 digits above 2 ** 53, where String() can change the last digit
+          fc.bigInt({ min: 2n ** 53n, max: 10n ** 16n - 1n }).map(String)
+        ),
+        fc.option(
+          // Leading zeros reach the values below 1e-6, which String() writes with an exponent.
+          fc.tuple(fc.nat({ max: 8 }), digits(1, 24)).map(([zeros, rest]) => `.${'0'.repeat(zeros)}${rest}`),
+          { nil: '' }
+        ),
+        fc.option(
+          fc.tuple(fc.constantFrom('e', 'E'), fc.constantFrom('', '+', '-'), digits(1, 3)).map(parts => parts.join('')),
+          { nil: '' }
+        )
+      )
+      .map(parts => parts.join(''))
+    const printed = fc
+      .tuple(fc.double({ noNaN: true, noDefaultInfinity: true }), fc.integer({ min: 1, max: 30 }))
+      .chain(([value, places]) =>
+        fc.constantFrom(String(value), value.toExponential(places), value.toFixed(places), value.toPrecision(places))
+      )
+    const space = fc.constantFrom('', ' ', '\n  ', '\t')
+    fc.assert(
+      fc.property(
+        fc.oneof(written, printed),
+        space,
+        space,
+        fc.constantFrom('array', 'object', 'second item'),
+        (text, before, after, holder) => {
+          const number = `${before}${text}${after}`
+          const [json, key] =
+            holder === 'array'
+              ? [`[${number}]`, 0]
+              : holder === 'object'
+                ? [`{"a": "10:20:30.000Z", "k":${number}}`, 'k']
+                : [`[1,${number},2]`, 1]
+          const kept = String(Number(text)) !== text && text.length <= MAX_NUMBER_SOURCE_LENGTH
+          const read = jsonValue(parseFhirJson(json) as object, key)
+          expect(read instanceof Decimal).toBe(kept && Decimal.fromString(text) !== undefined)
+        }
+      ),
+      { numRuns: 2000 }
+    )
   })
 
   it('keeps the precision of a decimal element', () => {

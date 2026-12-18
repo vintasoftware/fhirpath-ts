@@ -303,6 +303,13 @@ or `Decimal.fromNumber`: the number alone cannot find its text. Navigation,
 model navigation, Quantity coercion, `weight()` scores, input and `env`
 arrays (`toCollection`), and x-fhir-query read it this way.
 
+A `JSON.parse` reviver triples parsing time even when it does nothing, so
+`parseFhirJson()` runs it only when `NUMBER_TEXT_TO_KEEP` finds a number to
+record. The scan may match inside a string, which only costs the reviver, but
+it must match every number the reviver records. The property test in
+`src/api/parse-fhir-json.test.ts` checks this, and fails when any branch of the
+pattern is removed; keep that true when changing the pattern.
+
 ## Typed element contexts
 
 Typed values are evaluation input (`docs/adr/0004`). Keep these rules
