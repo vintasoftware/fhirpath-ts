@@ -87,11 +87,13 @@ JavaScript gives the engine's result. It covers:
 - every column option: `collection`, `default`, `as`, `type`, `enum`,
   `choices`, and `required`.
 
-A date, dateTime, time, decimal, or Quantity passes through navigation, filters,
-host functions, and results as its JSON value. The compiler refuses what would
-have to read one: comparison, arithmetic, `toString()`, and `distinct()` on
-those values, and date, time, and quantity literals. It also refuses `is`,
-`as`, regular expression functions, and any other function not listed above.
+A date, dateTime, time, or Quantity passes through navigation, filters, host
+functions, and results as its JSON value. The compiler refuses what would have
+to read one: comparison, arithmetic, `toString()`, and `distinct()` on those
+values, and date, time, and quantity literals. It also refuses arithmetic on
+numbers, a decimal where FHIRPath takes an Integer, such as the count of
+`take()`, `is`, `as`, regular expression functions, and any other function not
+listed above.
 
 A refused column fails the build with its class, field, and the reason:
 
@@ -115,6 +117,11 @@ types. These cases differ:
 - A value whose JSON type does not match its element's type, such as the text
   `"2"` in an integer element, is read as it is. The engine types it from the
   model first, so its result for such data can differ.
+- A decimal is read as the number `JSON.parse` gives. The engine also reads
+  the text that [`parseFhirJson()`](api.md#reading-fhir-json-text) keeps, so
+  for that input a decimal written as `1.50` prints as `1.50` on the engine
+  and as `1.5` in a compiled column, and digits that a JavaScript number does
+  not hold count in a comparison only on the engine.
 - An element that has only its `_name` sibling, with no value, is absent. The
   engine reads it as a valueless primitive that carries extensions.
 - A view on an abstract type such as `Resource` projects a subject whose

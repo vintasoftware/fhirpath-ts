@@ -10,10 +10,14 @@
  * for that DTO module set.
  *
  * Values that the interpreter holds in its own classes stay as they are in
- * JSON: a date or dateTime is its string, a decimal is its number, and a FHIR
- * Quantity is its object. They pass through navigation, filters, host
- * functions, and results, and every operation that would read them
- * (comparison, arithmetic, `toString()`, `distinct()`) is refused.
+ * JSON: a date or dateTime is its string, and a FHIR Quantity is its object.
+ * They pass through navigation, filters, host functions, and results, and
+ * every operation that would read them (comparison, arithmetic, `toString()`,
+ * `distinct()`) is refused.
+ *
+ * A decimal is its JavaScript number, which is what the interpreter reads from
+ * `JSON.parse` input. The text that `parseFhirJson()` keeps beside a number is
+ * not read here: `docs/precompiled-dtos.md` lists that difference.
  */
 import type { NodeStates, StaticState } from '../analyzer/analyze.ts'
 import { typeSpecifierParts } from '../analyzer/type-guards.ts'
@@ -23,7 +27,7 @@ import { functions as builtInFunctions } from '../functions/registry.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { isTypeIdentifier, resolveSystemTypeName, rootTypeMatches, valueKindOfTypeName } from '../values/type-compat.ts'
-import { FHIR_PRIMITIVE_TO_SYSTEM, typeLocalName } from '../values/typed-value.ts'
+import { FHIR_PRIMITIVE_TO_SYSTEM, systemTypeOfName, typeLocalName } from '../values/typed-value.ts'
 
 /** An expression the compiler does not translate; the message says which part and why. */
 export class Unsupported extends Error {
@@ -93,10 +97,18 @@ interface Frame {
 
 type Scope = Map<string, string>
 
-type Kind = ReturnType<typeof valueKindOfTypeName> | 'Empty' | undefined
+/**
+ * What a rule may read a value as. `Numeric` is an Integer here: a Long has no
+ * JSON form, and a decimal is `Decimal`, so that a rule that takes an Integer,
+ * such as a count, refuses it as the interpreter does.
+ */
+type Kind = ReturnType<typeof valueKindOfTypeName> | 'Decimal' | 'Empty' | undefined
 
 /** The kinds whose JSON value is what the interpreter compares: `===` decides equality. */
-const PLAIN: ReadonlySet<Kind> = new Set<Kind>(['String', 'Boolean', 'Numeric'])
+const PLAIN: ReadonlySet<Kind> = new Set<Kind>(['String', 'Boolean', 'Numeric', 'Decimal'])
+
+/** The kinds that `<`, `>`, `<=`, and `>=` compare as JavaScript numbers. */
+const NUMBERS: ReadonlySet<Kind> = new Set<Kind>(['Numeric', 'Decimal'])
 
 const STRING_METHODS: Readonly<Record<string, string>> = {
   lower: 'toLowerCase',
@@ -169,7 +181,7 @@ class Compiler {
       if (type === 'System.Long' || type === 'System.Quantity') {
         return undefined
       }
-      const kind = valueKindOfTypeName(type)
+      const kind = systemTypeOfName(type) === 'System.Decimal' ? 'Decimal' : valueKindOfTypeName(type)
       if (found !== undefined && found !== kind) {
         return undefined
       }
@@ -408,7 +420,7 @@ class Compiler {
       case '>':
       case '<=':
       case '>=':
-        if (!all(kind => kind === 'String') && !all(kind => kind === 'Numeric')) {
+        if (!all(kind => kind === 'String') && !all(kind => NUMBERS.has(kind))) {
           return refuse()
         }
         return {
@@ -735,7 +747,7 @@ function describeKind(kind: Kind): string {
   if (kind === undefined) {
     return 'values of mixed or unknown type'
   }
-  return kind === 'Empty' ? 'an empty collection' : `${kind} values`
+  return kind === 'Empty' ? 'an empty collection' : `${kind === 'Numeric' ? 'Integer' : kind} values`
 }
 
 const DESCRIPTIONS: Readonly<Record<'date' | 'dateTime' | 'time' | 'quantity' | 'typeOp' | 'instance', string>> = {

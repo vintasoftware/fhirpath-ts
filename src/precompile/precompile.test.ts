@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { DtoClass } from '../api/dto.ts'
 import { FhirPathEngine } from '../api/engine.ts'
+import { parseFhirJson } from '../api/parse-fhir-json.ts'
 import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import * as runtime from '../precompiled/index.ts'
@@ -442,6 +443,12 @@ const OBSERVATION_EXPRESSIONS = [
   'value.ofType(Quantity)',
   'value.ofType(Quantity).unit',
   'value.ofType(Quantity).value',
+  'value.ofType(Quantity).value.toString()',
+  'value.ofType(Quantity).value > 80',
+  'value.ofType(Quantity).value <= component.value.ofType(Quantity).value.first()',
+  'value.ofType(Quantity).value = 80.5',
+  'component.where(value.ofType(Quantity).value >= 120).code.coding.code',
+  'component.value.ofType(Quantity).value.first() in (80 | 120)',
   'value.ofType(string)',
   'value.ofType(CodeableConcept).text',
   'effective',
@@ -475,6 +482,16 @@ describe('precompiled columns give the engine result', () => {
   it.each(OBSERVATION_EXPRESSIONS)('Observation: %s', expression => {
     const { engine, precompiled } = both(single('Observation', expression))
     expect(outcome(precompiled.Row, observations)).toEqual(outcome(engine.Row, observations))
+  })
+
+  // The documented difference: only the engine reads the text parseFhirJson() keeps beside a number.
+  it('reads a decimal as the number JSON.parse gives', () => {
+    const { engine, precompiled } = both(single('Observation', 'value.ofType(Quantity).value.toString()'))
+    const text =
+      '{"resourceType":"Observation","status":"final","code":{"text":"Weight"},"valueQuantity":{"value":80.50}}'
+    expect(outcome(precompiled.Row, JSON.parse(text))).toEqual(outcome(engine.Row, JSON.parse(text)))
+    expect(outcome(engine.Row, parseFhirJson(text))).toEqual({ value: ['80.50'] })
+    expect(outcome(precompiled.Row, parseFhirJson(text))).toEqual({ value: ['80.5'] })
   })
 
   it.each([
@@ -562,7 +579,18 @@ describe('expressions the compiler refuses', () => {
     ['name.take(anything())', /take\(\) with a count that is values of mixed or unknown type/],
     ['name.skip({})', /skip\(\) with a count that is an empty collection/],
     ['gender.substring(anything())', /substring\(\) with an argument that is values of mixed or unknown type/],
-    ['{} < 1', /'<' between an empty collection and Numeric values/],
+    ['{} < 1', /'<' between an empty collection and Integer values/],
+    // A count or a position is an Integer: the engine throws on a decimal, whatever its value.
+    ['name.take(extension.first().value.ofType(decimal))', /take\(\) with a count that is Decimal values/],
+    ['name.skip(extension.first().value.ofType(decimal))', /skip\(\) with a count that is Decimal values/],
+    [
+      'gender.substring(extension.first().value.ofType(decimal))',
+      /substring\(\) with an argument that is Decimal values/,
+    ],
+    [
+      'gender.substring(0, extension.first().value.ofType(decimal))',
+      /substring\(\) with an argument that is Decimal values/,
+    ],
     ['birthDate < birthDate', /'<' between Temporal values and Temporal values/],
     ['birthDate in birthDate', /'in' between Temporal values and Temporal values/],
     ['gender.union(birthDate)', /union\(\) with Temporal values/],

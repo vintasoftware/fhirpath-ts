@@ -577,12 +577,19 @@ when the engine is in the output.
   throws `Unsupported`. Do not add a rule that guesses a type or falls back at
   run time: a wrong column would differ from the engine only in a production
   build.
-- A date, dateTime, time, decimal, and Quantity stay their JSON values. They
-  pass through, and every operation that would read one is refused, because
-  the engine compares them with its own classes (precision, `Decimal`, UCUM).
+- A date, dateTime, time, and Quantity stay their JSON values. They pass
+  through, and every operation that would read one is refused, because the
+  engine compares them with its own classes (precision, UCUM).
   Passing the text through is equal to the engine only while the engine
   returns a temporal as its text was written: `Temporal.zeroOffset` keeps a
   `+00:00` or `-00:00` offset, which would otherwise print as `Z`.
+- A decimal is read as its JavaScript number. That equals the engine's
+  `Decimal` for `JSON.parse` input. The runtime cannot read the text that
+  `parseFhirJson()` keeps beside a number, because a compiled collection holds
+  the values and not the objects they came from, so
+  `docs/precompiled-dtos.md` lists that input as a difference. The compiler
+  keeps a decimal apart from an Integer (`Kind`): a count or a position
+  refuses a decimal, because the engine throws on one.
 - The build compiles every matched module or none (`precompileDtoModules`).
   Classes share engines and call each other's columns, so a build cannot run
   some on the engine and some on the runtime.
