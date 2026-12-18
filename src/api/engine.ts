@@ -306,9 +306,19 @@ function engineModel(model: ModelProvider | undefined, what: string): ModelProvi
  * replace defaults, while `env`, `vars`, and `functions` merge by name. Keep an
  * engine for reuse because its parse cache is private to that instance.
  */
+/**
+ * The defaults an engine was built with. Evaluation keeps tables built from
+ * `functions` and `vars`, so the engine freezes both records (see `fixRecord`),
+ * and their types are read-only to match.
+ */
+export interface EngineDefaults extends Omit<EvaluateOptions, 'functions' | 'vars'> {
+  readonly functions?: Readonly<NonNullable<EvaluateOptions['functions']>>
+  readonly vars?: Readonly<NonNullable<EvaluateOptions['vars']>>
+}
+
 export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeContext> {
   /** The per-call options bound at construction, with registered DTO columns in `functions`. */
-  readonly defaults: EvaluateOptions
+  readonly defaults: EngineDefaults
   /**
    * The DTO classes registered on this engine and the engines it derives from,
    * in order. Kept so tooling can check them against this engine's own model,
@@ -330,10 +340,11 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     // A derived engine shares its parent's parse cache, since its options are the same.
     this.compileCached = derivation?.compile ?? createCachedCompiler(cacheSize)
     this.dtos = derivation?.dtos ?? []
-    this.defaults = this.precompiled(withDtos(defaults as EvaluateOptions, this.dtos, this.compileCached))
+    const built = this.precompiled(withDtos(defaults as EvaluateOptions, this.dtos, this.compileCached))
     // precompiled() built these two records for this engine alone, and nothing changes them.
-    if (this.defaults.functions !== undefined) fixFunctions(this.defaults.functions)
-    if (this.defaults.vars !== undefined) fixRecord(this.defaults.vars)
+    if (built.functions !== undefined) fixFunctions(built.functions)
+    if (built.vars !== undefined) fixRecord(built.vars)
+    this.defaults = built
     recordEngine(this.untyped())
   }
 

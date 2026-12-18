@@ -897,6 +897,15 @@ describe('engine defaults', () => {
     expect(Object.isFrozen(engine.defaults.vars)).toBe(true)
     expect(Object.isFrozen(vars)).toBe(false)
     expect(() => Object.assign(engine.defaults.functions ?? {}, { other: { expression: 'id' } })).toThrow(TypeError)
+    // The types refuse the write the freeze would throw for.
+    expect(() => {
+      // @ts-expect-error -- the functions record is read-only
+      engine.defaults.functions!['other'] = { expression: 'id' }
+    }).toThrow(TypeError)
+    expect(() => {
+      // @ts-expect-error -- the vars record is read-only
+      engine.defaults.vars!['label'] = 'id'
+    }).toThrow(TypeError)
 
     expect(engine.evaluate('shout() | %label', patient)).toEqual(['example!!', 'example!'])
     expect(

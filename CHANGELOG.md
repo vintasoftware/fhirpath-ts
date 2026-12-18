@@ -17,12 +17,13 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   engine is built, because the engine keeps tables built from them.
   `engine.defaults.functions` and `engine.defaults.vars` are frozen, and so is
   each function in them that is declared with an `expression`. A write to one,
-  which took effect on the next call, throws a `TypeError`. A function declared
-  with a compiled `expression` is read once, as one declared with text already
-  was, so a later change to the object that was passed in has no effect. The
-  records passed to `new FhirPathEngine()` and to a call stay writable, and a
-  native function's `fn` is still read on every call. To change a default,
-  build a new engine, or pass `functions` and `vars` per call.
+  which took effect on the next call, throws a `TypeError`, and the two records
+  are typed read-only (`EngineDefaults`), so TypeScript reports it. A function
+  declared with a compiled `expression` is read once, as one declared with text
+  already was, so a later change to the object that was passed in has no
+  effect. The records passed to `new FhirPathEngine()` and to a call stay
+  writable, and a native function's `fn` is still read on every call. To change
+  a default, build a new engine, or pass `functions` and `vars` per call.
 
 ### Fixed
 
