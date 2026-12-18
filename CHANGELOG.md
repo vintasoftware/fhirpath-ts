@@ -24,6 +24,36 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   text. `evaluate()`, `toString()`, and DTO columns returned it with `Z`
   ([#161](https://github.com/vintasoftware/fhirpath-ts/issues/161)). The value
   compares as before.
+
+## 0.7.0 - 2026-12-18
+
+`parseFhirJson()` reads FHIR JSON decimals as written, and a FHIR `Quantity`
+converts, prints, and compares as FHIR defines it. One fix is breaking: a
+Quantity with a `comparator` no longer reads as its bare value, so using it in
+a comparison or arithmetic throws.
+
+### Added
+
+- `parseFhirJson(text)` parses FHIR JSON as `JSON.parse` does and keeps the
+  text of each number, so a decimal reads as written: `1.50` keeps its
+  precision, `toString()` gives `'1.50'`, the boundaries are `1.495` and
+  `1.505`, and a Quantity goes into an x-fhir-query as `1.50|...`. The result
+  is the same plain JSON. See
+  [Reading FHIR JSON text](docs/api.md#reading-fhir-json-text).
+
+### Fixed
+
+- **Breaking:** a FHIR `Quantity` with a `comparator`, such as `<5 'mg'`, no
+  longer reads as its bare value: `Observation.value = 5 'mg'` was true. FHIR
+  marks `comparator` as a modifier, so using the Quantity in a comparison,
+  arithmetic, a math or aggregate function, `toQuantity()`, `toString()`, or
+  their `convertsTo` forms throws `FhirPathRuntimeError`, whatever its
+  `system`; fhirpath.js throws only for one with a UCUM code. Its elements
+  still read, and `distinct()`, `union()`, `in`, the other membership
+  functions, and the answer matching of `weight()` compare it by its JSON, a
+  deliberate difference from the `=` FHIRPath defines them through, so tree
+  walks such as `descendants()` work on data that holds one. An x-fhir-query
+  refuses it, where it wrote the value without the comparator.
 - With a model, a decimal element holding a value that no Decimal can hold,
   such as the `Infinity` that `JSON.parse` reads for `1e999`, `NaN`, or text,
   no longer crashes with a raw `TypeError` such as
@@ -33,9 +63,22 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - `toString()` and `convertsToString()` convert a FHIR `Quantity`, and its
   subtypes such as `Age`, as they convert a System Quantity: with a model,
   `Observation.value.toString()` on a `valueQuantity` gives `1.5 'kg'`, where
-  it gave empty. A UCUM time code prints as written: a Quantity of 4 with
-  code `d` gives `4 'd'`, the form FHIRPath 3.0.0 uses for durations. The
-  static analyzer already accepted `toString()` on a Quantity.
+  it gave empty. A UCUM time code that FHIR's FHIRPath page maps to a
+  calendar unit (`a`, `mo`, `d`, `h`, `min`, `s`; "Use of FHIR Quantity")
+  reads as a calendar duration and prints as one, as `(4 days).toString()`
+  does in FHIRPath 3.0.0: a Quantity of 4 with code `d` gives `4 days`, and
+  one of 1 with code `a` gives `1 year`, so the text reads back as the same
+  duration. The static analyzer already accepted `toString()` on a Quantity.
+- A FHIR Quantity with UCUM code `wk` or `ms` stays a UCUM quantity, as FHIR's
+  map has neither code: it prints as `4 'wk'`, arithmetic results keep the
+  UCUM unit, and multiplying it by a quantity with a unit gives a UCUM result,
+  such as `8 'wk.g'`, where it gave empty. It read as the calendar duration
+  `4 weeks`; its value and comparisons do not change.
+- `toString()` writes a calendar duration's word for its value, singular only
+  for 1 and -1: `(1 day + 1 day).toString()` gives `2 days`,
+  `(4 days / 4).toString()` gives `1 day`, and `(1 day - 2 days).toString()`
+  gives `-1 day`, where they gave `2 day`, `1 days`, and `-1 days`. An arithmetic result kept the word of an operand, so a FHIR
+  Quantity of 4 with code `d` times 2 printed `8 day`.
 - Date and time arithmetic whose result lies past the JavaScript `Date` range,
   such as `@2020-01-01 + 100000000 days`, is empty, as any result outside the
   years 0001 to 9999 already was. It threw

@@ -1,4 +1,6 @@
+import { FhirPathRuntimeError } from '../errors.ts'
 import { Decimal } from './decimal.ts'
+import { jsonValue } from './json-numbers.ts'
 import { asNumeric } from './numeric.ts'
 import { type QuantityValue, SYSTEM_QUANTITY, type TypedValue, typeLocalName } from './typed-value.ts'
 import { canonicalizeUnit, type CanonicalUnit, fromBase, isSpecialUnit, sameDimensions, toBase } from './ucum.ts'
@@ -25,17 +27,26 @@ interface CalendarUnit {
   factor: string
   ucum: string
   exact: boolean
+  /** FHIR's FHIRPath page maps a FHIR Quantity with this UCUM code to this keyword. */
+  fhirMapped: boolean
 }
 
 const CALENDAR_UNITS: Readonly<Record<string, CalendarUnit>> = {
-  year: { plural: 'years', family: 'month', factor: '12', ucum: 'a', exact: false },
-  month: { plural: 'months', family: 'month', factor: '1', ucum: 'mo', exact: false },
-  week: { plural: 'weeks', family: 'second', factor: '604800', ucum: 'wk', exact: true },
-  day: { plural: 'days', family: 'second', factor: '86400', ucum: 'd', exact: true },
-  hour: { plural: 'hours', family: 'second', factor: '3600', ucum: 'h', exact: true },
-  minute: { plural: 'minutes', family: 'second', factor: '60', ucum: 'min', exact: true },
-  second: { plural: 'seconds', family: 'second', factor: '1', ucum: 's', exact: true },
-  millisecond: { plural: 'milliseconds', family: 'second', factor: '0.001', ucum: 'ms', exact: true },
+  year: { plural: 'years', family: 'month', factor: '12', ucum: 'a', exact: false, fhirMapped: true },
+  month: { plural: 'months', family: 'month', factor: '1', ucum: 'mo', exact: false, fhirMapped: true },
+  week: { plural: 'weeks', family: 'second', factor: '604800', ucum: 'wk', exact: true, fhirMapped: false },
+  day: { plural: 'days', family: 'second', factor: '86400', ucum: 'd', exact: true, fhirMapped: true },
+  hour: { plural: 'hours', family: 'second', factor: '3600', ucum: 'h', exact: true, fhirMapped: true },
+  minute: { plural: 'minutes', family: 'second', factor: '60', ucum: 'min', exact: true, fhirMapped: true },
+  second: { plural: 'seconds', family: 'second', factor: '1', ucum: 's', exact: true, fhirMapped: true },
+  millisecond: {
+    plural: 'milliseconds',
+    family: 'second',
+    factor: '0.001',
+    ucum: 'ms',
+    exact: true,
+    fhirMapped: false,
+  },
 }
 
 const CALENDAR_UNIT_ENTRIES = Object.entries(CALENDAR_UNITS)
@@ -69,12 +80,13 @@ const CALENDAR_TO_UCUM_LOOSE: Readonly<Record<string, string>> = Object.fromEntr
 )
 
 /**
- * FHIR Quantities with UCUM time-valued codes convert to calendar duration
- * keywords (FHIR fhirpath page, "Use of FHIR Quantity"): a Duration of 1 'a'
- * behaves as `1 year`.
+ * The UCUM time codes a FHIR Quantity converts to calendar duration keywords
+ * with (FHIR fhirpath page, "Use of FHIR Quantity", R4 and R5): a Duration of
+ * 1 'a' behaves as `1 year`. The page maps a, mo, d, h, min, and s; `wk` and
+ * `ms` stay UCUM units.
  */
 const UCUM_TIME_TO_CALENDAR: Readonly<Record<string, string>> = Object.fromEntries(
-  CALENDAR_UNIT_ENTRIES.map(([singular, unit]) => [unit.ucum, singular])
+  CALENDAR_UNIT_ENTRIES.filter(([, unit]) => unit.fhirMapped).map(([singular, unit]) => [unit.ucum, singular])
 )
 
 const UCUM_SYSTEM = 'http://unitsofmeasure.org'
@@ -82,6 +94,21 @@ const UCUM_SYSTEM = 'http://unitsofmeasure.org'
 /** True for FHIR Quantity and its specializations (`Age`, `SimpleQuantity`, ...), by local name. */
 export function isFhirQuantityType(localName: string): boolean {
   return FHIR_QUANTITY_TYPES.has(localName)
+}
+
+function isFhirQuantity(item: TypedValue): boolean {
+  return item.type.startsWith('FHIR.') && FHIR_QUANTITY_TYPES.has(typeLocalName(item.type))
+}
+
+/**
+ * True for a FHIR Quantity with a comparator. FHIR marks `comparator` as a
+ * modifier: `<5 'mg'` is an amount below 5 mg, which no System.Quantity holds,
+ * so `coerceQuantity` refuses it. Membership asks this of every item, so the
+ * cheap property test runs before the type test.
+ */
+export function hasComparator(item: TypedValue): boolean {
+  const raw = item.value as { comparator?: unknown } | null
+  return typeof raw === 'object' && raw !== null && raw.comparator !== undefined && isFhirQuantity(item)
 }
 
 /**
@@ -98,21 +125,29 @@ export function toFhirQuantity(quantity: QuantityValue): { value: number; unit: 
   }
 }
 
-/** Read a TypedValue as a quantity: System.Quantity directly, FHIR Quantity objects by value+code/unit. */
+/**
+ * Read a TypedValue as a quantity: System.Quantity directly, FHIR Quantity
+ * objects by value+code/unit. Throws for a FHIR Quantity with a comparator
+ * (`hasComparator`), whatever its system.
+ */
 export function coerceQuantity(item: TypedValue): QuantityValue | undefined {
   if (item.type === SYSTEM_QUANTITY) {
     return item.value as QuantityValue
   }
-  if (!(item.type.startsWith('FHIR.') && FHIR_QUANTITY_TYPES.has(typeLocalName(item.type)))) {
+  if (!isFhirQuantity(item)) {
     return undefined
   }
-  const raw = item.value as { value?: unknown; code?: unknown; unit?: unknown; system?: unknown }
+  const raw = item.value as { value?: unknown; code?: unknown; unit?: unknown; system?: unknown; comparator?: unknown }
   if (typeof raw !== 'object' || raw === null || typeof raw.value !== 'number') {
     return undefined
   }
-  const value = Decimal.fromNumber(raw.value)
+  const written = jsonValue(raw, 'value')
+  const value = written instanceof Decimal ? written : Decimal.fromNumber(raw.value)
   if (!value) {
     return undefined
+  }
+  if (raw.comparator !== undefined) {
+    throw new FhirPathRuntimeError(`Cannot use a ${item.type} that has a comparator as a quantity`)
   }
   if (raw.system === UCUM_SYSTEM && typeof raw.code === 'string' && UCUM_TIME_TO_CALENDAR[raw.code] !== undefined) {
     return { value, unit: UCUM_TIME_TO_CALENDAR[raw.code] as string, calendar: true }
@@ -271,6 +306,22 @@ export function quantitiesEquivalent(a: QuantityValue, b: QuantityValue): boolea
 /** What one unit in a value's last place is worth in base units: 10^-scale × the unit's factor. */
 function lastDigitWorth(value: Decimal, unit: CanonicalUnit): Decimal {
   return new Decimal(1n, value.scale).multiply(unit.factor)
+}
+
+/**
+ * The calendar word for a calendar duration's value, singular only for 1 and
+ * -1: `1 day`, `-1 day`, `4 days`. `toString()` prints every duration with it:
+ * one from a UCUM time code has no word of its own, and an arithmetic
+ * result keeps an operand's word, as `1 day + 1 day` keeps `day`.
+ */
+export function calendarWordFor(quantity: QuantityValue): string {
+  const singular = normalizeCalendarUnit(quantity.unit)
+  const unit = CALENDAR_UNITS[singular]
+  /* v8 ignore next 3 -- coerceQuantity only produces calendar words */
+  if (unit === undefined) {
+    return quantity.unit
+  }
+  return quantity.value.abs().equals(new Decimal(1n, 0)) ? singular : unit.plural
 }
 
 /** A calendar duration as its loose UCUM twin (`1 year` → `1 'a'`); UCUM passes through. */

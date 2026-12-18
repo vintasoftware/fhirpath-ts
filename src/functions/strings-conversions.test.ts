@@ -224,6 +224,13 @@ describe('conversions', () => {
     ['true.toString()', ['true']],
     ["4.5 'mg'.toString()", ["4.5 'mg'"]],
     ['4 days.toString()', ['4 days']],
+    // A duration's word follows its value, not the word the expression wrote.
+    ['(1 day + 1 day).toString()', ['2 days']],
+    ['(4 days / 4).toString()', ['1 day']],
+    ['(1 year + 1 year).toString()', ['2 years']],
+    ['(-1 day).toString()', ['-1 day']],
+    ['(1 day - 2 days).toString()', ['-1 day']],
+    ['(-2 days).toString()', ['-2 days']],
     ['@2014-01-25.toString()', ['2014-01-25']],
     ['@T14:30.toString()', ['14:30']],
     ['1.convertsToString()', [true]],
@@ -292,9 +299,18 @@ describe('conversions', () => {
 
   it.each([
     [{ value: 1.5, unit: 'kilogram', system: 'http://unitsofmeasure.org', code: 'kg' }, ["1.5 'kg'"]],
-    // A UCUM time code reads as a calendar duration and prints as its code.
-    [{ value: 4, unit: 'days', system: 'http://unitsofmeasure.org', code: 'd' }, ["4 'd'"]],
-    [{ value: 30, unit: 'yr', system: 'http://unitsofmeasure.org', code: 'a' }, ["30 'a'"]],
+    // A UCUM time code reads as a calendar duration and prints as one, as
+    // (4 days).toString() does; the word is singular only for 1 and -1.
+    [{ value: 4, unit: 'days', system: 'http://unitsofmeasure.org', code: 'd' }, ['4 days']],
+    [{ value: 30, unit: 'yr', system: 'http://unitsofmeasure.org', code: 'a' }, ['30 years']],
+    [{ value: 1, system: 'http://unitsofmeasure.org', code: 'mo' }, ['1 month']],
+    [{ value: 1.0, system: 'http://unitsofmeasure.org', code: 'h' }, ['1 hour']],
+    [{ value: 0.5, system: 'http://unitsofmeasure.org', code: 'min' }, ['0.5 minutes']],
+    // FHIR's map has no wk or ms: those stay UCUM units.
+    [{ value: 4, system: 'http://unitsofmeasure.org', code: 'wk' }, ["4 'wk'"]],
+    [{ value: 250, system: 'http://unitsofmeasure.org', code: 'ms' }, ["250 'ms'"]],
+    // Only a UCUM code is a duration: the same code in another system is opaque.
+    [{ value: 4, system: 'http://example.org/units', code: 'd' }, ["4 'd'"]],
     // Without a code, the unit text is the unit, as for operators.
     [{ value: 2, unit: 'tablets' }, ["2 'tablets'"]],
     [{ unit: 'kg', code: 'kg' }, []],
@@ -313,7 +329,21 @@ describe('conversions', () => {
         { url: 'http://example.org/age', valueAge: { value: 30, system: 'http://unitsofmeasure.org', code: 'a' } },
       ],
     }
-    expect(evaluate('Patient.extension.value.toString()', patient, { model: r4Model })).toEqual(["30 'a'"])
+    expect(evaluate('Patient.extension.value.toString()', patient, { model: r4Model })).toEqual(['30 years'])
+    expect(evaluate('(Patient.extension.value * 2).toString()', patient, { model: r4Model })).toEqual(['60 years'])
+  })
+
+  it('the text of a FHIR duration reads back as the same duration', () => {
+    // 30 'a' would read back as UCUM years, which a calendar year only approximates.
+    const observation = {
+      resourceType: 'Observation',
+      status: 'final',
+      code: {},
+      valueQuantity: { value: 30, system: 'http://unitsofmeasure.org', code: 'a' },
+    }
+    expect(
+      evaluate('Observation.value.toString().toQuantity() = Observation.value', observation, { model: r4Model })
+    ).toEqual([true])
   })
 
   it('toQuantity unit argument must be a string', () => {
