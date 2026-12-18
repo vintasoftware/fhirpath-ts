@@ -8,6 +8,17 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ## Unreleased
 
+### Changed
+
+- Evaluation and DTO projection are faster. With the R4 model, `evaluate()`
+  takes about a third of the time, and projecting a row of a DTO or view about
+  a quarter. Results are the same.
+- **Breaking:** `engine.defaults.functions` and `engine.defaults.vars` are
+  frozen, because the engine keeps tables built from them. A write to one,
+  which took effect on the next call, throws a `TypeError`. The records passed
+  to `new FhirPathEngine()` and to a call stay writable; build a new engine, or
+  pass `functions` and `vars` per call.
+
 ### Fixed
 
 - With a model, a decimal element holding a value that no Decimal can hold,
