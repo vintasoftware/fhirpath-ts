@@ -13,7 +13,7 @@
 import { FhirPathSyntaxError, FhirPathTypeError, syntaxErrorOfPart } from '../errors.ts'
 import { Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
-import { isFhirQuantityType, toFhirQuantity } from '../values/quantity.ts'
+import { hasComparator, isFhirQuantityType, toFhirQuantity } from '../values/quantity.ts'
 import { type QuantityValue, SYSTEM_QUANTITY, type TypedValue, typeLocalName } from '../values/typed-value.ts'
 import {
   type AsyncEvaluateOptions,
@@ -160,6 +160,10 @@ function searchForms(value: TypedValue): string[] {
       return typeof json['reference'] === 'string' ? [text(json['reference'])] : []
   }
   if (type !== undefined && isFhirQuantityType(type)) {
+    if (hasComparator(value)) {
+      // `5|...|mg` would search for exactly the amount `<5 'mg'` is below.
+      throw new FhirPathTypeError(`A ${value.type} value with a comparator cannot be put in an x-fhir-query`)
+    }
     return [`${text(json['value'])}|${text(json['system'])}|${text(json['code'] ?? json['unit'])}`]
   }
   throw new FhirPathTypeError(`A ${value.type} value cannot be put in an x-fhir-query`)

@@ -246,10 +246,7 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
     name: 'fhir-quantity-dual-identity',
     evidence:
       "fhirpath.js lets a FHIR Quantity with UCUM code 'a' answer both as 1 year and as 1 'a'; the FHIR fhirpath page maps UCUM time codes to calendar durations one way.",
-    keys: [
-      'fhir-quantity.yaml||QuestionnaireResponse.item[2].answer.value.toQuantity()',
-      'fhir-quantity.yaml||QuestionnaireResponse.item[3].answer.value.toQuantity()',
-    ],
+    keys: ['fhir-quantity.yaml||QuestionnaireResponse.item[2].answer.value.toQuantity()'],
   },
   {
     name: 'empty-operand-error',

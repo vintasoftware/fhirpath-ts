@@ -10,6 +10,17 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ### Fixed
 
+- **Breaking:** a FHIR `Quantity` with a `comparator`, such as `<5 'mg'`, no
+  longer reads as its bare value: `Observation.value = 5 'mg'` was true. FHIR
+  marks `comparator` as a modifier, so using the Quantity in a comparison,
+  arithmetic, a math or aggregate function, `toQuantity()`, `toString()`, or
+  their `convertsTo` forms throws `FhirPathRuntimeError`, whatever its
+  `system`; fhirpath.js throws only for one with a UCUM code. Its elements
+  still read, and `distinct()`, `union()`, `in`, the other membership
+  functions, and the answer matching of `weight()` compare it by its JSON, a
+  deliberate difference from the `=` FHIRPath defines them through, so tree
+  walks such as `descendants()` work on data that holds one. An x-fhir-query
+  refuses it, where it wrote the value without the comparator.
 - With a model, a decimal element holding a value that no Decimal can hold,
   such as the `Infinity` that `JSON.parse` reads for `1e999`, `NaN`, or text,
   no longer crashes with a raw `TypeError` such as

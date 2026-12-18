@@ -770,7 +770,7 @@ Each result becomes its search form:
 | `CodeableConcept` | One `Coding` form per coding |
 | `Reference` | Its `reference` |
 | `canonical` | Its text, with `\|version` kept as the version separator |
-| `Quantity` and its profiles (`Age`, `Duration`, ...) | `value\|system\|code`, with the unit when there is no code |
+| `Quantity` and its profiles (`Age`, `Duration`, ...) | `value\|system\|code`, with the unit when there is no code; refused when it has a `comparator` |
 | FHIRPath Quantity | `value\|http://unitsofmeasure.org\|code`, a calendar duration with its UCUM code (`a` for `year`) |
 
 Several results become a comma-separated list, as the x-fhir-query rules say,
@@ -1513,6 +1513,7 @@ Engine-generated failures use these exported `FhirPathError` subclasses:
 | `FhirPathTypeError` | `r4.evaluate('Patient.children().skip(1)', patient, { strict: true })` | `children()` has undefined order, so strict analysis rejects the order-dependent `skip()`. |
 | `FhirPathRuntimeError` | `r4.evaluate('(1 \| 2).single()')` | The operation requires at most one item, but the data contains two. |
 | `FhirPathRuntimeError` | `r4.test(patient, 'Patient.name.given')` | A criteria result must contain at most one item. |
+| `FhirPathRuntimeError` | `r4.evaluate("Observation.value < 6 'mg'", observation)` | The Quantity has a `comparator`, such as `<5 'mg'`, so it is a bound, not an amount. See [Convert quantities](../README.md#convert-quantities). |
 | `ProjectionRowError` | `r4.project(patients, columns, { onRowError })` | Passed to `onRowError` when a row fails; thrown when it returns `'stop'`. See [Row errors](#row-errors). |
 
 `and`, `or`, `implies`, and `xor` skip the right operand when the left one

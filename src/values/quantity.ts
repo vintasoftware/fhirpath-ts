@@ -1,3 +1,4 @@
+import { FhirPathRuntimeError } from '../errors.ts'
 import { Decimal } from './decimal.ts'
 import { asNumeric } from './numeric.ts'
 import { type QuantityValue, SYSTEM_QUANTITY, type TypedValue, typeLocalName } from './typed-value.ts'
@@ -84,6 +85,21 @@ export function isFhirQuantityType(localName: string): boolean {
   return FHIR_QUANTITY_TYPES.has(localName)
 }
 
+function isFhirQuantity(item: TypedValue): boolean {
+  return item.type.startsWith('FHIR.') && FHIR_QUANTITY_TYPES.has(typeLocalName(item.type))
+}
+
+/**
+ * True for a FHIR Quantity with a comparator. FHIR marks `comparator` as a
+ * modifier: `<5 'mg'` is an amount below 5 mg, which no System.Quantity holds,
+ * so `coerceQuantity` refuses it. Membership asks this of every item, so the
+ * cheap property test runs before the type test.
+ */
+export function hasComparator(item: TypedValue): boolean {
+  const raw = item.value as { comparator?: unknown } | null
+  return typeof raw === 'object' && raw !== null && raw.comparator !== undefined && isFhirQuantity(item)
+}
+
 /**
  * A System.Quantity as FHIR Quantity JSON with a UCUM code. A calendar duration
  * keeps its word as the unit and takes its UCUM twin as the code, so
@@ -98,21 +114,28 @@ export function toFhirQuantity(quantity: QuantityValue): { value: number; unit: 
   }
 }
 
-/** Read a TypedValue as a quantity: System.Quantity directly, FHIR Quantity objects by value+code/unit. */
+/**
+ * Read a TypedValue as a quantity: System.Quantity directly, FHIR Quantity
+ * objects by value+code/unit. Throws for a FHIR Quantity with a comparator
+ * (`hasComparator`), whatever its system.
+ */
 export function coerceQuantity(item: TypedValue): QuantityValue | undefined {
   if (item.type === SYSTEM_QUANTITY) {
     return item.value as QuantityValue
   }
-  if (!(item.type.startsWith('FHIR.') && FHIR_QUANTITY_TYPES.has(typeLocalName(item.type)))) {
+  if (!isFhirQuantity(item)) {
     return undefined
   }
-  const raw = item.value as { value?: unknown; code?: unknown; unit?: unknown; system?: unknown }
+  const raw = item.value as { value?: unknown; code?: unknown; unit?: unknown; system?: unknown; comparator?: unknown }
   if (typeof raw !== 'object' || raw === null || typeof raw.value !== 'number') {
     return undefined
   }
   const value = Decimal.fromNumber(raw.value)
   if (!value) {
     return undefined
+  }
+  if (raw.comparator !== undefined) {
+    throw new FhirPathRuntimeError(`Cannot use a ${item.type} that has a comparator as a quantity`)
   }
   if (raw.system === UCUM_SYSTEM && typeof raw.code === 'string' && UCUM_TIME_TO_CALENDAR[raw.code] !== undefined) {
     return { value, unit: UCUM_TIME_TO_CALENDAR[raw.code] as string, calendar: true }
