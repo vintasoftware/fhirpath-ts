@@ -144,7 +144,8 @@ export interface DtoExpression {
  * Visits a DTO's var and column expressions in the order `analyzeDto` checks
  * them. A var's visit returns its inferred result, which later expressions
  * read the var as. `analyzeDto` and the column compiler (`src/precompile`)
- * share this, so compiled columns are typed exactly as the checker types them.
+ * share this, so the compiler analyzes each expression with the options the
+ * checker gives it.
  */
 export function forEachDtoExpression(
   dto: DtoClass,

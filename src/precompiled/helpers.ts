@@ -92,6 +92,28 @@ export function truthOf(value: unknown): boolean {
   return typeof value === 'boolean' ? value : true
 }
 
+/**
+ * `exists(criteria)`, from the criteria result of every item. A result that is
+ * still a collection is read as a Boolean only until one is true, as the
+ * engine reads it: a later result with several items does not throw.
+ */
+export function anyTrue(results: readonly (boolean | Items)[]): boolean {
+  let found = false
+  for (const result of results) {
+    found = found || (typeof result === 'boolean' ? result : truth(result) === true)
+  }
+  return found
+}
+
+/** `all(criteria)`, from the criteria result of every item; see `anyTrue`. */
+export function allTrue(results: readonly (boolean | Items)[]): boolean {
+  let all = true
+  for (const result of results) {
+    all = all && (typeof result === 'boolean' ? result : truth(result) === true)
+  }
+  return all
+}
+
 /** A three-valued Boolean as a collection. */
 export function tri(value: Tri): unknown[] {
   return value === undefined ? [] : [value]

@@ -9,6 +9,7 @@
 import { isBundle, toSubjects } from '../api/bundle.ts'
 import { columnShaper, type PathColumn, type RowPosition } from '../api/column-shape.ts'
 import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
+import { isTypedValue } from '../fhir/element-origin.ts'
 
 /** What a compiled column reads besides its focus. */
 export interface CompiledContext {
@@ -96,10 +97,21 @@ function asCollection(value: unknown): unknown[] {
   return Array.isArray(value) ? value.flatMap(asCollection) : [value]
 }
 
+/**
+ * Env values as the collections `%name` reads. The engine reads a typed value,
+ * such as an `evaluateTyped()` result, with its type and ancestry. A compiled
+ * column reads JSON only, so a typed value is refused here by name.
+ */
 function collections(env: Record<string, unknown>): Record<string, unknown[]> {
   const out: Record<string, unknown[]> = {}
   for (const [name, value] of Object.entries(env)) {
-    out[bareName(name)] = asCollection(value)
+    const items = asCollection(value)
+    if (items.some(isTypedValue)) {
+      throw new FhirPathTypeError(
+        `The env value %${bareName(name)} holds a typed value, which a precompiled class does not read; pass JSON`
+      )
+    }
+    out[bareName(name)] = items
   }
   return out
 }

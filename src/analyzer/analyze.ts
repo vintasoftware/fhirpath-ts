@@ -1013,7 +1013,10 @@ class Analyzer {
     if (extension !== undefined) {
       // The runtime types every extension() result as the model's Extension. The
       // signature leaves it unknown, which the checks keep; a reader of the
-      // per-node states needs the type to follow the path after the call.
+      // per-node states needs the type to follow the path after the call. The
+      // checks after the call then read that type, as they read
+      // `extension.where(url = ...)`, so an observed analysis can report an
+      // error the plain one does not.
       return { types: [extension], single: false, ordered: input.ordered }
     }
     return callResult(applyResultRule(signature.result, input, argStates), this.runtime)

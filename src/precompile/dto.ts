@@ -204,7 +204,9 @@ export class DtoCompiler {
     const { diagnostics, result, states } = analyzeAstStates(ast, expression.options)
     const error = diagnostics.find(diagnostic => diagnostic.severity === 'error')
     if (error !== undefined) {
-      return { refusal: { reason: `the checker reports: ${error.message}`, span: error.span }, result }
+      // Not "the checker reports": this analysis also types extension() results
+      // (`analyzeAstStates`), so it can report what `analyzeDto` does not.
+      return { refusal: { reason: `its analysis reports: ${error.message}`, span: error.span }, result }
     }
     const declared: string[] = []
     let locals = 0
@@ -302,15 +304,27 @@ export class DtoCompiler {
       throw new Unsupported(`the function '${node.name}', which the class's engine does not declare`, node.span)
     }
     const candidates: readonly SingleCustomFunction[] = 'overloads' in entry ? entry.overloads : [entry]
+    const accepts = (candidate: SingleCustomFunction, types: readonly string[]): boolean =>
+      unsatisfiedInput(model, candidate.signature?.input?.types, types) === undefined
     let chosen = 0
     if (candidates.length > 1) {
-      const fitting = candidates.filter(
-        candidate => unsatisfiedInput(model, candidate.signature?.input?.types, focus ?? []) === undefined
-      )
+      const fitting = candidates.filter(candidate => accepts(candidate, focus ?? []))
       if (fitting.length !== 1 || focus === undefined || focus.length === 0) {
         throw new Unsupported(`'${node.name}()' on a focus that does not select one of its declarations`, node.span)
       }
       chosen = candidates.indexOf(fitting[0] as SingleCustomFunction)
+    }
+    // The engine reads the types of the items and throws when none fits the
+    // declaration. The static types are what the items may be, each of them or
+    // a subtype, so the call compiles only when every one of those fits.
+    const declaration = candidates[chosen] as SingleCustomFunction
+    const declared = declaration.signature?.input?.types
+    const possible = focus?.flatMap(type => [type, ...(model.subtypesOf?.(type) ?? [])])
+    if (declared !== undefined && possible?.every(type => accepts(declaration, [type])) !== true) {
+      throw new Unsupported(
+        `'${node.name}()' on a focus that may hold a type other than ${declared.join(' | ')}; narrow it with ofType()`,
+        node.span
+      )
     }
     const reference = (index: number): HostCall => {
       const candidate = candidates[index] as SingleCustomFunction

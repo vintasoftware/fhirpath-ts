@@ -45,6 +45,24 @@ const PATIENT_MODULE = [
   '}',
 ].join('\n')
 
+// Every class the factory makes is named Row; the module binds each one under another name.
+const FACTORY_MODULE = [
+  "import { r4 } from 'fhirpath-ts/r4'",
+  '',
+  'function view(path: string) {',
+  "  class Row extends r4.defineView('Patient') {",
+  '    value = this.column(path as never)',
+  '  }',
+  '  return Row',
+  '}',
+  '',
+  "export const IdRow = view('id')",
+  "const FamilyRow = view('name.family')",
+  'export { FamilyRow as Family, Made }',
+  "const Made = view('name.given.first()')",
+  'export default Made',
+].join('\n')
+
 const ENTRY = [
   "import { PatientRow } from './patient.dto.ts'",
   "export { NameDto } from './datatypes.dto.ts'",
@@ -179,6 +197,29 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     expect(plugin.apply({}, { command: 'build' })).toBe(true)
     expect(plugin.apply({}, { command: 'serve' })).toBe(false)
     expect(precompileDtos({ dtos: '*.dto.ts', tests: true }).apply({}, { command: 'serve' })).toBe(true)
+  })
+
+  it('bundles a class made by a factory, which the module exports under another name', async () => {
+    const directory = project({
+      'views.dto.ts': FACTORY_MODULE,
+      'main.ts': [
+        "import Made, { Family, IdRow } from './views.dto.ts'",
+        '',
+        'export function rows(patients: unknown[]): unknown[] {',
+        '  return [IdRow, Family, Made].map(view => view.from(patients as never).map(row => row.value))',
+        '}',
+      ].join('\n'),
+    })
+    const interpreted = await bundle(directory, false)
+    const compiled = await bundle(directory)
+
+    expect(compiled.rows).toEqual(interpreted.rows)
+    expect(compiled.rows).toEqual([
+      ['amy', 'sparse'],
+      ['Shaw', undefined],
+      ['Ames', undefined],
+    ])
+    expect(compiled.code).not.toContain('evaluateNode')
   })
 
   it('leaves other modules and other imports alone', async () => {
@@ -325,10 +366,69 @@ describe('precompileDtoModules', { timeout: 30_000 }, () => {
         dto: 'NameDto',
         member: undefined,
         expression: undefined,
-        reason: 'it is exported here, but no module matching the patterns declares it',
+        reason: 'it is exported here, but no module matching the patterns declares it as a top-level class or variable',
         span: undefined,
         file: join(directory, 'all.dto.ts'),
       },
+    ])
+  })
+
+  it('attaches a class in the module that declares it, whichever module re-exports it', async () => {
+    const directory = project({
+      ...FILES,
+      // Read before the modules it re-exports from.
+      'all.dto.ts': [
+        "export * from './patient.dto.ts'",
+        "export * as datatypes from './datatypes.dto.ts'",
+        "export { NameDto as Name } from './datatypes.dto.ts'",
+      ].join('\n'),
+    })
+    const result = await precompileDtoModules(['*.dto.ts'], directory)
+    expect(result.unsupported).toEqual([])
+    expect(Object.keys(result.modules).sort()).toEqual([
+      join(directory, 'datatypes.dto.ts'),
+      join(directory, 'patient.dto.ts'),
+    ])
+  })
+
+  it('attaches a class a factory made by the name its module binds it to', async () => {
+    const directory = project({ 'views.dto.ts': FACTORY_MODULE })
+    const result = await precompileDtoModules(['*.dto.ts'], directory)
+    expect(result.unsupported).toEqual([])
+    expect(result.classes.map(entry => entry.dto).sort()).toEqual(['FamilyRow', 'IdRow', 'Made'])
+    const appended = result.modules[join(directory, 'views.dto.ts')] as string
+    expect(appended).toContain('$fp_defineCompiled(IdRow, ')
+    expect(appended).toContain('$fp_defineCompiled(FamilyRow, ')
+    expect(appended).toContain('$fp_defineCompiled(Made, ')
+    // The name inside the factory is not in the module's scope.
+    expect(appended).not.toContain('$fp_defineCompiled(Row, ')
+  })
+
+  it('names a refused class as its module binds it', async () => {
+    const directory = project({
+      'views.dto.ts': FACTORY_MODULE.replace("view('id')", "view('today()')"),
+    })
+    const result = await precompileDtoModules(['*.dto.ts'], directory)
+    expect(result.unsupported.map(entry => `${entry.dto}.${entry.member}`)).toEqual(['IdRow.value'])
+  })
+
+  it('reports a class its module gives no name', async () => {
+    const view = ["import { r4 } from 'fhirpath-ts/r4'", "class Row extends r4.defineView('Patient') {", '}']
+    const directory = project({
+      'anonymous.dto.ts': [view[0], "export default class extends r4.defineView('Patient') {", '}'].join('\n'),
+      'called.dto.ts': [...view, 'export default (() => Row)()'].join('\n'),
+      'spread.dto.ts': [...view, 'export const { Other } = { Other: Row }'].join('\n'),
+      // Gives the first one a name, but in another module's scope.
+      'named.dto.ts': "export { default as Anonymous } from './anonymous.dto.ts'",
+    })
+    const result = await precompileDtoModules(['*.dto.ts'], directory)
+    expect(result.modules).toEqual({})
+    expect(
+      result.unsupported.map(entry => `${entry.file.slice(directory.length + 1)} ${entry.dto}: ${entry.reason}`)
+    ).toEqual([
+      'anonymous.dto.ts default: it is a default export with no name in the module; declare it as a named class or a const',
+      'called.dto.ts default: it is a default export with no name in the module; declare it as a named class or a const',
+      'spread.dto.ts Other: it is exported here, but no module matching the patterns declares it as a top-level class or variable',
     ])
   })
 

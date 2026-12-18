@@ -31,8 +31,11 @@ The patterns must match:
 - every module that declares a DTO or view class the application projects, and
   the bases and registered DTOs those classes use.
 
-Each class must be exported from the module that declares it. The plugin
-follows the Rollup plugin interface, so Rolldown and Rollup accept it too.
+Each class must be exported from the module that declares it, where it has a
+name at the top level: a class declaration or a variable. A class that a
+factory function returns is compiled under the variable the module assigns it
+to. The plugin follows the Rollup plugin interface, so Rolldown and Rollup
+accept it too.
 
 The plugin imports the matched modules once per build, in a separate Node
 process, as the [`fhirpath-check` DTO scan](static-checking.md#dto-discovery)
@@ -83,14 +86,19 @@ JavaScript gives the engine's result. It covers:
 - `$this`, `$index`, `%context`, `%resource`, `%rootResource`, `%rowIndex`,
   `%rowTotal`, `%ucum`, `%sct`, `%loinc`, the `vs-` and `ext-` names, and the
   class's `env`, `vars`, and `callerEnv`;
-- native host functions of the engine, and columns of registered DTOs;
+- native host functions of the engine, and columns of registered DTOs. A
+  function that declares an input type, as every registered column does,
+  compiles on a focus that can hold only that type; narrow a choice element
+  with `ofType()` first, as in `value.ofType(Quantity).text()`;
 - every column option: `collection`, `default`, `as`, `type`, `enum`,
   `choices`, and `required`.
 
 A date, dateTime, time, or Quantity passes through navigation, filters, host
-functions, and results as its JSON value. The compiler refuses what would have
-to read one: comparison, arithmetic, `toString()`, and `distinct()` on those
-values, and date, time, and quantity literals. It also refuses arithmetic on
+functions, and results as its JSON value. So do the types FHIR derives from
+Quantity, such as Age, Duration, and SimpleQuantity. The compiler refuses what
+would have to read one: comparison, arithmetic, `toString()`, `distinct()`,
+and a union of those values, and date, time, and quantity literals. A union
+that `first()` reads, as in `(a | b).first()`, compares nothing and compiles. It also refuses arithmetic on
 numbers, a decimal where FHIRPath takes an Integer, such as the count of
 `take()`, `is`, `as`, regular expression functions, and any other function not
 listed above.
@@ -114,6 +122,13 @@ types. These cases differ:
 
 - A build fails on an expression the strict checker rejects, such as an
   unknown element. The engine reports those only under `strict: true`.
+- The build reads what `extension(url)` returns as `Extension` items, which
+  `fhirpath-check` leaves untyped. So the build also reports an error in what
+  follows the call: `extension(url).valueString` names no element of
+  Extension (write `value.ofType(string)`), and a function that takes one
+  item, such as `lower()`, needs `first()` before it.
+- A typed `env` value, such as an `evaluateTyped()` result, is refused with
+  a `FhirPathTypeError` that names the variable. Pass JSON.
 - A value whose JSON type does not match its element's type, such as the text
   `"2"` in an integer element, is read as it is. The engine types it from the
   model first, so its result for such data can differ.
@@ -135,7 +150,7 @@ types. These cases differ:
 ## How it works
 
 For each exported class, the plugin's worker analyzes every `vars` expression
-and column as `analyzeDto()` does, compiles it, and returns the source to
+and column with the options `analyzeDto()` gives it, compiles it, and returns the source to
 append to the class's module. For a view with the column
 `family = this.column("name.where(use = 'official').first().family")`:
 

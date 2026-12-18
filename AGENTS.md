@@ -567,9 +567,9 @@ resolves to the package's `DtoBase`. This keeps an unrelated class's own
 
 `src/precompile` runs in the build and may import the analyzer and the engine.
 `src/precompiled` is what the bundle runs. It imports only `errors.ts`,
-`api/bundle.ts`, and `api/column-shape.ts`; an import of the parser, the
-evaluator, the analyzer, or a model puts them back into every precompiled
-bundle. `src/precompile/vite.test.ts` builds a project with Vite and fails
+`api/bundle.ts`, `api/column-shape.ts`, and `fhir/element-origin.ts` (for
+`isTypedValue`); an import of the parser, the evaluator, the analyzer, or a
+model puts them back into every precompiled bundle. `src/precompile/vite.test.ts` builds a project with Vite and fails
 when the engine is in the output.
 
 - The compiler emits JavaScript only for what the analyzer's per-node states
@@ -579,7 +579,10 @@ when the engine is in the output.
   build.
 - A date, dateTime, time, and Quantity stay their JSON values. They pass
   through, and every operation that would read one is refused, because the
-  engine compares them with its own classes (precision, UCUM).
+  engine compares them with its own classes (precision, UCUM). The compiler
+  asks `isFhirQuantityType` which types are quantities, as the engine does:
+  Age, Duration, and SimpleQuantity are `Complex` to `valueKindOfTypeName`,
+  and compared as JSON they would differ from the engine.
   Passing the text through is equal to the engine only while the engine
   returns a temporal as its text was written: `Temporal.zeroOffset` keeps a
   `+00:00` or `-00:00` offset, which would otherwise print as `Z`.
@@ -597,6 +600,21 @@ when the engine is in the output.
   `forEachDtoExpression`, and resolves a host call with `columnFunctionTable`
   and `unsatisfiedInput`, the functions the engine dispatches with. Keep the
   compiler on those; a second reading of a DTO would drift from the checker.
+- The engine checks a host function's declared input type against the items,
+  and throws when none fits. The compiler has only the static types, so a call
+  compiles when each of them, and each of its subtypes
+  (`ModelProvider.subtypesOf`), fits the declaration alone. Otherwise a
+  criteria column would answer `false` where the engine throws.
+- `analyzeAstStates` types what `extension()` returns, which the plain
+  analysis leaves unknown, so the build can report an error `analyzeDto` does
+  not. A refusal therefore says "its analysis reports", never "the checker
+  reports", and `docs/precompiled-dtos.md` lists the difference.
+- A criteria of `exists()` or `all()` runs on every item, as in the engine,
+  where an item after the deciding one can still throw (`anyTrue`, `allTrue`).
+  Only the Boolean reading of a result stops once the answer is known.
+- The runtime reads JSON only. It refuses a typed `env` value by name
+  (`collections` in `src/precompiled/runtime.ts`): read as JSON, its wrapper
+  would give empty where the engine gives the element.
 - The runtime links every class of a lineage with the projecting class's env,
   engine, and columns (`linked` in `src/precompiled/runtime.ts`), because an
   inherited column runs in the class that projects it.
@@ -606,8 +624,12 @@ when the engine is in the output.
 - The helpers in `src/precompiled/helpers.ts` are separate exported functions
   with no module-scope effects, and the directory is outside `sideEffects`, so
   a bundler drops the ones no column calls.
-- Generated source holds expression text only as `JSON.stringify` output, and
-  names only after an identifier check (`property`, `declares`). Env values,
+- Generated source holds expression text only as `JSON.stringify` output. An
+  element name passes an identifier check (`property`), and a class name is
+  an identifier TypeScript parsed from the module's own top-level statements
+  (`ownExports` in `src/precompile/modules.ts`), which is the scope the
+  appended source runs in. A class's `name` is not that: classes a factory
+  makes share one, and it is not in the module's scope. Env values,
   functions, and data are read at run time through `$.e`, `$.f`, and the
   context, never written into the source.
 - `src/precompile/precompile.test.ts` declares each class on the engine and on

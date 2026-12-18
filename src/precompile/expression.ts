@@ -10,10 +10,10 @@
  * for that DTO module set.
  *
  * Values that the interpreter holds in its own classes stay as they are in
- * JSON: a date or dateTime is its string, and a FHIR Quantity is its object.
- * They pass through navigation, filters, host functions, and results, and
- * every operation that would read them (comparison, arithmetic, `toString()`,
- * `distinct()`) is refused.
+ * JSON: a date or dateTime is its string, and a FHIR Quantity, or a type FHIR
+ * derives from it such as Age, is its object. They pass through navigation,
+ * filters, host functions, and results, and every operation that would read
+ * them (comparison, arithmetic, `toString()`, `distinct()`) is refused.
  *
  * A decimal is its JavaScript number, which is what the interpreter reads from
  * `JSON.parse` input. The text that `parseFhirJson()` keeps beside a number is
@@ -26,6 +26,7 @@ import type { SourceSpan } from '../errors.ts'
 import { functions as builtInFunctions } from '../functions/registry.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
+import { isFhirQuantityType } from '../values/quantity.ts'
 import { isTypeIdentifier, resolveSystemTypeName, rootTypeMatches, valueKindOfTypeName } from '../values/type-compat.ts'
 import { FHIR_PRIMITIVE_TO_SYSTEM, systemTypeOfName, typeLocalName } from '../values/typed-value.ts'
 
@@ -110,6 +111,19 @@ const PLAIN: ReadonlySet<Kind> = new Set<Kind>(['String', 'Boolean', 'Numeric', 
 /** The kinds that `<`, `>`, `<=`, and `>=` compare as JavaScript numbers. */
 const NUMBERS: ReadonlySet<Kind> = new Set<Kind>(['Numeric', 'Decimal'])
 
+/**
+ * The kind of one type. `valueKindOfTypeName` answers for type compatibility,
+ * where only `Quantity` itself is a quantity. The interpreter compares `Age`
+ * and the other specializations as quantities too (`isFhirQuantityType`), so
+ * they are `Quantity` here and no rule compares them as JSON.
+ */
+function kindOfType(type: string): Kind {
+  if (systemTypeOfName(type) === 'System.Decimal') {
+    return 'Decimal'
+  }
+  return isFhirQuantityType(typeLocalName(type)) ? 'Quantity' : valueKindOfTypeName(type)
+}
+
 const STRING_METHODS: Readonly<Record<string, string>> = {
   lower: 'toLowerCase',
   upper: 'toUpperCase',
@@ -181,7 +195,7 @@ class Compiler {
       if (type === 'System.Long' || type === 'System.Quantity') {
         return undefined
       }
-      const kind = systemTypeOfName(type) === 'System.Decimal' ? 'Decimal' : valueKindOfTypeName(type)
+      const kind = kindOfType(type)
       if (found !== undefined && found !== kind) {
         return undefined
       }
@@ -517,9 +531,18 @@ class Compiler {
       case 'count/0':
         return { items: `[${self()}.length]` }
       case 'exists/1':
-        return { bool: `${self()}.some(${lambda(0, (value, body) => this.isTrue(value, body.span))})` }
-      case 'all/1':
-        return { bool: `${self()}.every(${lambda(0, (value, body) => this.isTrue(value, body.span))})` }
+      case 'all/1': {
+        // The interpreter runs the criteria on every item, so an item that
+        // throws does so whatever the earlier ones gave. It reads a result as
+        // a Boolean only until the answer is known, which the helper repeats
+        // for a result that is still a collection.
+        const results = `${self()}.map(${lambda(0, (value, body) =>
+          value.bool === undefined && value.tri === undefined && value.one === undefined
+            ? items(value, body.span)
+            : this.isTrue(value, body.span)
+        )})`
+        return { bool: `${unit.helper(node.name === 'exists' ? 'anyTrue' : 'allTrue')}(${results})` }
+      }
       case 'where/1':
         return { items: `${self()}.filter(${lambda(0, (value, body) => this.isTrue(value, body.span))})` }
       case 'select/1':

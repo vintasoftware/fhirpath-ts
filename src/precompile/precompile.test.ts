@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { analyzeDto } from '../analyzer/analyze-dto.ts'
 import type { DtoClass } from '../api/dto.ts'
 import { FhirPathEngine } from '../api/engine.ts'
 import { parseFhirJson } from '../api/parse-fhir-json.ts'
@@ -129,6 +130,8 @@ const weight = {
   effectiveDateTime: '2026-01-05T08:30:00Z',
   issued: '2026-01-05T09:00:00.000Z',
   valueQuantity: { value: 80.5, unit: 'kg', system: 'http://unitsofmeasure.org', code: 'kg' },
+  // SimpleQuantity elements: quantities too, so they pass through and nothing compares them.
+  referenceRange: [{ low: { value: 50, unit: 'kg' }, high: { value: 90, unit: 'kg' } }],
   interpretation: [{ text: 'Normal' }, { coding: [{ code: 'N' }] }],
 }
 const pressure = {
@@ -205,6 +208,11 @@ function single(
         },
         // A host function may return nested arrays and nulls; the result is flattened as a collection.
         nested: { fn: (input: unknown[]) => [input, [null, ['x', undefined]]] },
+        // Declared for one resource type: a focus typed as a base type may hold another.
+        patientId: {
+          signature: { input: { types: ['Patient'] }, result: { types: ['System.String'] } },
+          fn: (input: unknown[]) => input.map(resource => (resource as { id?: string }).id),
+        },
       },
     })
     const base = engine.defineView(type as 'Patient', {
@@ -263,6 +271,10 @@ const PATIENT_EXPRESSIONS = [
   'name.exists(family.exists() and given.count() > 1)',
   'name.all(given.exists())',
   'name.all(family.exists())',
+  // A criteria result is read as a Boolean only until the answer is known: the
+  // official name, last here, gives two items, which no Boolean reading accepts.
+  'name.tail().combine(name.first()).exists(given)',
+  "name.tail().combine(name.first()).all(given.where($this = 'Amy' or $this = 'Valerie'))",
   'name.given.distinct()',
   'name.given.distinct().count()',
   'deceased.exists()',
@@ -360,6 +372,9 @@ const PATIENT_EXPRESSIONS = [
   'extension(%tierUrl).value.ofType(string)',
   'extension(%tierUrl).value.ofType(integer)',
   "extension('http://example.org/none').exists()",
+  // A host function with a declared input type, on a focus that can hold nothing else.
+  'extension.first().value.ofType(string).shout()',
+  'patientId()',
   'extension.url',
   'extension.value',
   // Environment
@@ -449,6 +464,9 @@ const OBSERVATION_EXPRESSIONS = [
   'value.ofType(Quantity).value = 80.5',
   'component.where(value.ofType(Quantity).value >= 120).code.coding.code',
   'component.value.ofType(Quantity).value.first() in (80 | 120)',
+  'referenceRange.low',
+  'referenceRange.high.value',
+  '(referenceRange.low | referenceRange.high).first()',
   'value.ofType(string)',
   'value.ofType(CodeableConcept).text',
   'effective',
@@ -532,6 +550,10 @@ describe('precompiled columns give the engine result', () => {
     'name.iif(true, 1)',
     'name.family.shout().toString()',
     'extension(name.family.shout()).url',
+    // The criteria runs on every item: the official name, last here, throws
+    // although an earlier name already gave the answer.
+    "name.tail().combine(name.first()).exists(given.single() = 'Ames')",
+    "name.tail().combine(name.first()).all(given.single() = 'Zed')",
   ])('error: %s', expression => {
     const { engine, precompiled } = both(single('Patient', expression))
     const expected = outcome(engine.Row, amy) as { name: string; message: string }
@@ -569,8 +591,15 @@ describe('expressions the compiler refuses', () => {
     ['name.select($total)', /\$total here/],
     ['contained.ofType(DomainResource)', /only the data can tell apart/],
     ['telecom.rank.distinct().count() > 1 and birthDate.distinct().exists()', /distinct\(\) on/],
-    ['%unbound', /the checker reports/],
-    ['name.nope', /the checker reports/],
+    ['%unbound', /its analysis reports: /],
+    ['name.nope', /its analysis reports: /],
+    // The engine checks a host function's input type against the items, which only the data holds.
+    [
+      'extension.first().value.shout()',
+      /'shout\(\)' on a focus that may hold a type other than System\.String; narrow it with ofType\(\)/,
+    ],
+    ['anything().shout()', /'shout\(\)' on a focus that may hold a type other than System\.String/],
+    ['contained.patientId()', /'patientId\(\)' on a focus that may hold a type other than Patient/],
     ["defineVariable(gender, 'x')", /defineVariable\(\) with a name that is not a string literal/],
     ["Patient { id: 'x' }", /instance selector/],
     ['multipleBirth.ofType(integer).toString() + birthDate.count().toString() + (1 + 1).toString()', /'\+' between/],
@@ -612,6 +641,32 @@ describe('expressions the compiler refuses', () => {
       expect(refusal('Observation', expression)).toMatch(/'value', which the focus types define differently/)
     }
   )
+
+  // The engine compares Quantity and its specializations as quantities: units
+  // convert, and a comparator throws. Compared as JSON they would differ.
+  it.each([
+    ['Condition', 'onset.ofType(Age) = abatement.ofType(Age)', /'=' between Quantity values and Quantity values/],
+    ['Condition', 'onset.ofType(Quantity) != abatement.ofType(Quantity)', /'!=' between Quantity values/],
+    ['Condition', 'onset.ofType(Age) in abatement.ofType(Age)', /'in' between Quantity values and Quantity values/],
+    ['Condition', 'onset.ofType(Age).union(abatement.ofType(Age))', /union\(\) on Quantity values/],
+    ['Condition', '(onset.ofType(Age) | abatement.ofType(Age)).count()', /'\|' between Quantity values/],
+    ['Encounter', 'length.distinct()', /distinct\(\) on Quantity values/],
+    ['Observation', 'referenceRange.low.distinct()', /distinct\(\) on Quantity values/],
+    ['Observation', 'referenceRange.low.first() = referenceRange.high.first()', /'=' between Quantity values/],
+  ])('a Quantity specialization: %s %s', (type, expression, reason) => {
+    expect(refusal(type, expression)).toMatch(reason)
+  })
+
+  // The build types what extension() returns, which the checker leaves unknown,
+  // so it reports what `analyzeDto` cannot see after the call.
+  it.each([
+    ["extension('http://example.org/a').valueString", /its analysis reports: Element 'valueString' is not defined/],
+    ["extension('http://example.org/a').url.lower()", /its analysis reports: lower\(\) expects a single item/],
+  ])('an error only the typed extension() shows: %s', (expression, reason) => {
+    const { Row } = single('Patient', expression)(ENGINE)
+    expect(analyzeDto(Row as DtoClass)).toEqual([])
+    expect(new DtoCompiler().compile(Row as DtoClass).unsupported[0]?.reason).toMatch(reason)
+  })
 
   it('names the class, the member, and the expression', () => {
     const { Row } = single('Patient', 'today()')(ENGINE)
@@ -820,11 +875,26 @@ describe('precompiled classes', () => {
     )
   })
 
-  it('reads a caller env value the call leaves out as empty', () => {
+  it('throws as the engine does for a caller env value the call leaves out, and reads one it gives', () => {
     expect(outcome(precompiled.ObservationRow, weight)).toEqual(outcome(engine.ObservationRow, weight))
+    expect(outcome(precompiled.ObservationRow, weight)).toMatchObject({
+      message: expect.stringContaining('Undefined environment variable %patient'),
+    })
     expect(outcome(precompiled.ObservationRow, weight, { env: { '%patient': sparse } })).toEqual(
       outcome(engine.ObservationRow, weight, { env: { '%patient': sparse } })
     )
+  })
+
+  // The engine reads a typed value with its type and ancestry; a compiled column reads JSON only.
+  it('refuses a typed env value by name', () => {
+    const typed = r4.evaluateTyped('Patient', amy as never)
+    expect(outcome(engine.ObservationRow, weight, { env: { patient: typed } })).toMatchObject({ patientName: 'Shaw' })
+    for (const env of [{ patient: typed }, { '%patient': typed[0] }]) {
+      expect(outcome(precompiled.ObservationRow, weight, { env })).toEqual({
+        name: 'FhirPathTypeError',
+        message: 'The env value %patient holds a typed value, which a precompiled class does not read; pass JSON',
+      })
+    }
   })
 
   it('runs an inherited column against the columns of the class that projects it', () => {
@@ -888,6 +958,33 @@ describe('classes the compiler refuses', () => {
     expect(reasons(Row)).toEqual([
       "the compiler does not translate 'initials()', a column of NameDto, which is not compiled",
     ])
+  })
+
+  // The engine refuses the call on a string value, where a compiled criteria would answer false.
+  it('a call to a registered column on a focus that may hold another type', () => {
+    const declare = (lib: Lib, path: string) => {
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model })
+      class QuantityDto extends fp.defineDto('Quantity') {
+        hasCode = this.criteria('code.exists()')
+      }
+      class Row extends fp.register(QuantityDto).defineView('Observation') {
+        coded = this.column(path, { collection: true })
+      }
+      return { QuantityDto, Row }
+    }
+    expect(reasons(declare(ENGINE, 'value.hasCode()').Row)).toEqual([
+      "the compiler does not translate 'hasCode()' on a focus that may hold a type other than Quantity; narrow it with ofType()",
+    ])
+    expect(outcome(declare(ENGINE, 'value.hasCode()').Row, note)).toMatchObject({
+      message: "Function 'hasCode' expects FHIR.Quantity as input, but the focus is FHIR.string",
+    })
+    // A focus that holds a Quantity or one of its specializations compiles.
+    for (const path of ['value.ofType(Quantity).hasCode()', 'referenceRange.low.hasCode()']) {
+      const { engine, precompiled } = both(lib => declare(lib, path))
+      for (const observation of observations) {
+        expect(outcome(precompiled.Row, observation)).toEqual(outcome(engine.Row, observation))
+      }
+    }
   })
 
   it('a call to a column of a DTO with vars', () => {
