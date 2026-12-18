@@ -27,15 +27,17 @@ export function recordNumberSource(holder: object, key: string, source: string):
 }
 
 /**
- * The exact Decimal for the number `value` found at `holder[key]`, from the text
- * `parseFhirJson` recorded: `1.50` keeps both decimal places. Undefined when no
- * text was recorded, or when the number there no longer matches it because the
- * host changed it after parsing.
+ * The JSON value at `holder[key]`. A number whose text `parseFhirJson` recorded
+ * there comes back as the Decimal that text gives, so `1.50` keeps both decimal
+ * places, while the number at that key still equals the text. Any other value
+ * comes back as it is. Read a JSON number through this, not as `holder[key]`:
+ * the text belongs to the holder and key, so the number alone cannot find it.
  */
-export function exactDecimal(holder: unknown, key: string | number, value: unknown): Decimal | undefined {
-  if (typeof value !== 'number' || typeof holder !== 'object' || holder === null) {
-    return undefined
+export function jsonValue(holder: object, key: string | number): unknown {
+  const value = (holder as Record<string | number, unknown>)[key]
+  if (typeof value !== 'number') {
+    return value
   }
   const source = NUMBER_SOURCES.get(holder)?.get(String(key))
-  return source !== undefined && Number(source) === value ? Decimal.fromString(source) : undefined
+  return (source !== undefined && Number(source) === value ? Decimal.fromString(source) : undefined) ?? value
 }

@@ -1,5 +1,6 @@
 import { FhirPathRuntimeError } from '../errors.ts'
 import { Decimal } from '../values/decimal.ts'
+import { jsonValue } from '../values/json-numbers.ts'
 
 /**
  * The SDC weight rules shared by `weight()` and the terminology providers
@@ -80,9 +81,12 @@ function concepts(codeSystem: Json): Json[] {
   return found
 }
 
-/** A weight read from JSON: a number, or the call fails so a malformed score never lowers a total. */
+/**
+ * A weight read from JSON through `jsonValue`, so `1.50` keeps its text: a
+ * number, or the call fails so a malformed score never lowers a total.
+ */
 export function numericWeight(value: unknown, what: string): Decimal {
-  const decimal = typeof value === 'number' ? Decimal.fromNumber(value) : undefined
+  const decimal = value instanceof Decimal ? value : typeof value === 'number' ? Decimal.fromNumber(value) : undefined
   if (decimal === undefined) throw new FhirPathRuntimeError(`weight() requires a numeric ${what}`)
   return decimal
 }
@@ -90,7 +94,9 @@ export function numericWeight(value: unknown, what: string): Decimal {
 /** A concept's weight: a weight extension, or the property its CodeSystem declares for weights. */
 function conceptWeight(codeSystem: Json, concept: Json): Decimal | undefined {
   const extension = list(concept['extension']).find(item => WEIGHT_URLS.has(item['url']))
-  if (extension !== undefined) return numericWeight(extension['valueDecimal'], 'valueDecimal on the weight extension')
+  if (extension !== undefined) {
+    return numericWeight(jsonValue(extension, 'valueDecimal'), 'valueDecimal on the weight extension')
+  }
   const weightCodes = new Set(
     list(codeSystem['property'])
       .filter(property => property['uri'] === WEIGHT_PROPERTY_URI || property['code'] === 'itemWeight')
@@ -99,7 +105,7 @@ function conceptWeight(codeSystem: Json, concept: Json): Decimal | undefined {
   const property = list(concept['property']).find(item => weightCodes.has(item['code']))
   if (property === undefined) return undefined
   const valueKey = Object.keys(property).find(key => key.startsWith('value'))
-  return numericWeight(valueKey === undefined ? undefined : property[valueKey], 'CodeSystem itemWeight')
+  return numericWeight(valueKey === undefined ? undefined : jsonValue(property, valueKey), 'CodeSystem itemWeight')
 }
 
 /** What CodeSystem resources say about a concept: its listing, or whether a complete CodeSystem omits it. */

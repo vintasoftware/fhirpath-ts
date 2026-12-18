@@ -1,7 +1,7 @@
 import type { ModelProvider } from '../model/provider.ts'
 import { Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
-import { exactDecimal } from '../values/json-numbers.ts'
+import { jsonValue } from '../values/json-numbers.ts'
 import { FHIR_PRIMITIVE_TO_SYSTEM, OBJECT_TYPE, toTypedValue, type TypedValue } from '../values/typed-value.ts'
 import { childValue } from './element-origin.ts'
 
@@ -98,7 +98,7 @@ function convertValues(
     }
     return result
   }
-  const converted = convertSingle(exactRaw(parent.value, jsonKey, raw, typeName), sibling, typeName)
+  const converted = convertSingle(exactRaw(parent.value as object, jsonKey, raw, typeName), sibling, typeName)
   return converted ? [childValue(converted, parent, name)] : []
 }
 
@@ -138,9 +138,9 @@ export function convertSingle(raw: unknown, sibling: unknown, typeName: string):
   return typed
 }
 
-/** A decimal element's number as `parseFhirJson` read it, so `1.50` keeps its precision; else `raw`. */
-function exactRaw(holder: unknown, key: string | number, raw: unknown, typeName: string): unknown {
-  return FHIR_PRIMITIVE_TO_SYSTEM[typeName] === 'System.Decimal' ? (exactDecimal(holder, key, raw) ?? raw) : raw
+/** `raw`, the value at `holder[key]`; for a decimal element, as `jsonValue` reads it, so `1.50` keeps its precision. */
+function exactRaw(holder: object, key: string | number, raw: unknown, typeName: string): unknown {
+  return FHIR_PRIMITIVE_TO_SYSTEM[typeName] === 'System.Decimal' ? jsonValue(holder, key) : raw
 }
 
 function parsePrimitive(raw: unknown, systemType: string): unknown {

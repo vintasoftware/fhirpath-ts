@@ -14,7 +14,7 @@
 import { FhirPathSyntaxError, FhirPathTypeError, syntaxErrorOfPart } from '../errors.ts'
 import { Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
-import { exactDecimal } from '../values/json-numbers.ts'
+import { jsonValue } from '../values/json-numbers.ts'
 import { isFhirQuantityType, toFhirQuantity } from '../values/quantity.ts'
 import { type QuantityValue, SYSTEM_QUANTITY, type TypedValue, typeLocalName } from '../values/typed-value.ts'
 import {
@@ -162,8 +162,7 @@ function searchForms(value: TypedValue): string[] {
       return typeof json['reference'] === 'string' ? [text(json['reference'])] : []
   }
   if (type !== undefined && isFhirQuantityType(type)) {
-    const value = exactDecimal(json, 'value', json['value']) ?? json['value']
-    return [`${text(value)}|${text(json['system'])}|${text(json['code'] ?? json['unit'])}`]
+    return [`${text(jsonValue(json, 'value'))}|${text(json['system'])}|${text(json['code'] ?? json['unit'])}`]
   }
   throw new FhirPathTypeError(`A ${value.type} value cannot be put in an x-fhir-query`)
 }

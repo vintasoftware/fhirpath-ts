@@ -59,10 +59,10 @@ export function getProperty(item: TypedValue, name: string): TypedValue[] {
     const results: TypedValue[] = []
     for (const [index, element] of child.entries()) {
       if (element !== null && element !== undefined) {
-        results.push(childValue(toTypedChild(child, index, element), item, name, index))
+        results.push(childValue(toTypedChild(child, index), item, name, index))
       }
     }
     return results
   }
-  return [childValue(toTypedChild(value, name, child), item, name)]
+  return [childValue(toTypedChild(value, name), item, name)]
 }

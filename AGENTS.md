@@ -292,6 +292,17 @@ and array index of each value navigation reads. `resolve()`, `weight()`, and
 - Stamp each wrapper once, where it is built; a second stamp on the same
   object throws.
 
+## JSON number text
+
+`parseFhirJson()` records the text of each number whose text a JavaScript
+number drops (`1.50`), keyed by the object or array that holds it and its key
+there (`src/values/json-numbers.ts`). The parsed JSON stays plain, so host code
+still reads numbers. Read a JSON number through `jsonValue(holder, key)` or
+`toTypedChild(holder, key)`, never as `holder[key]` handed to `toTypedValue`
+or `Decimal.fromNumber`: the number alone cannot find its text. Navigation,
+model navigation, Quantity coercion, `weight()` scores, input and `env`
+arrays (`toCollection`), and x-fhir-query read it this way.
+
 ## Typed element contexts
 
 Typed values are evaluation input (`docs/adr/0004`). Keep these rules

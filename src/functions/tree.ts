@@ -35,11 +35,11 @@ export function childrenOf(item: TypedValue, model?: ModelProvider): TypedValue[
     if (Array.isArray(child)) {
       for (const [index, element] of child.entries()) {
         if (element !== null && element !== undefined) {
-          result.push(childValue(toTypedChild(child, index, element), item, key, index))
+          result.push(childValue(toTypedChild(child, index), item, key, index))
         }
       }
     } else {
-      result.push(childValue(toTypedChild(value, key, child), item, key))
+      result.push(childValue(toTypedChild(value, key), item, key))
     }
   }
   return result

@@ -823,21 +823,28 @@ r4.evaluate('Observation.value.value.precision()', observation) // [2]
 r4.evaluate('Observation.value.toString()', observation) // ["1.50 'mg'"]
 ```
 
-- Decimal elements, Quantity values, and numbers read without a model keep
-  their text. Without a model, `2.0` reads as a Decimal, not an Integer.
+- Decimal elements, Quantity values, `weight()` scores, and numbers read
+  without a model keep their text, as do the items of an array passed as the
+  input or in `env`. Without a model, `2.0` reads as a Decimal, not an
+  Integer.
 - An [x-fhir-query](#x-fhir-query) writes a Quantity's value as written, so
   `1.50` keeps the precision a server searches with.
 - `evaluate()` returns a decimal result as a JavaScript number; read it with
   `toString()` or `evaluateTyped()` to keep its digits.
-- The text belongs to the objects `parseFhirJson()` returned. A copy of them
-  (a spread, `structuredClone()`, a JSON round trip), or a number the host
-  changes, reads as the JavaScript number.
+- The text belongs to the object or array that held each number and the key
+  or index it held it at, and reads while the number there equals it. A copy
+  (a spread, `structuredClone()`, a JSON round trip) reads every number as the
+  JavaScript number, and so does a number the host replaces with a different
+  value or passes on its own. A number moved within an array takes the text of
+  its new index when the two are equal: after `shift()` on `[2.50, 2.5]`, the
+  remaining `2.5` reads as `2.50`.
 - A number written with more than 100 characters, or with an exponent beyond
   ±400, reads as the JavaScript number `JSON.parse` gives.
 - A runtime whose `JSON.parse` does not give a reviver each number's source
   text reads every number as `JSON.parse` does. Node 22 and later give it.
-- Parsing costs more than `JSON.parse`: about seven times as long for a 6 MB
-  Bundle in Node 24.
+- Parsing takes three to seven times as long as `JSON.parse`, depending on the
+  data and the machine. Any `JSON.parse` reviver costs that much, so parse
+  each text once.
 
 ## Options
 

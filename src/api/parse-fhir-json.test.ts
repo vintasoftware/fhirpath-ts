@@ -53,6 +53,30 @@ describe('parseFhirJson', () => {
       '2.50',
       '0.50',
     ])
+    // An array passed as input or as an env value is the holder of its numbers.
+    expect(evaluate('select($this.toString())', exact.values)).toEqual(['1.10', '2.50', '3'])
+    expect(evaluate('%xs.select($this.toString())', undefined, { env: { xs: exact.values } })).toEqual([
+      '1.10',
+      '2.50',
+      '3',
+    ])
+  })
+
+  it('reads a weight as written', () => {
+    const questionnaire = parseFhirJson(`{
+      "resourceType": "Questionnaire",
+      "status": "active",
+      "item": [{ "linkId": "q", "type": "choice", "answerOption": [{
+        "valueCoding": { "system": "urn:scores", "code": "a" },
+        "extension": [{ "url": "http://hl7.org/fhir/StructureDefinition/itemWeight", "valueDecimal": 1.50 }]
+      }] }]
+    }`)
+    const response = {
+      resourceType: 'QuestionnaireResponse',
+      status: 'completed',
+      item: [{ linkId: 'q', answer: [{ valueCoding: { system: 'urn:scores', code: 'a' } }] }],
+    } as const
+    expect(r4.evaluate('item.answer.value.weight().toString()', response, { env: { questionnaire } })).toEqual(['1.50'])
   })
 
   it('leaves a number no Decimal holds as JSON.parse reads it', () => {
@@ -64,11 +88,15 @@ describe('parseFhirJson', () => {
     expect(evaluate('x.toString()', parseFhirJson(`{ "x": ${long} }`))).toEqual([String(Number(long))])
   })
 
-  it('reads a number the host changed, or a copy, as the JavaScript number', () => {
+  it('keeps the text with its key while the number there equals it', () => {
     const exact = parseFhirJson(observationText) as { resourceType: 'Observation'; valueQuantity: { value: number } }
     expect(r4.evaluate('Observation.value.value.precision()', structuredClone(exact))).toEqual([1])
     exact.valueQuantity.value = 2.5
     expect(r4.evaluate('Observation.value.value.toString()', exact)).toEqual(['2.5'])
+    // The text follows the array index, not the number: the 2.5 shifted into index 0 reads as that index's 2.50.
+    const values = parseFhirJson('[2.50, 2.5]') as number[]
+    values.shift()
+    expect(evaluate('select($this.toString())', values)).toEqual(['2.50'])
   })
 
   it('writes the decimal text of a Quantity into an x-fhir-query', () => {
