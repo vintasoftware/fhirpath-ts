@@ -207,6 +207,78 @@ describe('a DTO env reaches its own columns and stops there', () => {
     ])
   })
 
+  it('projects with the engine, call, and DTO env laid in that order, read anew on every call', () => {
+    class Layered extends withEngineEnv.defineView('Observation', {
+      env: { own: 'dto' },
+      callerEnv: { requestId: { type: 'string' } },
+    }) {
+      seen = this.column("%site.combine(%own).combine(%requestId).combine(%rowIndex.toString()).join('/')", {
+        type: 'string',
+        default: '',
+      })
+    }
+    expect(Layered.from(weighed, { env: { requestId: 'r-1' } }).seen).toBe('engine/dto/r-1/0')
+    // A per-call value and either key spelling take effect on the next call.
+    expect(Layered.from(weighed, { env: { '%requestId': 'r-2' } }).seen).toBe('engine/dto/r-2/0')
+    const env = { requestId: 'r-3' }
+    expect(Layered.from([weighed, weighed], { env }).map(row => row.seen)).toEqual([
+      'engine/dto/r-3/0',
+      'engine/dto/r-3/1',
+    ])
+    env.requestId = 'r-4'
+    expect(Layered.from(weighed, { env }).seen).toBe('engine/dto/r-4/0')
+    // The DTO's own value wins over a caller value of the same name, which is never converted.
+    const typed = r4.evaluateTyped('status', weighed)
+    const mixed = [typed[0], 'json']
+    expect(Layered.from(weighed, { env: { requestId: 'r-5', own: mixed } as never }).seen).toBe('engine/dto/r-5/0')
+    // A caller value that cannot convert fails each row, as the merged env did.
+    const failures: unknown[] = []
+    expect(
+      Layered.from([weighed, weighed], {
+        env: { requestId: mixed } as never,
+        onRowError: error => (failures.push(error.cause), 'skip'),
+      })
+    ).toEqual([])
+    expect(failures.map(failure => (failure as Error).message)).toEqual([
+      'The env value %requestId mixes typed values and JSON; pass one or the other',
+      'The env value %requestId mixes typed values and JSON; pass one or the other',
+    ])
+    // Strict evaluation analyzes each column against the same three layers.
+    expect(Layered.from(weighed, { strict: true, env: { requestId: 'r-6' } }).seen).toBe('engine/dto/r-6/0')
+    // Each merge strips one `%`, so with an engine env a doubled prefix still names the variable.
+    expect(Layered.from(weighed, { env: { '%%requestId': 'r-7' } }).seen).toBe('engine/dto/r-7/0')
+  })
+
+  it('reads what a caller changed since the last call', () => {
+    const engineEnv: Record<string, unknown> = { site: 'engine' }
+    const engine = new FhirPathEngine({ model: r4Model, env: engineEnv })
+    const knownUnits = ['g']
+    class Live extends engine.defineView('Observation', {
+      env: { knownUnits },
+      callerEnv: { region: { type: 'string' } },
+    }) {
+      known = this.criteria('value.ofType(Quantity).unit in %knownUnits')
+
+      where = this.column("%site & '/' & %region", { type: 'string', default: '' })
+    }
+    expect(Live.from(weighed, { env: { region: 'call' } })).toMatchObject({ known: false, where: 'engine/call' })
+    // An array the DTO env holds is the caller's own and may gain items.
+    knownUnits.push('kg')
+    expect(Live.from(weighed, { env: { region: 'call' } }).known).toBe(true)
+    // The engine's env record is the caller's too. A name it gains is one the DTO leaves free.
+    engineEnv['region'] = 'engine-wide'
+    expect(Live.from(weighed).where).toBe('engine/engine-wide')
+    expect(Live.from(weighed, { env: { region: 'call' } }).where).toBe('engine/call')
+  })
+
+  it('reports a DTO env value that mixes typed values and JSON', () => {
+    const typed = r4.evaluateTyped('status', weighed)
+    class Mixed extends r4.defineView('Observation', { env: { mixed: [typed[0], 'json'] } as never }) {
+      status = this.column('status', { type: 'string', default: '' })
+    }
+    expect(() => Mixed.from(weighed)).toThrow('The env value %mixed mixes typed values and JSON; pass one or the other')
+  })
+
   it('does not weaken the recursion guard', () => {
     class Looping extends r4.defineDto('Observation', { env: { marker: 'x' } }) {
       loops = this.column("%marker.combine(loops()).join('')", { type: 'string', default: '' })

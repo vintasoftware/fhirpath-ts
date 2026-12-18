@@ -25,6 +25,11 @@ export interface HostNativeFunction {
    */
   inputTypes?: readonly string[]
   /**
+   * The API form's declaration. Evaluation reads `input.types` alone, which
+   * means what `inputTypes` means and wins over it (see `declaredInputTypes`).
+   */
+  signature?: { input?: { types?: readonly string[] } }
+  /**
    * The implementation. `input` is the unwrapped input collection; each
    * argument is eagerly evaluated against `$this` — the enclosing context
    * item, like built-in value arguments — and arrives as an unwrapped
@@ -46,17 +51,17 @@ export interface HostExpressionFunction {
   /**
    * Environment variables the body reads that the caller does not supply, laid
    * over the caller's env for the length of the call and gone again after it
-   * (see `withEnvOverlay`). This is how a DTO's `env` reaches its own column
+   * (see `bodyContext`). This is how a DTO's `env` reaches its own column
    * bodies without being published to every expression the engine evaluates.
    * Already in collection form, since the same overlay serves every call.
    */
-  env?: ReadonlyMap<string, TypedValue[]>
+  env?: NameTable<TypedValue[]>
   /**
    * Host functions the body calls, laid over the caller's the same way as `env`.
    * A DTO column carries its defining engine's functions here, so a caller's
    * function of the same name cannot change what the column's type describes.
    */
-  functions?: ReadonlyMap<string, HostFunction>
+  functions?: NameTable<HostFunction>
   /**
    * Apply the criteria rule to the body's result, so the function always returns
    * exactly one Boolean. That rule is `criteriaBoolean`: singleton
@@ -83,6 +88,15 @@ export interface HostOverloadedFunction {
 }
 
 export type HostFunction = HostSingleFunction | HostOverloadedFunction
+
+/**
+ * The focus types a host function declares, or undefined when it takes any
+ * focus. A native function is the caller's own object, so its declaration is
+ * read on every call, like its `fn`.
+ */
+export function declaredInputTypes(host: HostSingleFunction): readonly string[] | undefined {
+  return 'ast' in host ? host.inputTypes : (host.signature?.input?.types ?? host.inputTypes)
+}
 
 /**
  * A pluggable regular-expression engine for matches()/matchesFull()/
@@ -120,6 +134,76 @@ export interface NarrativeSanitizer {
   accepts(xhtml: string): boolean
 }
 
+/**
+ * The defineVariable() bindings one expression chain sees: its own, then those
+ * of the chains it is nested in. A child scope reads its parent's bindings
+ * through a link instead of a copy, which gives the same answers because
+ * evaluation is nested: a chain defines a variable only after the operands,
+ * arguments, and frames it forked have finished, so no child reads its parent
+ * after the parent changed.
+ */
+export class VariableScope {
+  /** The nearest enclosing scope that held a binding when this one was made. */
+  readonly #outer: VariableScope | undefined
+  #own: Map<string, TypedValue[]> | undefined
+
+  constructor(parent?: VariableScope) {
+    this.#outer = parent === undefined || parent.#own !== undefined ? parent : parent.#outer
+  }
+
+  get(name: string): TypedValue[] | undefined {
+    return this.#own?.get(name) ?? this.#outer?.get(name)
+  }
+
+  has(name: string): boolean {
+    return this.get(name) !== undefined
+  }
+
+  /** Binds `name` in this scope only; enclosing scopes never see it. */
+  set(name: string, value: TypedValue[]): void {
+    ;(this.#own ??= new Map()).set(name, value)
+  }
+}
+
+/** What an evaluation looks names up in: its `env` and its host `functions`. */
+export interface NameTable<Value> {
+  get(name: string): Value | undefined
+  has(name: string): boolean
+}
+
+/**
+ * One table's entries over another's: the answers of `new Map([...under,
+ * ...over])` without the copy. Neither table holds an undefined value.
+ */
+class Overlay<Value> implements NameTable<Value> {
+  readonly over: NameTable<Value>
+  readonly under: NameTable<Value>
+
+  constructor(over: NameTable<Value>, under: NameTable<Value>) {
+    this.over = over
+    this.under = under
+  }
+
+  get(name: string): Value | undefined {
+    return this.over.get(name) ?? this.under.get(name)
+  }
+
+  has(name: string): boolean {
+    return this.over.has(name) || this.under.has(name)
+  }
+}
+
+/** `over`'s entries over `under`'s; `under` itself when `over` adds nothing or already lies on top. */
+export function overlaid<Value>(under: NameTable<Value>, over: NameTable<Value>): NameTable<Value> {
+  if (over === EMPTY_TABLE || under === over || (under instanceof Overlay && under.over === over)) {
+    return under
+  }
+  return new Overlay(over, under)
+}
+
+/** The table with no entries, which `overlaid` skips. */
+export const EMPTY_TABLE: NameTable<never> = new Map<string, never>()
+
 /** `$this` / `$index` / `$total` bindings; iteration functions push one frame per element. */
 export interface Frame {
   parent: Frame | undefined
@@ -146,7 +230,7 @@ export interface EvaluationContext {
    */
   pathAnchors: ReadonlySet<TypedValue>
   /** Environment variables by name (without the `%`). Values are collections. */
-  env: ReadonlyMap<string, TypedValue[]>
+  env: NameTable<TypedValue[]>
   model: ModelProvider | undefined
   /** Fixed evaluation clock so now()/today()/timeOfDay() are stable within one evaluation. */
   now: Date
@@ -157,13 +241,13 @@ export interface EvaluationContext {
   trace: (name: string, values: TypedValue[]) => void
   /**
    * Variables from defineVariable(), seeded with the call's `vars` bindings.
-   * The map is local to one expression chain: dots thread it along, while
-   * operator operands, function arguments, and iteration frames evaluate
-   * against a copy (see forkVariables).
+   * The scope is local to one expression chain: dots thread it along, while
+   * operator operands, function arguments, and iteration frames evaluate in a
+   * child scope (see scopeFor).
    */
-  variables: Map<string, TypedValue[]>
-  /** Host-supplied functions by name; never contains a built-in name (createContext rejects overrides). */
-  functions: ReadonlyMap<string, HostFunction>
+  variables: VariableScope
+  /** Host-supplied functions by name; never contains a built-in name (`hostFunctionTable` rejects overrides). */
+  functions: NameTable<HostFunction>
   /**
    * Names of expression-defined functions currently on the call stack. One
    * shared Set per evaluation (context copies keep the reference), so a
@@ -186,7 +270,7 @@ const BUILTIN_CONSTANTS: ReadonlyMap<string, string> = new Map([
 
 /**
  * Names a host variable or `defineVariable()` can never take: the environment
- * variables createContext seeds, and `%terminologies`, which a terminology
+ * variables `SeededEnv` binds, and `%terminologies`, which a terminology
  * provider binds. They stay reserved when nothing binds them, such as
  * `%resource` for unattached input or `%terminologies` without a provider. The
  * static analyzer protects the same names, so keep this list next to the code
@@ -217,11 +301,30 @@ export function bareEnvironmentName(name: string): string {
  * spellings as one namespace. Later entries win on the same bare name.
  */
 export function normalizeEnvKeys<T>(env: Readonly<Record<string, T>> | undefined): Record<string, T> {
+  return normalizedRecord(Object.entries(env ?? {}))
+}
+
+function normalizedRecord<T>(entries: readonly (readonly [string, T])[]): Record<string, T> {
   const normalized: Record<string, T> = {}
-  for (const [name, value] of Object.entries(env ?? {})) {
+  for (const [name, value] of entries) {
     normalized[bareEnvironmentName(name)] = value
   }
   return normalized
+}
+
+/**
+ * The entries `Object.entries(normalizeEnvKeys(env))` gives. Entries whose
+ * names have no `%` to strip are already that, unless one is `__proto__`,
+ * which a normalized record cannot hold as its own key.
+ */
+export function normalizedEntries<T>(env: Readonly<Record<string, T>>): readonly (readonly [string, T])[] {
+  const entries = Object.entries(env)
+  for (const [name] of entries) {
+    if (name.charCodeAt(0) === 37 || name === '__proto__') {
+      return Object.entries(normalizedRecord(entries))
+    }
+  }
+  return entries
 }
 
 /**
@@ -250,12 +353,12 @@ export function envCollection(name: string, value: unknown): TypedValue[] {
  * into the engine's, used both to seed a context and to build a function's own
  * overlay.
  */
-export function envCollections(env: Record<string, unknown> | undefined): Map<string, TypedValue[]> {
+export function envCollections(env: Record<string, unknown>): NameTable<TypedValue[]> {
   const collections = new Map<string, TypedValue[]>()
-  for (const [name, value] of Object.entries(normalizeEnvKeys(env))) {
+  for (const [name, value] of normalizedEntries(env)) {
     collections.set(name, envCollection(name, value))
   }
-  return collections
+  return collections.size === 0 ? EMPTY_TABLE : collections
 }
 
 /** Merge two env-shaped records per name: both key spellings normalize first, and `override` wins. */
@@ -266,58 +369,127 @@ export function mergeEnvKeys<T>(
   return { ...normalizeEnvKeys(base), ...normalizeEnvKeys(override) }
 }
 
-export function createContext(options: {
+/**
+ * The host's tables, given on demand: a caller that keeps them across
+ * evaluations builds them once, and a table that cannot be built reports its
+ * error when `contextOver` asks for it.
+ */
+export interface HostTables {
+  /** The host's environment values, names normalized, over the seeded `%context` and `%resource`. */
+  env(): NameTable<TypedValue[]>
+  /** Host functions, checked by `hostFunctionTable`. */
+  functions(): NameTable<HostFunction>
+}
+
+/** The settings `contextOver` builds a context from. */
+export interface ContextSettings {
   root: TypedValue[]
-  env?: Record<string, unknown> | undefined
+  tables: HostTables
+  /** Values laid over the host's env, such as projection row numbers. */
+  extraEnv?: NameTable<TypedValue[]> | undefined
   model?: ModelProvider | undefined
   async?: AsyncServices | undefined
   now?: Date | undefined
   trace?: ((name: string, values: TypedValue[]) => void) | undefined
-  functions?: Record<string, HostFunction> | undefined
   regex?: RegexEngine | undefined
   narrativeSanitizer?: NarrativeSanitizer | undefined
-}): EvaluationContext {
-  const env = new Map<string, TypedValue[]>()
-  for (const [name, url] of BUILTIN_CONSTANTS) {
-    env.set(name, [{ type: SYSTEM_STRING, value: url }])
+}
+
+/** The default trace sink, which drops what it is given. */
+function ignoreTrace(): void {}
+
+/** A fresh evaluation context over the host's tables, which the caller may have kept. */
+export function contextOver(settings: ContextSettings): EvaluationContext {
+  const resources = contextResources(settings.root)
+  const seeded = new SeededEnv(settings.root, resources.owner)
+  let env = overlaid(seeded, settings.tables.env())
+  if (settings.extraEnv !== undefined) {
+    env = overlaid(env, settings.extraEnv)
   }
-  const resources = contextResources(options.root)
-  env.set('context', options.root)
-  if (resources.owner !== undefined) {
-    env.set('resource', resources.owner.resource)
-    env.set('rootResource', resources.owner.rootResource)
-  }
-  for (const [name, value] of envCollections(options.env)) {
-    env.set(name, value)
-  }
-  if (options.async?.terminology !== undefined) {
+  if (settings.async?.terminology !== undefined) {
     if (env.has('terminologies'))
       throw new FhirPathTypeError('Cannot override %terminologies when a terminology provider is configured')
-    env.set('terminologies', [terminologyServiceValue])
+    seeded.terminologies = [terminologyServiceValue]
   }
+  return {
+    root: settings.root,
+    pathAnchors: resources.anchors,
+    async: settings.async,
+    env,
+    model: settings.model,
+    now: settings.now ?? new Date(),
+    trace: settings.trace ?? ignoreTrace,
+    variables: new VariableScope(),
+    functions: settings.tables.functions(),
+    activeExpressionFunctions: new Set(),
+    regex: settings.regex,
+    narrativeSanitizer: settings.narrativeSanitizer,
+    frame: { parent: undefined, thisValue: settings.root, index: undefined, total: undefined },
+  }
+}
+
+/**
+ * The environment values every context binds before the host's: the
+ * `%ucum`, `%sct`, and `%loinc` constants, `%context`, `%resource` and
+ * `%rootResource` when the input has an owner, and `%terminologies` when a
+ * provider is configured. The constants are built on first read, once per
+ * context.
+ */
+class SeededEnv implements NameTable<TypedValue[]> {
+  readonly #root: TypedValue[]
+  readonly #owner: { resource: TypedValue[]; rootResource: TypedValue[] } | undefined
+  #constants: Map<string, TypedValue[]> | undefined
+  terminologies: TypedValue[] | undefined
+
+  constructor(root: TypedValue[], owner: { resource: TypedValue[]; rootResource: TypedValue[] } | undefined) {
+    this.#root = root
+    this.#owner = owner
+  }
+
+  get(name: string): TypedValue[] | undefined {
+    switch (name) {
+      case 'context':
+        return this.#root
+      case 'resource':
+        return this.#owner?.resource
+      case 'rootResource':
+        return this.#owner?.rootResource
+      case 'terminologies':
+        return this.terminologies
+      default:
+        return BUILTIN_CONSTANTS.has(name) ? this.constants().get(name) : undefined
+    }
+  }
+
+  has(name: string): boolean {
+    return this.get(name) !== undefined
+  }
+
+  private constants(): Map<string, TypedValue[]> {
+    if (this.#constants === undefined) {
+      this.#constants = new Map()
+      for (const [name, url] of BUILTIN_CONSTANTS) {
+        this.#constants.set(name, [{ type: SYSTEM_STRING, value: url }])
+      }
+    }
+    return this.#constants
+  }
+}
+
+/**
+ * Host functions by name, checked: a host function may not take a built-in's
+ * name. An empty record gives an empty table.
+ */
+export function hostFunctionTable(functions: Record<string, HostFunction>): NameTable<HostFunction> {
   const hostFunctions = new Map<string, HostFunction>()
-  for (const [name, fn] of Object.entries(options.functions ?? {})) {
+  for (const [name, fn] of Object.entries(functions)) {
     // Overriding a built-in would silently change spec behavior — fail loudly.
     if (builtinFunctions.has(name)) {
       throw new FhirPathTypeError(`Cannot override the built-in function '${name}'`)
     }
     hostFunctions.set(name, fn)
   }
-  return {
-    root: options.root,
-    pathAnchors: resources.anchors,
-    async: options.async,
-    env,
-    model: options.model,
-    now: options.now ?? new Date(),
-    trace: options.trace ?? (() => {}),
-    variables: new Map(),
-    functions: hostFunctions,
-    activeExpressionFunctions: new Set(),
-    regex: options.regex,
-    narrativeSanitizer: options.narrativeSanitizer,
-    frame: { parent: undefined, thisValue: options.root, index: undefined, total: undefined },
-  }
+  return hostFunctions.size === 0 ? EMPTY_TABLE : hostFunctions
 }
 
 /**
@@ -353,27 +525,87 @@ function topAncestor(value: TypedValue): TypedValue {
 }
 
 /**
- * Adds environment values for one expression function body. Existing variables
- * still take priority because variable lookup happens before environment lookup.
+ * The context an expression function's body runs in: `$this` bound to the
+ * call's input, its own environment and functions laid over the caller's, and
+ * a defineVariable() scope of its own. Existing variables still take priority
+ * over the environment, because variable lookup happens first.
  */
-export function withEnvOverlay(
+export function bodyContext(
   context: EvaluationContext,
-  overlay: ReadonlyMap<string, TypedValue[]>
+  input: TypedValue[],
+  env: NameTable<TypedValue[]> | undefined,
+  functions: NameTable<HostFunction> | undefined
 ): EvaluationContext {
-  return { ...context, env: new Map([...context.env, ...overlay]) }
-}
-
-/** Adds host functions for one expression function body, over the caller's (see `HostExpressionFunction.functions`). */
-export function withFunctionOverlay(
-  context: EvaluationContext,
-  overlay: ReadonlyMap<string, HostFunction>
-): EvaluationContext {
-  return { ...context, functions: new Map([...context.functions, ...overlay]) }
+  return {
+    ...context,
+    env: env === undefined ? context.env : overlaid(context.env, env),
+    functions: functions === undefined ? context.functions : overlaid(context.functions, functions),
+    frame: { parent: context.frame, thisValue: input, index: undefined, total: undefined },
+    variables: new VariableScope(context.variables),
+  }
 }
 
 /** A context whose defineVariable() scope is detached from the parent chain. */
-export function forkVariables(context: EvaluationContext): EvaluationContext {
-  return { ...context, variables: new Map(context.variables) }
+function forkVariables(context: EvaluationContext): EvaluationContext {
+  return { ...context, variables: new VariableScope(context.variables) }
+}
+
+/**
+ * The context to evaluate `node` in as its own defineVariable() scope: a fork
+ * when the node can define a variable, `context` itself otherwise. A node with
+ * no defineVariable() call writes nothing to its scope, and a fork reads what
+ * its parent holds when the fork is made, so the fork would change nothing.
+ * Iteration frames and function bodies still get their own scope.
+ */
+export function scopeFor(context: EvaluationContext, node: AstNode): EvaluationContext {
+  return definesVariables(node) ? forkVariables(context) : context
+}
+
+/** Whether a node or any node under it calls defineVariable(), by node. */
+const definingNodes = new WeakMap<AstNode, boolean>()
+
+function definesVariables(node: AstNode): boolean {
+  let defines = definingNodes.get(node)
+  if (defines === undefined) {
+    defines = childNodes(node).some(definesVariables) || (node.kind === 'call' && node.name === 'defineVariable')
+    definingNodes.set(node, defines)
+  }
+  return defines
+}
+
+function childNodes(node: AstNode): readonly AstNode[] {
+  switch (node.kind) {
+    case 'dot':
+    case 'binary':
+      return [node.left, node.right]
+    case 'indexer':
+      return [node.target, node.index]
+    case 'call':
+      return node.args
+    case 'unary':
+    case 'typeOp':
+      return [node.operand]
+    case 'instance':
+      return node.elements.map(element => element.value)
+    case 'null':
+    case 'boolean':
+    case 'string':
+    case 'number':
+    case 'date':
+    case 'dateTime':
+    case 'time':
+    case 'quantity':
+    case 'identifier':
+    case 'special':
+    case 'external':
+      return []
+    /* v8 ignore start -- exhaustive fallback, unreachable for real ASTs */
+    default: {
+      const unreachable: never = node
+      throw new FhirPathRuntimeError(`Unhandled node ${String(unreachable)}`)
+    }
+    /* v8 ignore stop */
+  }
 }
 
 /** The value bound to `%name`, or undefined when nothing binds it. */
@@ -400,7 +632,7 @@ export function resolveEnvironmentVariable(context: EvaluationContext, name: str
         "Type it with toTyped(value, type, { in: resource }), or set it in 'env'"
     )
   }
-  // Only a provider binds the spec's terminology service (see createContext).
+  // Only a provider binds the spec's terminology service (see contextOver).
   if (name === 'terminologies') throw missingTerminology(context, '%terminologies')
   throw new FhirPathTypeError(`Undefined environment variable %${name}`)
 }
@@ -431,5 +663,5 @@ export function withFrame<T>(
   if (frame.hidesIndex !== undefined) {
     child.hidesIndex = frame.hidesIndex
   }
-  return body({ ...context, frame: child, variables: new Map(context.variables) })
+  return body({ ...context, frame: child, variables: new VariableScope(context.variables) })
 }

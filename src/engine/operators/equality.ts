@@ -27,6 +27,12 @@ export function pairEquals(a: TypedValue, b: TypedValue): boolean | undefined {
     // Valueless primitives (extension-only _field elements) never equal anything.
     return false
   }
+  // Two Strings or two Booleans compare by value; none of the numeric,
+  // temporal, or quantity rules below applies to them.
+  const plain = plainSystemType(a)
+  if (plain !== undefined && plainSystemType(b) === plain) {
+    return a.value === b.value
+  }
   const numericA = asNumeric(a)
   const numericB = asNumeric(b)
   if (numericA && numericB) {
@@ -73,12 +79,18 @@ export function itemEquals(a: TypedValue, b: TypedValue): boolean {
  * Items indexed for `=` (`itemEquals`) lookups, in insertion order. `=` is not
  * transitive (an untyped object deep-equals a FHIR Quantity that equals another
  * by unit conversion), so a lookup index keeps every item; only deduplication
- * drops one, through `add`. Most items answer through `equalityKey` in constant
- * time; an object without a key is compared one by one, against objects only.
+ * drops one, through `add`. Most items answer in constant time: a String or a
+ * Boolean by its value, in a set of its own type, and a temporal or quantity
+ * item through `equalityKey`. An object without a key is compared one by one,
+ * against objects only.
  */
 export class EqualityIndex {
   readonly items: TypedValue[] = []
   private readonly keys = new Set<string>()
+  /** The values of String items, which equal each other exactly when the values do. */
+  private readonly strings = new Set<string>()
+  /** The values of Boolean items, as text. */
+  private readonly booleans = new Set<string>()
   /** Every item with an object value, keyed or not. */
   private readonly objects: TypedValue[] = []
   /** Items with an object value and no key. */
@@ -92,11 +104,22 @@ export class EqualityIndex {
 
   /** True when an item `=` to this one is present. */
   has(item: TypedValue): boolean {
-    return this.find(item, equalityKey(item))
+    const plain = this.plainValues(item)
+    return plain === undefined ? this.find(item, equalityKey(item)) : plain.has(String(item.value))
   }
 
   /** Inserts the item unless an item `=` to it is present; true when inserted. */
   add(item: TypedValue): boolean {
+    const plain = this.plainValues(item)
+    if (plain !== undefined) {
+      const text = String(item.value)
+      if (plain.has(text)) {
+        return false
+      }
+      plain.add(text)
+      this.items.push(item)
+      return true
+    }
     const key = equalityKey(item)
     if (this.find(item, key)) {
       return false
@@ -107,7 +130,22 @@ export class EqualityIndex {
 
   /** Inserts the item without looking for an equal one. */
   insert(item: TypedValue): void {
+    const plain = this.plainValues(item)
+    if (plain !== undefined) {
+      plain.add(String(item.value))
+      this.items.push(item)
+      return
+    }
     this.store(item, equalityKey(item))
+  }
+
+  /** The set a String or Boolean item's value is kept in; undefined for any other item. */
+  private plainValues(item: TypedValue): Set<string> | undefined {
+    if (item.value === undefined) {
+      return undefined
+    }
+    const plain = plainSystemType(item)
+    return plain === undefined ? undefined : plain === SYSTEM_STRING ? this.strings : this.booleans
   }
 
   private find(item: TypedValue, key: string | undefined): boolean {
@@ -134,6 +172,9 @@ export class EqualityIndex {
 
 /** Duplicate elimination with `=` semantics: `distinct()`, `|`, `union()`, and `intersect()`. */
 export function distinctItems(input: Iterable<TypedValue>): TypedValue[] {
+  if (Array.isArray(input) && input.length < 2) {
+    return [...input]
+  }
   const distinct = new EqualityIndex()
   for (const item of input) {
     distinct.add(item)
@@ -146,7 +187,10 @@ export function distinctItems(input: Iterable<TypedValue>): TypedValue[] {
  * when their keys are the same. A number takes the key of a Quantity with unit
  * '1', which it equals. Undefined for complex values, compared by deep equality,
  * a FHIR Quantity with a comparator among them, and for valueless items, which
- * equal nothing.
+ * equal nothing. A String or Boolean item that holds a string or boolean never
+ * reaches it: `EqualityIndex` keeps those by value. One that holds an object,
+ * which only invalid data gives, has no key and is compared with `itemEquals`,
+ * like any other object.
  */
 function equalityKey(item: TypedValue): string | undefined {
   if (item.value === undefined) {
@@ -162,11 +206,16 @@ function equalityKey(item: TypedValue): string | undefined {
   if (quantity) {
     return `q${quantityEqualityKey(quantity)}`
   }
-  const type = systemTypeOf(item)
-  if (type === SYSTEM_STRING || type === SYSTEM_BOOLEAN) {
-    return `${type}|${String(item.value)}`
-  }
   return undefined
+}
+
+/**
+ * `System.String` or `System.Boolean` for an item of that type holding a
+ * string or boolean, which compares by value alone; otherwise undefined.
+ */
+function plainSystemType(item: TypedValue): string | undefined {
+  const type = systemTypeOf(item)
+  return (type === SYSTEM_STRING || type === SYSTEM_BOOLEAN) && typeof item.value !== 'object' ? type : undefined
 }
 
 /** Single-item `~` semantics (spec "~ (Equivalent)"). Never empty. */

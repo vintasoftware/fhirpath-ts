@@ -1,6 +1,15 @@
 import '../functions/install.ts'
 
-import { bareEnvironmentName, mergeEnvKeys, normalizeEnvKeys } from '../engine/context.ts'
+import {
+  bareEnvironmentName,
+  EMPTY_TABLE,
+  envCollection,
+  mergeEnvKeys,
+  type NameTable,
+  normalizedEntries,
+  normalizeEnvKeys,
+  overlaid,
+} from '../engine/context.ts'
 import { FhirPathTypeError } from '../errors.ts'
 import { functions as builtinFunctions } from '../functions/registry.ts'
 import type { ModelProvider } from '../model/provider.ts'
@@ -23,6 +32,7 @@ import {
   type ColumnCustomFunction,
   type Compiler,
   type CustomFunction,
+  envOverlay,
   type EvaluateOptions,
   type SingleCustomFunction,
 } from './compile.ts'
@@ -372,6 +382,10 @@ export class DtoBase<
     ? RequiredColumnResult<Expr, Root, Context>
     : ColumnResult<{ path: Expr } & Options, Root, Context>
   protected column(path: string, options: ColumnOptions | RequiredColumnOptions = {}): unknown {
+    // Projected rows construct the class too; only collection needs the spec.
+    if (!collecting.has(this.constructor)) {
+      return undefined
+    }
     // `required` is a claim about the input type; the recorded column is a plain one.
     const { required: _required, ...spec } = options as ColumnOptions & { required?: true }
     return mark(this, { path, ...spec })
@@ -383,6 +397,10 @@ export class DtoBase<
    * error. A registered criteria function keeps the same behavior.
    */
   protected criteria(expr: string): boolean {
+    // As in column(): projected rows need no spec.
+    if (!collecting.has(this.constructor)) {
+      return undefined as unknown as boolean
+    }
     return mark(this, { test: expr }) as unknown as boolean
   }
 }
@@ -1075,7 +1093,7 @@ function addColumns(
   model: ModelProvider | undefined
 ): void {
   for (const [name, column] of Object.entries(own)) {
-    // Without this, createContext fails later and names the function rather
+    // Without this, hostFunctionTable fails later and names the function rather
     // than the field that caused it.
     if (builtinFunctions.has(name)) {
       throw new FhirPathTypeError(
@@ -1252,4 +1270,89 @@ export function dtoCallOptions(
     }
   }
   return merged
+}
+
+/**
+ * The env table a DTO projection reads, as a function that builds it for one
+ * call. `dtoCallOptions` and the engine's merge lay the engine's values, then
+ * the call's, then the definition's (`columnEnv`). This gives the same names
+ * and values without merging the records on every call:
+ *
+ * - The definition's record is converted once (`envOverlay`). A column called
+ *   as a function reads the same table.
+ * - A name the definition leaves free takes the call's value, or else the
+ *   engine's. Callers own both records, so both are read on every call.
+ * - A definition value that is an object is converted again on every call and
+ *   laid over the kept table, because its owner may have changed it.
+ *
+ * Undefined when a name starts with `%%`. Each merge strips one `%`, so the
+ * layers would not name that variable as the merges do; the caller then takes
+ * `dtoCallOptions`.
+ */
+export function dtoEnv(
+  dto: DtoClass,
+  engineEnv: Record<string, unknown> | undefined,
+  callEnv: Record<string, unknown> | undefined
+): (() => NameTable<TypedValue[]>) | undefined {
+  const { columnEnv } = dtoDefinition(dto)
+  const shape = columnEnv === undefined ? undefined : columnEnvShape(columnEnv)
+  if (shape?.bare === false || stripsTwice(engineEnv) || stripsTwice(callEnv)) {
+    return undefined
+  }
+  return () => {
+    const fixed = columnEnv === undefined ? EMPTY_TABLE : envOverlay(columnEnv)
+    // In the merged record's order: the engine's names, then the call's.
+    let free: Map<string, unknown> | undefined
+    for (const env of [engineEnv, callEnv]) {
+      for (const [name, value] of env === undefined ? [] : normalizedEntries(env)) {
+        if (!fixed.has(name)) {
+          ;(free ??= new Map()).set(name, value)
+        }
+      }
+    }
+    let table = fixed
+    if (free !== undefined) {
+      const collections = new Map<string, TypedValue[]>()
+      for (const [name, value] of free) {
+        collections.set(name, envCollection(name, value))
+      }
+      table = overlaid(collections, fixed)
+    }
+    if (columnEnv !== undefined && shape !== undefined && shape.live.length > 0) {
+      const current = new Map<string, TypedValue[]>()
+      for (const name of shape.live) {
+        current.set(name, envCollection(name, columnEnv[name]))
+      }
+      table = overlaid(table, current)
+    }
+    return table
+  }
+}
+
+/** What `dtoEnv` reads of a `columnEnv` record, once per record. */
+interface ColumnEnvShape {
+  /** No name starts with `%`, so the record's names are the names a context binds. */
+  readonly bare: boolean
+  /** The names whose value is an object, which its owner can change after the definition was made. */
+  readonly live: readonly string[]
+}
+
+const columnEnvShapes = new WeakMap<object, ColumnEnvShape>()
+
+function columnEnvShape(columnEnv: Record<string, unknown>): ColumnEnvShape {
+  let shape = columnEnvShapes.get(columnEnv)
+  if (shape === undefined) {
+    const names = Object.keys(columnEnv)
+    shape = {
+      bare: names.every(name => !name.startsWith('%')),
+      live: names.filter(name => typeof columnEnv[name] === 'object' && columnEnv[name] !== null),
+    }
+    columnEnvShapes.set(columnEnv, shape)
+  }
+  return shape
+}
+
+/** Whether a record has a name starting with `%%`, which two normalizations would strip twice. */
+function stripsTwice(env: Record<string, unknown> | undefined): boolean {
+  return env !== undefined && Object.keys(env).some(name => name.startsWith('%%'))
 }

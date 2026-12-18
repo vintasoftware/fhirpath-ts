@@ -423,6 +423,34 @@ describe('membership and union', () => {
     expect(evaluate("'a' | 'a'")).toEqual(['a'])
   })
 
+  it('keeps a String, a Boolean, and a number with the same text apart', () => {
+    expect(evaluate("'true' | true | 'true' | true | false | '1' | 1 | 1.0 | 1 'kg'")).toEqual([
+      'true',
+      true,
+      false,
+      '1',
+      1,
+      { value: 1, unit: 'kg' },
+    ])
+    expect(evaluate("('a' | 'b' | 'c').intersect('b' | true | 'c')")).toEqual(['b', 'c'])
+    expect(evaluate("('a' | true | 'true').exclude('true')")).toEqual(['a', true])
+    expect(evaluate("('x' | 'y').combine('x' | true).isDistinct()")).toEqual([false])
+    // A FHIR string-like element equals a String of the same value.
+    const patient = { resourceType: 'Patient', id: 'p1', gender: 'male' }
+    expect(evaluate("(id | 'p1' | gender | 'male').count()", patient, { model: r4Model })).toEqual([2])
+  })
+
+  it('keeps apart the items `=` tells apart when a string element holds an object', () => {
+    // Not valid FHIR, but input is not validated: two family names that are objects.
+    const patient = { resourceType: 'Patient', name: [{ family: { a: 1 } }, { family: { b: 2 } }] }
+    const options = { model: r4Model }
+    expect(evaluate('name[0].family = name[1].family', patient, options)).toEqual([false])
+    expect(evaluate('name.family.distinct().count()', patient, options)).toEqual([2])
+    expect(evaluate('name.family.isDistinct()', patient, options)).toEqual([true])
+    expect(evaluate('(name[0].family | name[1].family).count()', patient, options)).toEqual([2])
+    expect(evaluate('(name[0].family | name[0].family).count()', patient, options)).toEqual([1])
+  })
+
   it("errors when 'in' has a multi-item left operand", () => {
     expect(() => evaluate('(1 | 2) in (1 | 2)')).toThrow(FhirPathRuntimeError)
   })

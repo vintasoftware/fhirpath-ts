@@ -1,4 +1,4 @@
-import { type EvaluationContext, forkVariables } from '../engine/context.ts'
+import { envCollection, type EvaluationContext, type NameTable, scopeFor } from '../engine/context.ts'
 import { evaluateNode } from '../engine/evaluator.ts'
 import { FhirPathRuntimeError, ProjectionRowError } from '../errors.ts'
 import type { R4TypeOf } from '../r4/generated/type-maps.ts'
@@ -6,7 +6,7 @@ import type { EmptyFhirpathTypeContext, FhirpathResultForContext } from '../type
 import { criteriaBoolean } from '../values/collection.ts'
 import { toCollection, type TypedValue, unwrapAll } from '../values/typed-value.ts'
 import { type BundleLike, toSubjects } from './bundle.ts'
-import { type Compiler, contextFactory, type EvaluateOptions } from './compile.ts'
+import { type Compiler, ContextFactory, type EvaluateOptions } from './compile.ts'
 import { assertStrictExpression } from './strict.ts'
 
 /**
@@ -222,7 +222,7 @@ function planColumn(name: string, column: ProjectionColumn, compile: Compiler): 
     const criteria = compile(column.test)
     return {
       ast: criteria.ast,
-      read: (root, context) => criteriaBoolean(evaluateNode(criteria.ast, forkVariables(context), root)),
+      read: (root, context) => criteriaBoolean(evaluateNode(criteria.ast, scopeFor(context, criteria.ast), root)),
     }
   }
   const spec: Extract<ProjectionColumn, { path: string }> = typeof column === 'string' ? { path: column } : column
@@ -233,7 +233,7 @@ function planColumn(name: string, column: ProjectionColumn, compile: Compiler): 
   return {
     ast: expression.ast,
     read: (root, context, at) => {
-      const values = unwrapAll(evaluateNode(expression.ast, forkVariables(context), root))
+      const values = unwrapAll(evaluateNode(expression.ast, scopeFor(context, expression.ast), root))
       if (spec.collection === true) {
         return applyAs(values)
       }
@@ -281,43 +281,112 @@ export interface RowErrorHandling {
   checkSubject?: (subject: unknown, index: number) => void
 }
 
+/** A projection's columns, each planned once and run for every row. */
+export type PlannedColumns = readonly (readonly [name: string, column: PlannedColumn])[]
+
+/** Plans every column of a projection; see `planColumn`. */
+export function planColumns(columns: ProjectionColumns, compile: Compiler): PlannedColumns {
+  return Object.entries(columns).map(([name, column]) => [name, planColumn(name, column, compile)] as const)
+}
+
+/** Whether a column's plan indexes a table its caller owns: a `choices` table or an `enum` list. */
+function indexesCallerTable(column: ProjectionColumn): boolean {
+  return typeof column !== 'string' && 'path' in column && (Array.isArray(column.choices) || column.enum !== undefined)
+}
+
+/** What `planFixedColumns` keeps for a column record: a function that gives the plan for one call. */
+const fixedPlans = new WeakMap<ProjectionColumns, () => PlannedColumns>()
+
 /**
- * Projects one row per input subject. Each row gets one shared context, so
- * variables bind once and every column reads the same values. Runtime
- * `%rowIndex` and `%rowTotal` replace matching environment entries.
+ * `planColumns` for a column record that never changes, such as a DTO
+ * definition's: a column is planned on the first call and its plan reused
+ * after. A column that indexes a `choices` table or an `enum` list is planned
+ * on every call instead, as `planColumns` does, because the caller owns the
+ * table and may have changed it. A record a caller passes to `project()` may
+ * change between calls, so it is planned with `planColumns` every time.
+ */
+export function planFixedColumns(columns: ProjectionColumns, compile: Compiler): PlannedColumns {
+  let plan = fixedPlans.get(columns)
+  if (plan === undefined) {
+    plan = fixedPlan(columns, compile)
+    fixedPlans.set(columns, plan)
+  }
+  return plan()
+}
+
+function fixedPlan(columns: ProjectionColumns, compile: Compiler): () => PlannedColumns {
+  const entries = Object.entries(columns)
+  const kept = entries.map(([name, column]) =>
+    indexesCallerTable(column) ? undefined : ([name, planColumn(name, column, compile)] as const)
+  )
+  if (kept.every(planned => planned !== undefined)) {
+    return () => kept
+  }
+  return () =>
+    kept.map((planned, index) => {
+      const [name, column] = entries[index] as (typeof entries)[number]
+      return planned ?? ([name, planColumn(name, column, compile)] as const)
+    })
+}
+
+/**
+ * A row as an object with one property per column, in column order. Keyed
+ * stores past a dozen properties leave an object in V8's slow dictionary form,
+ * so the DTO path writes values into its class instance instead (see
+ * `projectRows`).
+ */
+export function rowRecord(planned: PlannedColumns, values: readonly unknown[]): Record<string, unknown> {
+  const row: Record<string, unknown> = {}
+  for (let index = 0; index < planned.length; index++) {
+    row[(planned[index] as PlannedColumns[number])[0]] = values[index]
+  }
+  return row
+}
+
+/**
+ * Projects one row per input subject, as each column's value in column order.
+ * Each row gets one shared context, so variables bind once and every column
+ * reads the same values. Runtime `%rowIndex` and `%rowTotal` replace matching
+ * environment entries. Every row is read before the caller builds row objects
+ * from the values (`rowRecord`, or a DTO instance). `env`, when given, builds
+ * the env table in place of `options.env` (see `ContextFactory`).
  */
 export function projectRows(
   input: unknown,
-  columns: ProjectionColumns,
+  planned: PlannedColumns,
   options: EvaluateOptions,
-  compile: Compiler,
-  rowErrors?: RowErrorHandling
-): Record<string, unknown>[] {
-  const planned = Object.entries(columns).map(([name, column]) => [name, planColumn(name, column, compile)] as const)
-  const makeContext = contextFactory(options)
+  rowErrors?: RowErrorHandling,
+  env?: () => NameTable<TypedValue[]>
+): unknown[][] {
+  const contexts = new ContextFactory(options, env)
   const subjects = toSubjects(input)
   const total = subjects.length
   // The column a failing row was reading, for its ProjectionRowError.
   let column: string | undefined
-  const projectRow = (subject: unknown, index: number): Record<string, unknown> => {
+  const projectRow = (subject: unknown, index: number): unknown[] => {
     column = undefined
     rowErrors?.checkSubject?.(subject, index)
     const root = toCollection(subject)
     const at: RowPosition = { index, total }
-    const rowEnv = { rowIndex: index, rowTotal: total }
-    const strictOptions = options.strict === true ? { ...options, env: { ...options.env, ...rowEnv } } : options
+    if (options.strict === true) {
+      const strictOptions = { ...options, env: { ...options.env, rowIndex: index, rowTotal: total } }
+      for (const [name, plannedColumn] of planned) {
+        column = name
+        assertStrictExpression(plannedColumn.ast, root, strictOptions)
+      }
+      column = undefined
+    }
+    const rowEnv = new Map([
+      ['rowIndex', envCollection('rowIndex', index)],
+      ['rowTotal', envCollection('rowTotal', total)],
+    ])
+    const context = contexts.create(root, rowEnv)
+    const values: unknown[] = []
     for (const [name, plannedColumn] of planned) {
       column = name
-      assertStrictExpression(plannedColumn.ast, root, strictOptions)
+      values.push(plannedColumn.read(root, context, at))
     }
-    column = undefined
-    const context = makeContext(root, rowEnv)
-    const row: Record<string, unknown> = {}
-    for (const [name, plannedColumn] of planned) {
-      column = name
-      row[name] = plannedColumn.read(root, context, at)
-    }
-    return row
+    return values
   }
   if (rowErrors === undefined) {
     return subjects.map((subject, index) => projectRow(subject.value, index))

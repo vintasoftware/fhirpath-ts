@@ -8,6 +8,33 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ## Unreleased
 
+### Changed
+
+- Evaluation and DTO projection are faster. With the R4 model, `evaluate()`
+  takes about a third of the time, and projecting a row of a DTO or view
+  between a quarter and a third.
+- **Breaking:** An engine's default `functions` and `vars` are fixed when the
+  engine is built, because the engine keeps tables built from them.
+  `engine.defaults.functions` and `engine.defaults.vars` are frozen. So is the
+  engine's copy of each function declared with an `expression`, with its
+  `signature`, and so is the list of an overload set. A write to one of these,
+  which took effect on the next call, throws a `TypeError`, and the two records
+  are typed read-only (`EngineDefaults`), so TypeScript reports a write to
+  them. The engine reads such a declaration once: a change to the object that
+  was passed in, such as another compiled `expression` or other
+  `signature.input.types`, has no effect, where it took effect on the next
+  call. The records passed to `new FhirPathEngine()` and to a call stay
+  writable, and a native function's `fn` and `signature` are still read on
+  every call. To change a default, build a new engine, or pass `functions` and
+  `vars` per call.
+
+### Fixed
+
+- `distinct()`, `isDistinct()`, `|`, and the other functions that compare items
+  by equality tell apart two string or boolean elements that hold different
+  objects, as `=` does. They counted them as one item. Such elements are not
+  valid FHIR, but input is not validated.
+
 ## 0.7.0 - 2026-12-18
 
 `parseFhirJson()` reads FHIR JSON decimals as written, and a FHIR `Quantity`
