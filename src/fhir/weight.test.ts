@@ -145,6 +145,15 @@ describe('SDC weight()', () => {
     }
     const qr = { resourceType: 'QuestionnaireResponse', item: [{ linkId: 'q', answer: [{ valueString: 'yes' }] }] }
     expect(evaluate('item.answer.value.weight()', qr, { model: r4Model, env: { questionnaire: q } })).toEqual([])
+    // A Quantity with a comparator is a bound, which no option equals; matching it does not throw.
+    const weighQuantity = (valueQuantity: object) =>
+      evaluate(
+        'item.answer.value.weight()',
+        { resourceType: 'QuestionnaireResponse', item: [{ linkId: 'q', answer: [{ valueQuantity }] }] },
+        { model: r4Model, env: { questionnaire: q } }
+      )
+    expect(weighQuantity({ value: 7, unit: '1' })).toEqual([5])
+    expect(weighQuantity({ value: 7, comparator: '<', unit: '1' })).toEqual([])
     const otherSystem = {
       resourceType: 'QuestionnaireResponse',
       item: [{ linkId: 'first', answer: [{ valueCoding: coding('yes', 'urn:other') }] }],

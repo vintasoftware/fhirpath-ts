@@ -6,7 +6,7 @@ import { singleton, wrapBoolean } from '../values/collection.ts'
 import { Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
 import { LONG_MAX, LONG_MIN } from '../values/numeric.ts'
-import { calendarToUcumLoose, coerceQuantity, convertQuantity } from '../values/quantity.ts'
+import { calendarWordFor, coerceQuantity, convertQuantity } from '../values/quantity.ts'
 import {
   isInteger32,
   type QuantityValue,
@@ -214,21 +214,19 @@ export function valueToString(item: TypedValue): string | undefined {
     case SYSTEM_DATETIME:
     case SYSTEM_TIME:
       return (item.value as Temporal).toString()
-    case SYSTEM_QUANTITY: {
-      const quantity = item.value as QuantityValue
-      return quantity.calendar
-        ? `${quantity.value.toString()} ${quantity.unit}`
-        : `${quantity.value.toString()} '${quantity.unit}'`
-    }
     default: {
-      // A FHIR Quantity converts as it does for operators, and keeps the UCUM
-      // code its data names: 4 'd' reads as 4 days but prints as 4 'd'.
+      // A FHIR Quantity converts as it does for operators. A UCUM time code the
+      // FHIR fhirpath page maps (a, mo, d, h, min, s; "Use of FHIR Quantity")
+      // reads as a calendar duration, so 4 'd' prints as `(4 days).toString()`
+      // does: 4 days. A calendar duration's word follows its value, whatever
+      // word the expression wrote: `1 day + 1 day` prints as 2 days.
       const quantity = coerceQuantity(item)
       if (quantity === undefined) {
         return undefined
       }
-      const ucum = calendarToUcumLoose(quantity)
-      return `${ucum.value.toString()} '${ucum.unit}'`
+      return quantity.calendar
+        ? `${quantity.value.toString()} ${calendarWordFor(quantity)}`
+        : `${quantity.value.toString()} '${quantity.unit}'`
     }
   }
 }
@@ -320,8 +318,8 @@ function stringToQuantity(text: string): QuantityValue | undefined {
 }
 
 function quantityConverter(item: TypedValue): TypedValue | undefined {
-  // FHIR Quantity values coerce like they do for operators (incl. UCUM
-  // time-valued codes becoming calendar durations).
+  // FHIR Quantity values coerce like they do for operators (incl. the UCUM
+  // time codes FHIR maps becoming calendar durations).
   const coerced = coerceQuantity(item)
   if (coerced !== undefined) {
     return item.type === SYSTEM_QUANTITY ? item : { type: SYSTEM_QUANTITY, value: coerced }

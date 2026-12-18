@@ -174,6 +174,30 @@ r4.filter(observations, "value.ofType(Quantity).convertsToQuantity('kg')")
 r4.first("Observation.value.ofType(Quantity).toQuantity('kg').value", weight)
 ```
 
+A FHIR Quantity with the UCUM system and a time code reads as a calendar
+duration, as FHIR's FHIRPath page maps it: a Quantity of 2 with code `a` is
+`2 years`. Any other FHIR Quantity's unit is its `code`, else its `unit` text,
+else `'1'`, whatever its `system`. A unit UCUM knows converts:
+`{ value: 5, unit: 'mg' }` equals `5000 'ug'`. Any other unit compares only
+with the same text: two Quantities of `2` with unit `tablets` are equal, and
+against a Quantity with no unit `=` is empty and `~` is false. A Quantity with
+no unit equals a number: `{ value: 2 }` equals `2`. FHIR's FHIRPath page
+converts only a Quantity with a UCUM system and code;
+[Deviations from the specification](docs/conformance.md#deviations-from-the-specification)
+gives the evidence for the rest.
+
+A FHIR Quantity with a `comparator` is a bound, not an amount: `<5 'mg'` is
+some amount below 5 mg. Using one as a quantity, in a comparison, arithmetic,
+or a conversion such as `toString()`, throws a `FhirPathRuntimeError`, whatever
+its `system`. Its elements still read, and `distinct()`, `union()`, `in`, the
+other membership functions, and the answer matching of `weight()` compare it by
+its JSON, so tree walks such as `descendants()` work on data that holds one.
+FHIRPath defines those functions through `=`, which throws here, so comparing by
+JSON is a deliberate difference. fhirpath.js differs as well: it throws only for
+such a Quantity with a UCUM code, and throws in `in`, `union()`, and `repeat()`
+too. To leave such values out, filter first:
+`value.ofType(Quantity).where(comparator.empty())`.
+
 ### Map status labels
 
 `choices` converts codes into typed application values. A missing code becomes
@@ -438,6 +462,10 @@ r4.evaluate('Patient.name.where(family.empty()).pathname()', patient)
   `%var` when a join condition needs the outer resource.
 - `env` contains plain host values. `vars` contains FHIRPath expressions evaluated
   against the input and keeps FHIRPath type information.
+- `JSON.parse` drops a decimal's trailing zeros, so `1.50` reads as `1.5` with a
+  `precision()` of 1. Parse FHIR JSON text with `parseFhirJson()` to read each
+  decimal as written; see
+  [Reading FHIR JSON text](docs/api.md#reading-fhir-json-text).
 
 ## Static checking
 

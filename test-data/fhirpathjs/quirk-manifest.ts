@@ -243,13 +243,10 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
     keys: ['6.2_comparision.yaml||DiagnosticReport.issued < DiagnosticReport.effectiveDateTime'],
   },
   {
-    name: 'fhir-quantity-dual-identity',
+    name: 'fhir-quantity-code-any-system',
     evidence:
-      "fhirpath.js lets a FHIR Quantity with UCUM code 'a' answer both as 1 year and as 1 'a'; the FHIR fhirpath page maps UCUM time codes to calendar durations one way.",
-    keys: [
-      'fhir-quantity.yaml||QuestionnaireResponse.item[2].answer.value.toQuantity()',
-      'fhir-quantity.yaml||QuestionnaireResponse.item[3].answer.value.toQuantity()',
-    ],
+      'fhirpath.js converts a FHIR Quantity to a System.Quantity only with a UCUM system and code, as the FHIR R4/R5 fhirpath page says ("Use of FHIR Quantity"), so toQuantity() of a code in another system is empty. This engine reads a code from any system as the UCUM unit of the same text. No official case has such a Quantity; docs/conformance.md records the rule.',
+    keys: ['fhir-quantity.yaml||QuestionnaireResponse.item[2].answer.value.toQuantity()'],
   },
   {
     name: 'empty-operand-error',

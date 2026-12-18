@@ -1,5 +1,6 @@
 import type { Temporal } from './datetime.ts'
 import { Decimal } from './decimal.ts'
+import { jsonValue } from './json-numbers.ts'
 
 export const SYSTEM_BOOLEAN = 'System.Boolean'
 export const SYSTEM_STRING = 'System.String'
@@ -175,6 +176,15 @@ function resourceTypeName(resourceType: string): string {
   return name
 }
 
+/**
+ * Wrap the JSON value at `holder[key]`, as `toTypedValue` does. A number
+ * `parseFhirJson` read reads from its text (`jsonValue`), so `2.0` is the
+ * Decimal 2.0.
+ */
+export function toTypedChild(holder: object, key: string | number): TypedValue {
+  return toTypedValue(jsonValue(holder, key))
+}
+
 function isResource(value: unknown): value is { resourceType: string } {
   return (
     typeof value === 'object' &&
@@ -196,9 +206,14 @@ export function toCollection(value: unknown): TypedValue[] {
   return [toTypedValue(value)]
 }
 
-/** Appends the items of `values` as `toCollection` wraps them, flattening nested arrays. */
+/**
+ * Appends the items of `values` as `toCollection` wraps them, flattening nested
+ * arrays. Each item is read with `jsonValue`, so a number `parseFhirJson` read
+ * keeps its text.
+ */
 function appendCollection(collection: TypedValue[], values: readonly unknown[]): void {
-  for (const value of values) {
+  for (let index = 0; index < values.length; index++) {
+    const value = jsonValue(values, index)
     if (Array.isArray(value)) {
       appendCollection(collection, value)
     } else if (value !== undefined && value !== null) {
