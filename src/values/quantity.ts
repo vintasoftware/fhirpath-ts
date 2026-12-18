@@ -1,5 +1,6 @@
 import { FhirPathRuntimeError } from '../errors.ts'
 import { Decimal } from './decimal.ts'
+import { jsonValue } from './json-numbers.ts'
 import { asNumeric } from './numeric.ts'
 import { type QuantityValue, SYSTEM_QUANTITY, type TypedValue, typeLocalName } from './typed-value.ts'
 import { canonicalizeUnit, type CanonicalUnit, fromBase, isSpecialUnit, sameDimensions, toBase } from './ucum.ts'
@@ -140,7 +141,8 @@ export function coerceQuantity(item: TypedValue): QuantityValue | undefined {
   if (typeof raw !== 'object' || raw === null || typeof raw.value !== 'number') {
     return undefined
   }
-  const value = Decimal.fromNumber(raw.value)
+  const written = jsonValue(raw, 'value')
+  const value = written instanceof Decimal ? written : Decimal.fromNumber(raw.value)
   if (!value) {
     return undefined
   }

@@ -4,6 +4,7 @@ import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { isTerminologyService, type TerminologyProvider } from '../terminology/provider.ts'
 import { singleton, wrapBoolean } from '../values/collection.ts'
+import { jsonValue } from '../values/json-numbers.ts'
 import { OBJECT_TYPE, SYSTEM_STRING, systemTypeOf, toCollection, type TypedValue } from '../values/typed-value.ts'
 import { argAt, describeArity, registerFunction } from './registry.ts'
 
@@ -280,14 +281,10 @@ export function parameterList(parameters: unknown): ParameterEntry[] | undefined
   return Array.isArray(resource.parameter) ? (resource.parameter.filter(isObject) as ParameterEntry[]) : []
 }
 
-/** The value[x] of a Parameters parameter or part. */
+/** The value[x] of a Parameters parameter or part, read through `jsonValue` so `1.50` keeps its text. */
 export function parameterValueX(entry: object): unknown {
-  for (const [key, value] of Object.entries(entry)) {
-    if (key.startsWith('value')) {
-      return value
-    }
-  }
-  return undefined
+  const key = Object.keys(entry).find(name => name.startsWith('value'))
+  return key === undefined ? undefined : jsonValue(entry, key)
 }
 
 function stringArgument(name: string, expected: string, values: TypedValue[]): string | undefined {

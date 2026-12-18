@@ -172,7 +172,7 @@ export const SKIP_MANIFEST: SkipEntry[] = [
       category: 'quirk',
       runtimeOnly: true,
       reason:
-        'input is FHIR JSON, whose numbers JSON.parse reads as JavaScript numbers: 1e999999999 becomes Infinity, which no FHIRPath type holds (operations on it are type errors), and 1e-999999999 becomes 0',
+        'a decimal keeps its text only up to an exponent of ±400 (parseFhirJson, Decimal.fromString), so these read as JavaScript numbers: 1e999999999 is Infinity, which no FHIRPath type holds (operations on it are type errors), and 1e-999999999 is 0',
     }
   ),
   ...skipCases(BOTH_SUITES, [['testLargeExponents', 'testHugeRoundPrecision']], {
