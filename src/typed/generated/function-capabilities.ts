@@ -621,11 +621,11 @@ export const BUILTIN_FUNCTION_CAPABILITIES = {
       expression: "Patient.name.extension('x')",
       corpusGap: 'focused built-in result-rule assertion independent of surrounding corpus syntax',
     },
-    expectedType: 'unknown[]',
+    expectedType: 'R4TypeOf["Extension"][]',
     compositionType: 'number[]',
     runtime: false,
     analyzer: {
-      types: undefined,
+      types: ['FHIR.Extension'],
       single: undefined,
     },
     degradation: 'Patient.name.unknownFn()',

@@ -612,10 +612,12 @@ when the engine is in the output.
   compiles when each of them, and each of its subtypes
   (`ModelProvider.subtypesOf`), fits the declaration alone. Otherwise a
   criteria column would answer `false` where the engine throws.
-- `analyzeAstStates` types what `extension()` returns, which the plain
-  analysis leaves unknown, so the build can report an error `analyzeDto` does
-  not. A refusal therefore says "its analysis reports", never "the checker
-  reports", and `docs/precompiled-dtos.md` lists the difference.
+- The compiler's analysis is `analyzeDto`'s, so a refusal for an analysis
+  error says "the checker reports". A type the compiler needs goes into the
+  analyzer for every caller, never into `analyzeAstStates` alone: the
+  signature table types `extension()` as `FHIR.Extension`, as the runtime
+  does. Its cardinality stays unset, because only the extension's definition
+  says how many items a URL selects, so the compiled code counts at run time.
 - A criteria of `exists()` or `all()` runs on every item, as in the engine,
   where an item after the deciding one can still throw (`anyTrue`, `allTrue`).
   Only the Boolean reading of a result stops once the answer is known.

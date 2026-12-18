@@ -131,11 +131,6 @@ types. These cases differ:
 
 - A build fails on an expression the strict checker rejects, such as an
   unknown element. The engine reports those only under `strict: true`.
-- The build reads what `extension(url)` returns as `Extension` items, which
-  `fhirpath-check` leaves untyped. So the build also reports an error in what
-  follows the call: `extension(url).valueString` names no element of
-  Extension (write `value.ofType(string)`), and a function that takes one
-  item, such as `lower()`, needs `first()` before it.
 - A typed `env` value, such as an `evaluateTyped()` result, is refused with
   a `FhirPathTypeError` that names the variable. Pass JSON.
 - A value whose JSON type does not match its element's type, such as the text

@@ -18,7 +18,23 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   field, and reason; `onUnsupported: 'interpret'` keeps the engine. See
   [Precompiled DTOs](docs/precompiled-dtos.md).
 
+### Changed
+
+- **Breaking:** the analyzer and the TypeScript inference type what
+  `extension(url)` returns as `Extension` items, as `extension.where(url = ...)`
+  already was. `fhirpath-check`, the ESLint rule, `analyzeExpression()`,
+  `analyzeDto()`, and strict evaluation now report an element that Extension
+  does not define after the call: `extension(url).valueString` is an
+  `unknown-element` error, and `extension(url).value.ofType(string)` reads the
+  value. A literal expression infers `Extension[]`, or the type of the path
+  after the call, where it inferred `unknown[]`. The number of items a URL
+  selects stays unknown to the checker.
+
 ### Fixed
+
+- A path through a choice element and then an element its types share, such
+  as `extension.value.id`, infers one array type (`string[]`). It inferred a
+  union with one equal member per choice type.
 
 - A dateTime or instant written with a `+00:00` or `-00:00` offset keeps that
   text. `evaluate()`, `toString()`, and DTO columns returned it with `Z`

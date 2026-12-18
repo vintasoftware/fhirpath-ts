@@ -2172,12 +2172,16 @@ type NavigateCore<Input extends InferenceState, Element extends string> =
         ? UnknownState
         : Input[0] extends 'host'
           ? NavigateHostValue<HostValueOf<Input>, Element>
-          : ElementInformation<Input[0], Element> extends infer Information
+          : // One state for the input types together, read through
+            // `Information['t']`. A conditional on `Information` distributes:
+            // it gives a state per input type, and the result is then a union
+            // of equal arrays (`string[] | string[]`) where the analyzer says
+            // one type.
+            ElementInformation<Input[0], Element> extends infer Information extends { t: string }
             ? [Information] extends [never]
               ? UnknownState
-              : Information extends { t: infer Types extends string }
-                ? [LocalTypeName<Types>, ReferenceTargets<Input[0], Element, Types>] & ElementLiterals<Information>
-                : OpaqueState
+              : [LocalTypeName<Information['t']>, ReferenceTargets<Input[0], Element, Information['t']>] &
+                  ElementLiterals<Information>
             : OpaqueState
 
 /**

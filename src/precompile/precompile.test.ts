@@ -74,6 +74,7 @@ function outcome(cls: object, input: unknown, options?: unknown): unknown {
 }
 
 const TIER_URL = 'http://example.org/fhir/StructureDefinition/tier'
+const TAG_URL = 'http://example.org/fhir/StructureDefinition/tag'
 
 const amy = {
   resourceType: 'Patient',
@@ -101,6 +102,9 @@ const amy = {
   extension: [
     { url: TIER_URL, valueString: 'gold' },
     { url: 'http://example.org/fhir/StructureDefinition/score', valueInteger: 7 },
+    // One URL that selects two items.
+    { url: TAG_URL, valueCode: 'a' },
+    { url: TAG_URL, valueCode: 'b' },
   ],
   contained: [
     { resourceType: 'Organization', id: 'clinic', name: 'Clinic' },
@@ -372,6 +376,10 @@ const PATIENT_EXPRESSIONS = [
   'extension(%tierUrl).value.ofType(string)',
   'extension(%tierUrl).value.ofType(integer)',
   "extension('http://example.org/none').exists()",
+  // The checker does not count what a URL selects: one item here, two below.
+  `extension('${TIER_URL}').url.lower()`,
+  `extension('${TAG_URL}').value.ofType(code)`,
+  `extension('${TAG_URL}').url`,
   // A host function with a declared input type, on a focus that can hold nothing else.
   'extension.first().value.ofType(string).shout()',
   'patientId()',
@@ -550,6 +558,8 @@ describe('precompiled columns give the engine result', () => {
     'name.iif(true, 1)',
     'name.family.shout().toString()',
     'extension(name.family.shout()).url',
+    // A URL that selects two items, read by a function that takes one.
+    `extension('${TAG_URL}').url.lower()`,
     // The criteria runs on every item: the official name, last here, throws
     // although an earlier name already gave the answer.
     "name.tail().combine(name.first()).exists(given.single() = 'Ames')",
@@ -591,8 +601,6 @@ describe('expressions the compiler refuses', () => {
     ['name.select($total)', /\$total here/],
     ['contained.ofType(DomainResource)', /only the data can tell apart/],
     ['telecom.rank.distinct().count() > 1 and birthDate.distinct().exists()', /distinct\(\) on/],
-    ['%unbound', /its analysis reports: /],
-    ['name.nope', /its analysis reports: /],
     // The engine checks a host function's input type against the items, which only the data holds.
     [
       'extension.first().value.shout()',
@@ -657,16 +665,18 @@ describe('expressions the compiler refuses', () => {
     expect(refusal(type, expression)).toMatch(reason)
   })
 
-  // The build types what extension() returns, which the checker leaves unknown,
-  // so it reports what `analyzeDto` cannot see after the call.
-  it.each([
-    ["extension('http://example.org/a').valueString", /its analysis reports: Element 'valueString' is not defined/],
-    ["extension('http://example.org/a').url.lower()", /its analysis reports: lower\(\) expects a single item/],
-  ])('an error only the typed extension() shows: %s', (expression, reason) => {
-    const { Row } = single('Patient', expression)(ENGINE)
-    expect(analyzeDto(Row as DtoClass)).toEqual([])
-    expect(new DtoCompiler().compile(Row as DtoClass).unsupported[0]?.reason).toMatch(reason)
-  })
+  // The compiler's analysis is the checker's, so the refusal repeats what `analyzeDto` reports.
+  it.each(['%unbound', 'name.nope', "extension('http://example.org/a').valueString"])(
+    'an error the checker reports: %s',
+    expression => {
+      const { Row } = single('Patient', expression)(ENGINE)
+      const error = analyzeDto(Row as DtoClass).find(found => found.severity === 'error')
+      expect(error).toBeDefined()
+      expect(new DtoCompiler().compile(Row as DtoClass).unsupported[0]?.reason).toBe(
+        `the checker reports: ${error?.message}`
+      )
+    }
+  )
 
   it('names the class, the member, and the expression', () => {
     const { Row } = single('Patient', 'today()')(ENGINE)

@@ -42,7 +42,7 @@ export interface CompactFunctionRules {
   exclude: readonly ['input']
   exists: readonly ['fixed', 'System.Boolean']
   exp: readonly ['fixed', 'System.Decimal']
-  extension: readonly ['unknown']
+  extension: readonly ['fixed', 'FHIR.Extension']
   first: readonly ['input']
   floor: readonly ['number-or-quantity', 'System.Integer']
   getValue: readonly ['unknown']
@@ -180,6 +180,7 @@ export type CompactFastFunctionName =
   | 'pathname'
   | 'weight'
   | 'ordinal'
+  | 'extension'
   | 'hasValue'
   | 'htmlChecks'
   | 'comparable'

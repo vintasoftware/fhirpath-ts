@@ -204,9 +204,7 @@ export class DtoCompiler {
     const { diagnostics, result, states } = analyzeAstStates(ast, expression.options)
     const error = diagnostics.find(diagnostic => diagnostic.severity === 'error')
     if (error !== undefined) {
-      // Not "the checker reports": this analysis also types extension() results
-      // (`analyzeAstStates`), so it can report what `analyzeDto` does not.
-      return { refusal: { reason: `its analysis reports: ${error.message}`, span: error.span }, result }
+      return { refusal: { reason: `the checker reports: ${error.message}`, span: error.span }, result }
     }
     const declared: string[] = []
     let locals = 0
