@@ -180,6 +180,13 @@ describe('CompiledXFhirQuery.substitute', () => {
     )
   })
 
+  it('refuses a Quantity with a comparator, whose bare value would change the search', () => {
+    const lessThan = fhir('Age', { value: 5, comparator: '<', system: 'http://unitsofmeasure.org', code: 'a' })
+    const run = () => substitute('Observation?value-quantity={{ e }}', [lessThan])
+    expect(run).toThrow(FhirPathTypeError)
+    expect(thrown(run)).toBe('A FHIR.Age value with a comparator cannot be put in an x-fhir-query')
+  })
+
   it('refuses a result list for each expression of another length', () => {
     expect(thrown(() => compileXFhirQuery('Patient?a={{a}}&b={{b}}').substitute([[]]))).toBe(
       'The x-fhir-query has 2 embedded expressions, but substitute() got 1 results'

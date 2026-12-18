@@ -1,6 +1,6 @@
 import { forEachCollecting } from '../engine/async.ts'
 import { type EvaluationContext, lookupEnvironmentVariable } from '../engine/context.ts'
-import { pairEquals, pairEquivalent } from '../engine/operators/equality.ts'
+import { itemEquals, pairEquivalent } from '../engine/operators/equality.ts'
 import { FhirPathRuntimeError } from '../errors.ts'
 import { elementOrigin, owningResource, rootResourceOf } from '../fhir/element-origin.ts'
 import { extensionArraysOf } from '../fhir/extensions.ts'
@@ -76,7 +76,7 @@ function weightOf(context: EvaluationContext, model: ModelProvider, item: TypedV
       const matches =
         value.type === 'FHIR.Coding' && candidate.type === 'FHIR.Coding'
           ? pairEquivalent(value, candidate)
-          : pairEquals(value, candidate) === true
+          : itemEquals(value, candidate)
       if (matches) {
         const score = embeddedWeight(option) ?? embeddedWeight(candidate)
         if (score !== undefined) return score

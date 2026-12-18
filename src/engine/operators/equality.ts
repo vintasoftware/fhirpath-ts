@@ -3,6 +3,7 @@ import { asNumeric } from '../../values/numeric.ts'
 import {
   coerceQuantityPair,
   compareQuantities,
+  hasComparator,
   promoteQuantity,
   quantitiesEquivalent,
   quantityEqualityKey,
@@ -56,7 +57,20 @@ export function pairEquals(a: TypedValue, b: TypedValue): boolean | undefined {
 }
 
 /**
- * Items indexed for `=` (`pairEquals`) lookups, in insertion order. `=` is not
+ * `=` as membership and deduplication use it: `in`, `contains`, and every
+ * `EqualityIndex` lookup. A FHIR Quantity with a comparator, which `=` refuses,
+ * is compared by its JSON here, as other complex values are, so `distinct()`,
+ * `union()`, and tree walks such as `descendants()` still work on data that holds one.
+ */
+export function itemEquals(a: TypedValue, b: TypedValue): boolean {
+  if (hasComparator(a) || hasComparator(b)) {
+    return isComplex(a) && isComplex(b) && deepEquals(a.value, b.value)
+  }
+  return pairEquals(a, b) === true
+}
+
+/**
+ * Items indexed for `=` (`itemEquals`) lookups, in insertion order. `=` is not
  * transitive (an untyped object deep-equals a FHIR Quantity that equals another
  * by unit conversion), so a lookup index keeps every item; only deduplication
  * drops one, through `add`. Most items answer through `equalityKey` in constant
@@ -97,14 +111,11 @@ export class EqualityIndex {
   }
 
   private find(item: TypedValue, key: string | undefined): boolean {
-    // pairEquals compares an object with a primitive as unequal, so only objects need a scan.
+    // itemEquals compares an object with a primitive as unequal, so only objects need a scan.
     if (key === undefined) {
-      return isComplex(item) && this.objects.some(existing => pairEquals(existing, item) === true)
+      return isComplex(item) && this.objects.some(existing => itemEquals(existing, item))
     }
-    return (
-      this.keys.has(key) ||
-      (isComplex(item) && this.unkeyedObjects.some(existing => pairEquals(existing, item) === true))
-    )
+    return this.keys.has(key) || (isComplex(item) && this.unkeyedObjects.some(existing => itemEquals(existing, item)))
   }
 
   private store(item: TypedValue, key: string | undefined): void {
@@ -131,10 +142,11 @@ export function distinctItems(input: Iterable<TypedValue>): TypedValue[] {
 }
 
 /**
- * A key that decides `pairEquals` on its own: two keyed items are equal exactly
+ * A key that decides `itemEquals` on its own: two keyed items are equal exactly
  * when their keys are the same. A number takes the key of a Quantity with unit
  * '1', which it equals. Undefined for complex values, compared by deep equality,
- * and for valueless items, which equal nothing.
+ * a FHIR Quantity with a comparator among them, and for valueless items, which
+ * equal nothing.
  */
 function equalityKey(item: TypedValue): string | undefined {
   if (item.value === undefined) {
@@ -142,6 +154,9 @@ function equalityKey(item: TypedValue): string | undefined {
   }
   if (item.value instanceof Temporal) {
     return `t${temporalEqualityKey(item.value)}`
+  }
+  if (hasComparator(item)) {
+    return undefined
   }
   const quantity = promoteQuantity(item)
   if (quantity) {
