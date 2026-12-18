@@ -26,9 +26,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   one of 1 with code `a` gives `1 year`, so the text reads back as the same
   duration. The static analyzer already accepted `toString()` on a Quantity.
 - A FHIR Quantity with UCUM code `wk` or `ms` stays a UCUM quantity, as FHIR's
-  map has neither code: it prints as `4 'wk'`, and arithmetic results keep the
-  UCUM unit. It read as the calendar duration `4 weeks`; its value and
-  comparisons do not change.
+  map has neither code: it prints as `4 'wk'`, arithmetic results keep the
+  UCUM unit, and multiplying it by a quantity with a unit gives a UCUM result,
+  such as `8 'wk.g'`, where it gave empty. It read as the calendar duration
+  `4 weeks`; its value and comparisons do not change.
 - Date and time arithmetic whose result lies past the JavaScript `Date` range,
   such as `@2020-01-01 + 100000000 days`, is empty, as any result outside the
   years 0001 to 9999 already was. It threw

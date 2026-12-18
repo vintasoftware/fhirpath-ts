@@ -221,9 +221,10 @@ export function valueToString(item: TypedValue): string | undefined {
         : `${quantity.value.toString()} '${quantity.unit}'`
     }
     default: {
-      // A FHIR Quantity converts as it does for operators. A UCUM time code
-      // reads as a calendar duration (FHIR fhirpath page, "Use of FHIR
-      // Quantity"), so 4 'd' prints as `(4 days).toString()` does: 4 days.
+      // A FHIR Quantity converts as it does for operators. A UCUM time code the
+      // FHIR fhirpath page maps (a, mo, d, h, min, s; "Use of FHIR Quantity")
+      // reads as a calendar duration, so 4 'd' prints as `(4 days).toString()`
+      // does: 4 days.
       const quantity = coerceQuantity(item)
       if (quantity === undefined) {
         return undefined
@@ -322,8 +323,8 @@ function stringToQuantity(text: string): QuantityValue | undefined {
 }
 
 function quantityConverter(item: TypedValue): TypedValue | undefined {
-  // FHIR Quantity values coerce like they do for operators (incl. UCUM
-  // time-valued codes becoming calendar durations).
+  // FHIR Quantity values coerce like they do for operators (incl. the UCUM
+  // time codes FHIR maps becoming calendar durations).
   const coerced = coerceQuantity(item)
   if (coerced !== undefined) {
     return item.type === SYSTEM_QUANTITY ? item : { type: SYSTEM_QUANTITY, value: coerced }
