@@ -267,7 +267,10 @@ export const r4Model: object = Object.freeze({})
 /** Stands in for the bound R4 engine of `fhirpath-ts/r4`. */
 export const r4: FhirPathEngine = new FhirPathEngine({ model: r4Model })
 
-/** Attaches a class's compiled columns. The build appends this call to the class's module. */
+/**
+ * Attaches a class's compiled columns. The build appends this call to every
+ * module that binds the class, so a second call brings the same columns.
+ */
 export function defineCompiled(cls: object, build: (links: CompiledLinks) => CompiledDto): void {
   if (baseOf(cls) === undefined) {
     // The class runs on the engine: the module that constructed its engine was not redirected to this runtime.

@@ -595,7 +595,14 @@ when the engine is in the output.
   refuses a decimal, because the engine throws on one.
 - The build compiles every matched module or none (`precompileDtoModules`).
   Classes share engines and call each other's columns, so a build cannot run
-  some on the engine and some on the runtime.
+  some on the engine and some on the runtime. The plugin points every matched
+  module at the runtime, also one that binds no class, such as a module that
+  only constructs the engine or holds a factory: a class defined on the real
+  engine cannot take compiled columns.
+- A class is attached in every matched module that binds it, and the matched
+  files are read in sorted order. An application may import the module that
+  declares a class and not one that binds it again, and a file system lists a
+  directory in its own order; neither may change what a bundle holds.
 - `DtoCompiler` reads a class as `analyzeDto` does, through
   `forEachDtoExpression`, and resolves a host call with `columnFunctionTable`
   and `unsatisfiedInput`, the functions the engine dispatches with. Keep the

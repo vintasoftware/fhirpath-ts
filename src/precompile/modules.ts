@@ -20,11 +20,15 @@ export const RUNTIME_SPECIFIER = 'fhirpath-ts/precompiled'
 const IGNORED = ['**/node_modules/**', '**/dist/**', '**/build/**', '**/coverage/**']
 
 export interface PrecompiledModules {
-  /** Source to append to each DTO module, by absolute path. Empty when any class is unsupported. */
+  /**
+   * Every matched module that the build points at the runtime, by absolute
+   * path, with the source to append to it: none for a module that binds no
+   * class. Empty when any class is unsupported.
+   */
   modules: Record<string, string>
-  /** Every matched module, by absolute path, whether or not it exports a DTO. */
+  /** Every matched module, by absolute path, in a fixed order. */
   files: string[]
-  /** Every compiled class, with the module it is attached in. */
+  /** Every class the modules bind, once for each module it is attached in. */
   classes: { file: string; dto: string }[]
   /** What kept the modules from compiling. One entry is enough to keep them all on the engine. */
   unsupported: (UnsupportedExpression & { file: string })[]
@@ -102,26 +106,36 @@ export async function precompileDtoModules(patterns: readonly string[], cwd: str
   // the worker, whose module loader needs TypeScript already.
   const { default: ts } = await import('typescript')
   const files: string[] = []
-  // A class is attached in the module that declares it, where its name is in scope; a re-export has no binding.
-  const exported = new Map<DtoClass, Exported>()
-  const unbound = new Map<DtoClass, { file: string; name: string; unnamed: boolean }>()
   for await (const match of glob([...patterns], { cwd, exclude: IGNORED })) {
-    const file = resolve(cwd, match)
-    files.push(file)
+    files.push(resolve(cwd, match))
+  }
+  // A file system lists a directory in its own order; the result must not follow it.
+  files.sort()
+  // A class is attached in every module that binds it, so its columns are in
+  // the bundle whenever one of those modules is: an application may import the
+  // module that declares the class and not one that binds it again. A
+  // re-export has no binding.
+  const exported = new Map<DtoClass, [Exported, ...Exported[]]>()
+  const unbound = new Map<DtoClass, { file: string; name: string; unnamed: boolean }>()
+  for (const file of files) {
     const own = ownExports(ts, file, await readFile(file, 'utf8'))
     const module = (await import(pathToFileURL(file).href)) as Record<string, unknown>
     for (const [name, value] of Object.entries(module)) {
-      if (!isDtoClass(value) || exported.has(value)) {
+      if (!isDtoClass(value)) {
         continue
       }
       const local = own.get(name)
+      const bindings = exported.get(value)
       if (local === undefined) {
         // A default export without a name is declared here, so no other module will bind it.
         if (unbound.get(value)?.unnamed !== true) {
           unbound.set(value, { file, name, unnamed: own.has(name) })
         }
-      } else {
-        exported.set(value, { file, local })
+      } else if (bindings === undefined) {
+        exported.set(value, [{ file, local }])
+      } else if (bindings.every(binding => binding.file !== file)) {
+        // One name for the class is enough in each module.
+        bindings.push({ file, local })
       }
     }
   }
@@ -142,9 +156,10 @@ export async function precompileDtoModules(patterns: readonly string[], cwd: str
     }
   }
   const byFile = new Map<string, { name: string; code: string; helpers: string[] }[]>()
-  for (const [cls, { file, local }] of exported) {
+  for (const [cls, bindings] of exported) {
     const result = compiler.compile(cls)
-    // Named as the module names it: classes made by one factory share a class name.
+    // Reported once, as its first module names it: classes made by one factory share a class name.
+    const [{ file, local }] = bindings
     unsupported.push(...result.unsupported.map(entry => ({ ...entry, dto: local, file })))
     if (result.compiled === undefined) {
       continue
@@ -154,20 +169,25 @@ export async function precompileDtoModules(patterns: readonly string[], cwd: str
         refuse(local, file, `it needs ${needed.name}, which no module matching the patterns exports`)
       }
     }
-    const classes = byFile.get(file) ?? []
-    classes.push({ name: local, code: result.compiled.code, helpers: result.compiled.helpers })
-    byFile.set(file, classes)
+    for (const binding of bindings) {
+      const classes = byFile.get(binding.file) ?? []
+      classes.push({ name: binding.local, code: result.compiled.code, helpers: result.compiled.helpers })
+      byFile.set(binding.file, classes)
+    }
   }
   const modules: Record<string, string> = {}
   if (unsupported.length === 0) {
-    for (const [file, classes] of byFile) {
-      modules[file] = moduleAppendix(classes)
+    // Every matched module, also one that binds no class: it may construct the
+    // engine or hold a factory, and its classes run on the runtime's engine only.
+    for (const file of files) {
+      const classes = byFile.get(file)
+      modules[file] = classes === undefined ? '' : moduleAppendix(classes)
     }
   }
   return {
     modules,
     files,
-    classes: [...exported.values()].map(({ file, local }) => ({ file, dto: local })),
+    classes: [...exported.values()].flatMap(bindings => bindings.map(({ file, local }) => ({ file, dto: local }))),
     unsupported,
   }
 }

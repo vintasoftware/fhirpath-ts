@@ -29,13 +29,22 @@ The patterns must match:
 
 - the module that calls `new FhirPathEngine()`, or that imports `r4`;
 - every module that declares a DTO or view class the application projects, and
-  the bases and registered DTOs those classes use.
+  the bases and registered DTOs those classes use;
+- the module of a factory function that returns such classes.
 
-Each class must be exported from the module that declares it, where it has a
-name at the top level: a class declaration or a variable. A class that a
-factory function returns is compiled under the variable the module assigns it
-to. The plugin follows the Rollup plugin interface, so Rolldown and Rollup
-accept it too.
+Every matched module reads the runtime in place of the engine, whether or not
+it declares a class.
+
+Each class must be exported from a matched module where it has a name at the
+top level: a class declaration or a variable. A class that a factory function
+returns is compiled under the variable the module assigns it to. A module that
+assigns an imported class to a variable of its own, as in
+`export const LegacyRow = PatientRow`, carries a second copy of that class's
+compiled columns; re-export the class with `export { PatientRow as LegacyRow }
+from` to avoid the copy.
+
+The plugin follows the Rollup plugin interface, so Rolldown and Rollup accept
+it too.
 
 The plugin imports the matched modules once per build, in a separate Node
 process, as the [`fhirpath-check` DTO scan](static-checking.md#dto-discovery)
@@ -150,8 +159,9 @@ types. These cases differ:
 ## How it works
 
 For each exported class, the plugin's worker analyzes every `vars` expression
-and column with the options `analyzeDto()` gives it, compiles it, and returns the source to
-append to the class's module. For a view with the column
+and column with the options `analyzeDto()` gives it, compiles it, and returns
+the source to append to each module that binds the class. For a view with the
+column
 `family = this.column("name.where(use = 'official').first().family")`:
 
 ```js

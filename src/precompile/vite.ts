@@ -81,6 +81,10 @@ function describe(unsupported: readonly (UnsupportedExpression & { file: string 
  */
 export function precompileDtos(options: PrecompileOptions): PrecompilePlugin {
   const patterns = typeof options.dtos === 'string' ? [options.dtos] : [...options.dtos]
+  // Every matched module of a build that compiled, with the source to append to
+  // it. Each one reads the runtime in place of the engine, also a module that
+  // only constructs the engine: a class defined on the real engine cannot take
+  // compiled columns.
   let modules = new Map<string, string>()
   // What the engine entries resolve to in this build, for a build that aliases them before this plugin sees the import.
   let engineFiles: Promise<Set<string>> | undefined
@@ -152,7 +156,7 @@ export function precompileDtos(options: PrecompileOptions): PrecompilePlugin {
     transform(code, id) {
       const appendix = modules.get(fileOf(id))
       // Appending keeps every existing position, so the module's source map still holds.
-      return appendix === undefined ? null : { code: code + appendix, map: null }
+      return appendix === undefined || appendix === '' ? null : { code: code + appendix, map: null }
     },
   }
 }

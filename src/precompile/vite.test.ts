@@ -63,6 +63,13 @@ const FACTORY_MODULE = [
   'export default Made',
 ].join('\n')
 
+// Binds a class that another module declares, and sorts before that module.
+const ALIAS_MODULE = [
+  "import { PatientRow } from './patient.dto.ts'",
+  '',
+  'export const LegacyPatientRow = PatientRow',
+].join('\n')
+
 const ENTRY = [
   "import { PatientRow } from './patient.dto.ts'",
   "export { NameDto } from './datatypes.dto.ts'",
@@ -222,6 +229,67 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     expect(compiled.code).not.toContain('evaluateNode')
   })
 
+  it('bundles classes whose engine and factory sit in modules that declare no class', async () => {
+    const directory = project({
+      'engine.dto.ts': [
+        "import { FhirPathEngine } from 'fhirpath-ts'",
+        "import { r4Model } from 'fhirpath-ts/r4'",
+        '',
+        "export const fp = new FhirPathEngine({ model: r4Model, env: { official: 'official' } })",
+      ].join('\n'),
+      'factory.dto.ts': [
+        "import { fp } from './engine.dto.ts'",
+        '',
+        'export function view(path: string) {',
+        "  class Row extends fp.defineView('Patient') {",
+        '    value = this.column(path as never)',
+        '  }',
+        '  return Row',
+        '}',
+      ].join('\n'),
+      'rows.dto.ts': [
+        "import { view } from './factory.dto.ts'",
+        '',
+        "export const IdRow = view('id')",
+        "export const FamilyRow = view('name.where(use = %official).family')",
+      ].join('\n'),
+      'main.ts': [
+        "import { FamilyRow, IdRow } from './rows.dto.ts'",
+        '',
+        'export function rows(patients: unknown[]): unknown[] {',
+        '  return [IdRow, FamilyRow].map(view => view.from(patients as never).map(row => row.value))',
+        '}',
+      ].join('\n'),
+    })
+    const interpreted = await bundle(directory, false)
+    const compiled = await bundle(directory)
+
+    expect(compiled.rows).toEqual(interpreted.rows)
+    expect(compiled.rows).toEqual([
+      ['amy', 'sparse'],
+      ['Shaw', undefined],
+    ])
+    expect(compiled.code).not.toContain('evaluateNode')
+  })
+
+  // `aliases.dto.ts` is read first and binds PatientRow too.
+  it.each([
+    ['only the module that declares it', "import { PatientRow } from './patient.dto.ts'"],
+    ['the module that binds it again', "import { LegacyPatientRow as PatientRow } from './aliases.dto.ts'"],
+  ])('bundles a class two modules bind, for an entry that imports %s', async (_, imported) => {
+    const directory = project({
+      ...FILES,
+      'aliases.dto.ts': ALIAS_MODULE,
+      'main.ts': ENTRY.replace("import { PatientRow } from './patient.dto.ts'", imported),
+    })
+    const interpreted = await bundle(directory, false)
+    const compiled = await bundle(directory)
+
+    expect(compiled.rows).toEqual(interpreted.rows)
+    expect(compiled.rows).toMatchObject([{ name: 'Amy Valerie Shaw' }, { id: 'sparse' }])
+    expect(compiled.code).not.toContain('evaluateNode')
+  })
+
   it('leaves other modules and other imports alone', async () => {
     const plugin = precompileDtos({ dtos: '*.dto.ts' })
     const context = { resolve: () => Promise.resolve({ id: '/resolved' }) } as never
@@ -317,10 +385,9 @@ describe('precompileDtoModules', { timeout: 30_000 }, () => {
       'datatypes.dto.ts:ResourceRow',
       'patient.dto.ts:PatientRow',
     ])
-    expect(Object.keys(result.modules).sort()).toEqual([
-      join(directory, 'datatypes.dto.ts'),
-      join(directory, 'patient.dto.ts'),
-    ])
+    // Every matched module reads the runtime; one that binds no class gets no source.
+    expect(Object.keys(result.modules)).toEqual(result.files)
+    expect(result.modules[join(directory, 'main.ts')]).toBe('')
     const appended = result.modules[join(directory, 'patient.dto.ts')] as string
     expect(appended).toContain('from "fhirpath-ts/precompiled";')
     expect(appended).toContain('$fp_defineCompiled(PatientRow, $ => {')
@@ -385,11 +452,30 @@ describe('precompileDtoModules', { timeout: 30_000 }, () => {
     })
     const result = await precompileDtoModules(['*.dto.ts'], directory)
     expect(result.unsupported).toEqual([])
-    expect(Object.keys(result.modules).sort()).toEqual([
-      join(directory, 'datatypes.dto.ts'),
-      join(directory, 'patient.dto.ts'),
+    expect(result.modules[join(directory, 'all.dto.ts')]).toBe('')
+    expect(result.classes.map(entry => `${entry.file.slice(directory.length + 1)}:${entry.dto}`).sort()).toEqual([
+      'datatypes.dto.ts:NameDto',
+      'datatypes.dto.ts:ResourceRow',
+      'patient.dto.ts:PatientRow',
     ])
   })
+
+  // An application may import the declaring module and not the other, so both carry the columns.
+  it.each([[['*.dto.ts']], [['patient.dto.ts', 'datatypes.dto.ts', 'aliases.dto.ts']]])(
+    'attaches a class in every module that binds it, whatever the order of %j',
+    async patterns => {
+      const directory = project({ ...FILES, 'aliases.dto.ts': ALIAS_MODULE })
+      const result = await precompileDtoModules(patterns, directory)
+      expect(result.unsupported).toEqual([])
+      expect(result.files.map(file => file.slice(directory.length + 1))).toEqual([
+        'aliases.dto.ts',
+        'datatypes.dto.ts',
+        'patient.dto.ts',
+      ])
+      expect(result.modules[join(directory, 'aliases.dto.ts')]).toContain('$fp_defineCompiled(LegacyPatientRow, ')
+      expect(result.modules[join(directory, 'patient.dto.ts')]).toContain('$fp_defineCompiled(PatientRow, ')
+    }
+  )
 
   it('attaches a class a factory made by the name its module binds it to', async () => {
     const directory = project({ 'views.dto.ts': FACTORY_MODULE })
