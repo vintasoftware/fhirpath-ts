@@ -307,8 +307,8 @@ function lastDigitWorth(value: Decimal, unit: CanonicalUnit): Decimal {
 }
 
 /**
- * The calendar word for a calendar duration's value, singular only for
- * exactly 1: `1 day`, `4 days`. `toString()` prints every duration with it:
+ * The calendar word for a calendar duration's value, singular only for 1 and
+ * -1: `1 day`, `-1 day`, `4 days`. `toString()` prints every duration with it:
  * one from a UCUM time code has no word of its own, and an arithmetic
  * result keeps an operand's word, as `1 day + 1 day` keeps `day`.
  */
@@ -319,7 +319,7 @@ export function calendarWordFor(quantity: QuantityValue): string {
   if (unit === undefined) {
     return quantity.unit
   }
-  return quantity.value.equals(new Decimal(1n, 0)) ? singular : unit.plural
+  return quantity.value.abs().equals(new Decimal(1n, 0)) ? singular : unit.plural
 }
 
 /** A calendar duration as its loose UCUM twin (`1 year` → `1 'a'`); UCUM passes through. */

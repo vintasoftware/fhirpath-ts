@@ -228,6 +228,9 @@ describe('conversions', () => {
     ['(1 day + 1 day).toString()', ['2 days']],
     ['(4 days / 4).toString()', ['1 day']],
     ['(1 year + 1 year).toString()', ['2 years']],
+    ['(-1 day).toString()', ['-1 day']],
+    ['(1 day - 2 days).toString()', ['-1 day']],
+    ['(-2 days).toString()', ['-2 days']],
     ['@2014-01-25.toString()', ['2014-01-25']],
     ['@T14:30.toString()', ['14:30']],
     ['1.convertsToString()', [true]],
@@ -297,7 +300,7 @@ describe('conversions', () => {
   it.each([
     [{ value: 1.5, unit: 'kilogram', system: 'http://unitsofmeasure.org', code: 'kg' }, ["1.5 'kg'"]],
     // A UCUM time code reads as a calendar duration and prints as one, as
-    // (4 days).toString() does; the word is singular only for exactly 1.
+    // (4 days).toString() does; the word is singular only for 1 and -1.
     [{ value: 4, unit: 'days', system: 'http://unitsofmeasure.org', code: 'd' }, ['4 days']],
     [{ value: 30, unit: 'yr', system: 'http://unitsofmeasure.org', code: 'a' }, ['30 years']],
     [{ value: 1, system: 'http://unitsofmeasure.org', code: 'mo' }, ['1 month']],
