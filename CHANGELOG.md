@@ -8,6 +8,13 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-18
+
+`parseFhirJson()` reads FHIR JSON decimals as written, and a FHIR `Quantity`
+converts, prints, and compares as FHIR defines it. One fix is breaking: a
+Quantity with a `comparator` no longer reads as its bare value, so using it in
+a comparison or arithmetic throws.
+
 ### Added
 
 - `parseFhirJson(text)` parses FHIR JSON as `JSON.parse` does and keeps the
