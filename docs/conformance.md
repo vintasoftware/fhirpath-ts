@@ -64,7 +64,7 @@ fails when a skip no longer matches a suite case.
 | `testLessThan29`, `testGreaterThan29` | Intentional divergence | Expect `1 year` and `2 months` not to compare; FHIRPath 3.0.0 converts calendar years to months (`6 months > 1 year` is false) |
 | Decimal exponent boundaries | Intentional divergence | Read the precision of `9.5e2` from its mantissa; a decimal keeps its precision as digits after the point, so `9.5e2` is `950` |
 | `testDistinct` order and precision in R5 | Intentional divergence | Expect `distinct()` to keep the last repeat, and empty when dates of different precision meet; FHIRPath 3.0.0 leaves the order open, and counts items as distinct unless `=` is true |
-| `testLargeExponents` values | Intentional divergence | Read `1e999999999` and `1e-999999999` exactly. Input is FHIR JSON, and `JSON.parse` reads these numbers as `Infinity` and `0`. No FHIRPath type holds `Infinity`, so operations on it are type errors |
+| `testLargeExponents` values | Intentional divergence | Read `1e999999999` and `1e-999999999` exactly. A decimal keeps its text only up to an exponent of ±400 ([Reading FHIR JSON text](api.md#reading-fhir-json-text)), so these read as the JavaScript numbers `Infinity` and `0`. No FHIRPath type holds `Infinity`, so operations on it are type errors |
 | `testHugeRoundPrecision` | Intentional divergence | Expects `1.5.round(2000000000)` to be empty; FHIRPath 3.0.0 sets no maximum precision for `round()`, and the result is `1.5` |
 | `testNegativeRoundPrecision` | Intentional divergence | Expects `1.5.round(-1)` to be empty; FHIRPath 3.0.0 makes a negative precision an error |
 

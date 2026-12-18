@@ -8,6 +8,7 @@ import { readModelProperty } from '../fhir/model-navigation.ts'
 import { codeSystemWeight, type ConceptKey, numericWeight, versionedWeight, WEIGHT_URLS } from '../fhir/weights.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import { Decimal } from '../values/decimal.ts'
+import { jsonValue } from '../values/json-numbers.ts'
 import { SYSTEM_DECIMAL, toTypedValue, type TypedValue } from '../values/typed-value.ts'
 import { registerFunction } from './registry.ts'
 import { callProvider, isObject, type ParameterEntry, parameterList, parameterValueX } from './terminology.ts'
@@ -46,7 +47,7 @@ function embeddedWeight(item: TypedValue | undefined): Decimal | undefined {
   for (const extension of extensionArraysOf(item).flat()) {
     const fields = extension as { url?: unknown; valueDecimal?: unknown } | null
     if (fields === null || !WEIGHT_URLS.has(fields.url)) continue
-    return numericWeight(fields.valueDecimal, 'valueDecimal on the weight extension')
+    return numericWeight(jsonValue(fields, 'valueDecimal'), 'valueDecimal on the weight extension')
   }
   return undefined
 }
