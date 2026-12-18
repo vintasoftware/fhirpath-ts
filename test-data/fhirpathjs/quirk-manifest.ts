@@ -243,9 +243,9 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
     keys: ['6.2_comparision.yaml||DiagnosticReport.issued < DiagnosticReport.effectiveDateTime'],
   },
   {
-    name: 'fhir-quantity-unit-text',
+    name: 'fhir-quantity-code-any-system',
     evidence:
-      'fhirpath.js converts a FHIR Quantity to a System.Quantity only with a UCUM system and code (FHIR R4/R5 fhirpath page, "Use of FHIR Quantity"), so a code in another system gives no toQuantity(). The official R4/R5 suites compare Quantities without a UCUM code by their unit text (testQuantityUnitComparison, testLessThan33, testLessOrEqual30, testGreaterThan30); this engine reads a FHIR Quantity\'s code, or its unit text when it has no code, as its unit whatever the system.',
+      'fhirpath.js converts a FHIR Quantity to a System.Quantity only with a UCUM system and code, as the FHIR R4/R5 fhirpath page says ("Use of FHIR Quantity"), so toQuantity() of a code in another system is empty. This engine reads a code from any system as the UCUM unit of the same text. No official case has such a Quantity; docs/conformance.md records the rule.',
     keys: ['fhir-quantity.yaml||QuestionnaireResponse.item[2].answer.value.toQuantity()'],
   },
   {

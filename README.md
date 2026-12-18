@@ -174,10 +174,12 @@ r4.filter(observations, "value.ofType(Quantity).convertsToQuantity('kg')")
 r4.first("Observation.value.ofType(Quantity).toQuantity('kg').value", weight)
 ```
 
-A FHIR Quantity's unit is its `code`, or its `unit` text when it has no code,
-as the official FHIRPath suites compare them. A unit UCUM knows converts, and
-any other compares only with the same text: two Quantities of `2` with unit
-`tablets` are equal, and one with a unit against one without is empty. See
+A FHIR Quantity's unit is its `code`, else its `unit` text, else `'1'`,
+whatever its `system`. A unit UCUM knows converts: `{ value: 5, unit: 'mg' }`
+equals `5000 'ug'`. Any other unit compares only with the same text: two
+Quantities of `2` with unit `tablets` are equal, and against a Quantity with no
+unit `=` is empty and `~` is false. FHIR's FHIRPath page converts only a
+Quantity with a UCUM system and code; see
 [Deviations from the specification](docs/conformance.md#deviations-from-the-specification).
 
 A FHIR Quantity with a `comparator` is a bound, not an amount: `<5 'mg'` is

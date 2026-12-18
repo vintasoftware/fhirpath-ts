@@ -149,17 +149,24 @@ expressions that rely on that order.
 qualifiers; the official R4 and R5 suites use the `-key` form. With a qualifier, a leading minus is plain negation:
 `sort(-$this desc)` sorts numbers ascending.
 
-A FHIR Quantity without a UCUM system and code still reads as a quantity: its
-`code`, or its `unit` text when it has no code, is the unit, whatever its
-`system`. FHIR's FHIRPath page ("Use of FHIR Quantity", R4 and R5) maps a FHIR
-Quantity to a System.Quantity only when it has a UCUM code, and fhirpath.js
-converts no other. The official R4 and R5 suites compare Quantities without a
-UCUM code by their unit text (`testQuantityUnitComparison`, `testLessThan33`,
-`testLessOrEqual30`, `testGreaterThan30`), and the FHIR R6 build expects math
-that needs an unsupported unit conversion to be empty rather than an error. The
-engine follows the suites, so `{ value: 5, unit: 'mg' }` is less than a UCUM
-`6 'mg'`, and a code from another system, such as `min`, converts as the UCUM
-unit of the same name.
+A FHIR Quantity reads as a quantity whatever its `system`. Its unit is its
+`code`, else its `unit` text, else `'1'`. FHIR's FHIRPath page ("Use of FHIR
+Quantity", R4 and R5) maps a FHIR Quantity to a System.Quantity only when it has
+a UCUM system and code, and fhirpath.js converts no other.
+
+- The official R4 and R5 suites need Quantities with only unit text, or no
+  unit, to compare by that text: `testQuantityUnitComparison`, and
+  `testLessThan33`, `testLessOrEqual30`, and `testGreaterThan30`, where unit
+  text `mg/dL` compares with the UCUM code `mg/dL`. None of their cases
+  converts such a unit or has a code from another system.
+- The engine goes further than the suites: a unit UCUM knows converts, so
+  `{ value: 5, unit: 'mg' }` equals `5000 'ug'`, and code `min` from another
+  system equals `240 's'`. FHIR R4/R5 and fhirpath.js do not convert these, and
+  the FHIR R6 build makes math that needs such a conversion empty.
+- A unit UCUM does not know compares only with the same text. Two Quantities of
+  `2` with unit `tablets` are equal; against a Quantity with no unit, `=` is
+  empty and `~` is false. A Quantity with no unit has the unit `'1'`, so
+  `{ value: 2 }` equals `2`.
 
 ## Property and differential tests
 
