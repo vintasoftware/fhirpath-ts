@@ -11,8 +11,8 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 ### Changed
 
 - Evaluation and DTO projection are faster. With the R4 model, `evaluate()`
-  takes about a third of the time, and projecting a row of a DTO or view about
-  a quarter.
+  takes about a third of the time, and projecting a row of a DTO or view
+  between a quarter and a third.
 - **Breaking:** An engine's default `functions` and `vars` are fixed when the
   engine is built, because the engine keeps tables built from them.
   `engine.defaults.functions` and `engine.defaults.vars` are frozen. So is the

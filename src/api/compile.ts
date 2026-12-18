@@ -444,7 +444,9 @@ function planVars(vars: Record<string, AnyExpression | readonly TypedValue[]>): 
  * What is kept is derived from the record's own parts alone: its names, its
  * parsed expressions, and references to what it points to. A value the caller
  * still owns is read when it is used: a native function's `fn` and input
- * types, and a pre-resolved var's items.
+ * types, and a pre-resolved var's items. The exception is the record an
+ * expression function's `env` names: `envOverlay` keeps its converted table
+ * from the engine's first evaluation on.
  */
 const fixedRecords = new WeakSet<object>()
 
@@ -464,10 +466,12 @@ export function fixRecord<T extends object>(record: T): T {
  * with an `expression`, and the members of an overload set. Each of those is
  * replaced by a frozen copy first, `signature` included: the engine reads the
  * caller's declaration once, here, and the analyzer reads that same copy, so
- * the two cannot disagree about the input types. Two parts stay the caller's.
+ * the two agree on the body and the input types. Two parts stay the caller's.
  * A native function is called through the caller's object, which also holds
- * its declared types. The record an `env` names is converted when the function
- * is first called (`envOverlay`).
+ * its declared types. The record an `env` names is converted the first time
+ * the engine evaluates anything, and that table is kept (`envOverlay`);
+ * strict evaluation analyzes the body against the record as it is at each
+ * call.
  */
 export function fixFunctions(functions: Record<string, CustomFunction>): Record<string, CustomFunction> {
   for (const [name, fn] of Object.entries(functions)) {
