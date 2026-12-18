@@ -845,7 +845,7 @@ r4.evaluate('Observation.value.toString()', observation) // ["1.50 'mg'"]
 - `parseFhirJson()` first scans the text for a number whose text a JavaScript
   number drops. A FHIR resource or Bundle without one parses with plain
   `JSON.parse`, and the scan adds less than the time `JSON.parse` takes. With
-  one, such as `1.50` or `2.0`, it takes three to seven times as long as
+  one, such as `1.50` or `2.0`, it takes three to nine times as long as
   `JSON.parse`, the cost of any `JSON.parse` reviver. A string that holds such
   a number after `:`, `,`, or `[` and before `,`, `]`, or `}`
   (`"ratio: 1.50, high"`) also takes the slower path. Text that is mostly

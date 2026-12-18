@@ -42,7 +42,7 @@ const NUMBER_TEXT_TO_KEEP = new RegExp(
  * number. Where `JSON.parse` does not give a reviver the source text, as in
  * older browsers, every number reads as the JavaScript number. A text with no
  * number to keep parses with plain `JSON.parse` after a scan; any other text
- * takes three to seven times as long as `JSON.parse`, the cost of any reviver.
+ * takes three to nine times as long as `JSON.parse`, the cost of any reviver.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a drop-in for JSON.parse: the caller knows what the text holds
 export function parseFhirJson(text: string): any {
