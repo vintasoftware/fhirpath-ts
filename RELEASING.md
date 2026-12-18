@@ -11,10 +11,10 @@ from a laptop is expected to fail — see
 
 Each pull request that adds a feature or fixes a bug adds its entries to
 `CHANGELOG.md` under `## Unreleased` in the same pull request. Use the Keep a
-Changelog headings (`Added`, `Changed`, `Fixed`, `Security`). Start an entry with
-**Breaking:** when callers must change code or expectations, or with
-**Breaking (types):** when only types change. At release time, step 3 below
-moves these entries into the version's section.
+Changelog headings: `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, and
+`Security`. Start an entry with **Breaking:** when callers must change code or
+expectations, or with **Breaking (types):** when only types change. At release
+time, step 3 below moves these entries into the version's section.
 
 ## Cutting a release
 
