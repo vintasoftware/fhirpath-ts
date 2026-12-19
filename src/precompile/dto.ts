@@ -17,7 +17,7 @@ import type { SourceSpan } from '../errors.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { parse } from '../parser/parser.ts'
-import { unsatisfiedInput } from '../values/type-compat.ts'
+import { canonicalFocusType, unsatisfiedInput } from '../values/type-compat.ts'
 import { typeLocalName } from '../values/typed-value.ts'
 import {
   compileCriteria,
@@ -367,20 +367,38 @@ export class DtoCompiler {
       }
       chosen = candidates.indexOf(fitting[0] as SingleCustomFunction)
     }
-    // The engine reads the types of the items and throws when none fits the
-    // declaration, so the call compiles only when every type an item may have fits.
+    const isNative = (candidate: SingleCustomFunction): boolean => 'fn' in candidate && candidate.fn !== undefined
     const declaration = candidates[chosen] as SingleCustomFunction
     const declared = declaration.signature?.input?.types
-    const fits = focus !== undefined && possible(focus).every(type => accepts(declaration, [type]))
-    if (declared !== undefined && !fits) {
-      throw new Unsupported(
-        `'${node.name}()' on a focus that may hold a type other than ${declared.join(' | ')}; narrow it with ofType()`,
-        node.span
-      )
+    if (declared !== undefined) {
+      // The engine reads the types of the items and throws when none fits the
+      // declaration, so the call compiles only when every type an item may have fits.
+      const held = focus === undefined ? undefined : possible(focus)
+      if (held?.every(type => accepts(declaration, [type])) !== true) {
+        throw new Unsupported(
+          `'${node.name}()' on a focus that may hold a type other than ${declared.join(' | ')}; narrow it with ofType()`,
+          node.span
+        )
+      }
+      // A column's body is compiled for its root type and the subtypes of it.
+      // The engine also runs it on another type of the same kind, such as a
+      // `string` column on a `uri` or an `integer` column on a decimal, where
+      // the compiled body would answer for the wrong type.
+      if (!isNative(declaration)) {
+        const roots = declared.map(type => canonicalFocusType(model, type)).filter(type => type !== undefined)
+        const covered = new Set(possible(roots))
+        const outside = held.find(type => !covered.has(type))
+        if (outside !== undefined) {
+          throw new Unsupported(
+            `'${node.name}()' on ${outside}, which the column's root ${declared.join(' | ')} does not cover`,
+            node.span
+          )
+        }
+      }
     }
     const reference = (index: number): HostCall => {
       const candidate = candidates[index] as SingleCustomFunction
-      if ('fn' in candidate && candidate.fn !== undefined) {
+      if (isNative(candidate)) {
         return { kind: 'native', fn: `F${property(node.name)}${'overloads' in entry ? `.overloads[${index}]` : ''}.fn` }
       }
       const origin = columnOrigin(candidate)

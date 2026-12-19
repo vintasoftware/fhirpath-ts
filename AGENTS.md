@@ -629,6 +629,13 @@ when the engine is in the output.
   and throws when none fits. The compiler has only the static types, so a call
   compiles when each type the focus may hold fits the declaration alone.
   Otherwise a criteria column would answer `false` where the engine throws.
+- That check (`typesOverlap`) also admits another type of the same value kind:
+  a `string` column runs on a `uri`, an `integer` column on a decimal, and
+  either on a System value. A column's body is compiled for its root's
+  possible types only, so `host()` compiles a call to a column when the focus
+  holds nothing outside them. The subtype rule above is true of a compiled
+  body only because of this check. A native function has no compiled body and
+  keeps the engine's check alone.
 - The compiler's analysis is `analyzeDto`'s, so a refusal for an analysis
   error says "the checker reports". A type the compiler needs goes into the
   analyzer for every caller, never into `analyzeAstStates` alone: the

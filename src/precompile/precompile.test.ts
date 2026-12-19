@@ -1140,7 +1140,6 @@ function measures(lib: Lib) {
     counted = this.column('component.value.ofType(Quantity).value.total()')
     quantity = this.column('%quantity.self()')
     status = this.column('status.shout()')
-    identifier = this.column('id.shout()')
     label = this.column('code.text.shout()')
     final = this.column('status.isFinal()')
   }
@@ -1204,7 +1203,6 @@ describe('precompiled classes hand a decimal on as the engine does', () => {
       counted: 5,
       quantity: { value: 80.5, unit: 'kg' },
       status: 'FINAL',
-      identifier: 'MEASURED',
       label: 'WEIGHT',
       final: true,
     })
@@ -1447,6 +1445,57 @@ describe('classes the compiler refuses', () => {
       }
     }
   })
+
+  // The engine runs a column on any type of its root's value kind, and the body
+  // reads the item's own type. The compiled body is for the root type, so each
+  // row gives the engine's answer, which that body would not give.
+  const location = { resourceType: 'Location', position: { latitude: 1.5, longitude: 2 } }
+  const questionnaire = { resourceType: 'Questionnaire', id: 'q', status: 'draft', url: 'http://example.org/q' }
+  const twin = { resourceType: 'Patient', multipleBirthInteger: 2 }
+  const integerOnly = { message: expect.stringContaining('Expected a value of type System.Integer, but found') }
+  it.each([
+    ['integer', '$this.ofType(decimal)', 'position.latitude.read()', 'FHIR.decimal', location, { value: [1.5] }],
+    ['integer', '%names.take($this)', 'position.latitude.read()', 'FHIR.decimal', location, integerOnly],
+    ['decimal', '$this.ofType(decimal)', 'multipleBirth.ofType(integer).read()', 'FHIR.integer', twin, { value: [] }],
+    [
+      'positiveInt',
+      '$this.ofType(positiveInt)',
+      'multipleBirth.ofType(integer).read()',
+      'FHIR.integer',
+      twin,
+      { value: [] },
+    ],
+    ['string', '$this.ofType(uri)', 'url.read()', 'FHIR.uri', questionnaire, { value: ['http://example.org/q'] }],
+    // Resource.id is a System.String in the model, and so is what a function computes.
+    ['string', '$this.ofType(System.String)', 'id.read()', 'System.String', questionnaire, { value: ['q'] }],
+    [
+      'string',
+      '$this.ofType(System.String)',
+      'status.upper().read()',
+      'System.String',
+      questionnaire,
+      { value: ['DRAFT'] },
+    ],
+  ])(
+    'a call to a column on a type its root does not cover: a %s DTO reading %s, called as %s',
+    (root, body, call, outside, input, answer) => {
+      const fp = new FhirPathEngine({ model: r4Model, env: { names: ['a', 'b'] } })
+      const base = fp.defineDto(root as 'string') as unknown as new () => {
+        column(path: string, options: object): unknown
+      }
+      class Dto extends base {
+        read = this.column(body, { collection: true })
+      }
+      const registered = fp.register(Dto as never) as typeof fp
+      class Row extends registered.defineView(input.resourceType as 'Patient') {
+        value = this.column(call as never, { collection: true })
+      }
+      expect(reasons(Row)).toEqual([
+        `the compiler does not translate 'read()' on ${outside}, which the column's root ${root} does not cover`,
+      ])
+      expect(outcome(Row, input)).toMatchObject(answer)
+    }
+  )
 
   it('a call to a column of a DTO with vars', () => {
     const engine = new FhirPathEngine({ model: r4Model })

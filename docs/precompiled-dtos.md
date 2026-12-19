@@ -102,7 +102,8 @@ JavaScript gives the engine's result. It covers:
 - native host functions of the engine, and columns of registered DTOs. A
   function that declares an input type, as every registered column does,
   compiles on a focus that can hold only that type; narrow a choice element
-  with `ofType()` first, as in `value.ofType(Quantity).text()`;
+  with `ofType()` first, as in `value.ofType(Quantity).text()`. A column
+  compiles on its DTO's root type and the types FHIR derives from it;
 - every column option: `collection`, `default`, `as`, `type`, `enum`,
   `choices`, and `required`.
 
@@ -125,6 +126,12 @@ at the type its callers hold, such as `Quantity` or `HumanName`, and these
 compile. `ofType(string)` and `ofType(integer)` compile on a choice element,
 whose JSON key names the type. On another `string` or `integer` value they are
 refused: the engine does not keep a `code` or a `positiveInt` there.
+
+The engine also runs a column on another type of the same kind: a column of a
+`string` DTO on a `uri`, one of an `integer` DTO on a decimal, and either on
+what a function computes, which is a System value. So is a resource's `id`. A
+compiled column is built for the DTO's root type, so a build refuses those
+calls. Root the DTO at the type the call holds.
 
 A refused column fails the build with its class, field, and the reason:
 
