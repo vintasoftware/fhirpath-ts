@@ -362,6 +362,8 @@ function single(
         },
         // A host function may return nested arrays and nulls; the result is flattened as a collection.
         nested: { fn: (input: unknown[]) => [input, [null, ['x', undefined]]] },
+        // A result type the model does not define: it has no subtypes to list.
+        tagged: { signature: { result: { types: ['Tagged'] } }, fn: () => [{ tag: 'a' }, { tag: 'a' }] },
         // Declared for one resource type: a focus typed as a base type may hold another.
         patientId: {
           signature: { input: { types: ['Patient'] }, result: { types: ['System.String'] } },
@@ -569,6 +571,8 @@ const PATIENT_EXPRESSIONS = [
   'name.given.nested()',
   'gender.nested().count()',
   'gender.anything().count()',
+  'tagged().count()',
+  'tagged().first()',
   // A host function with two declarations: the focus type selects one, and an empty focus the first.
   'gender.describe()',
   'multipleBirth.ofType(integer).describe()',
@@ -831,8 +835,9 @@ describe('expressions the compiler refuses', () => {
     ['12345678901234567890', /number literal/],
     ['1.50', /number literal/],
     ["1 'kg'", /quantity literal/],
-    ['gender.extension', /read from a primitive/],
-    ["gender.extension('http://example.org')", /extension\(\) on a primitive/],
+    ['gender.extension', /'extension' read from a primitive$/],
+    ["gender.extension('http://example.org')", /extension\(\) on a primitive$/],
+    ["anything().extension('http://example.org')", /extension\(\) on a value whose type is unknown$/],
     ['$total', /\$total here/],
     ['name.select($total)', /\$total here/],
     ['contained.ofType(DomainResource)', /only the data can tell apart/],
@@ -874,6 +879,8 @@ describe('expressions the compiler refuses', () => {
     ['anything().value.ofType(string)', /'value' read from a value whose type is unknown/],
     ["mixed() = 'a'", /'=' between values of mixed or unknown type and String values/],
     ['mixed().ofType(string)', /ofType\(string\) after a step that mixes its types/],
+    // A System type has no subtypes: the model's Quantity specializations are not System.Quantity's.
+    ['amount().ofType(System.Quantity)', /ofType\(System\.Quantity\) after a step that mixes its types/],
     ["gender.replace('a', 'b')", /translate replace\(\) with 2 arguments$/],
   ])('%s', (expression, reason) => {
     expect(refusal('Patient', expression)).toMatch(reason)
@@ -899,6 +906,64 @@ describe('expressions the compiler refuses', () => {
     ['Observation', 'referenceRange.low.first() = referenceRange.high.first()', /'=' between Quantity values/],
   ])('a Quantity specialization: %s %s', (type, expression, reason) => {
     expect(refusal(type, expression)).toMatch(reason)
+  })
+
+  // A static type stands for its subtypes: a column of a DTO rooted at Element
+  // is called on strings, dates, decimals, and Quantities, and one rooted at
+  // string on a code. What reads how a value is held in JSON is refused there.
+  it.each([
+    [
+      'Element',
+      "extension('http://example.org/a').value.ofType(code)",
+      /extension\(\) on a value that may be a primitive$/,
+    ],
+    ['Element', 'extension.url', /'extension' read from a value that may be a primitive$/],
+    ['Element', 'id', /'id' read from a value that may be a primitive$/],
+    ['Element', '$this.first() = $this.last()', /'=' between values of mixed or unknown type/],
+    ['Element', '$this in $this', /'in' between values of mixed or unknown type/],
+    ['Element', '$this.distinct().count()', /distinct\(\) on values of mixed or unknown type$/],
+    ['Element', '($this | $this).count()', /'\|' between values of mixed or unknown type/],
+    ['Element', '$this.toString()', /toString\(\) on values of mixed or unknown type$/],
+    ['Element', '$this.ofType(Quantity)', /ofType\(Quantity\) on a focus only the data can tell apart$/],
+    ['Element', '$this.ofType(decimal)', /ofType\(decimal\) on a focus only the data can tell apart$/],
+    // `ofType(string)` does not keep a code: for a name the System types share, the match is exact.
+    ['string', '$this.ofType(string)', /ofType\(string\) on a focus only the data can tell apart$/],
+    ['integer', '$this.ofType(integer)', /ofType\(integer\) on a focus only the data can tell apart$/],
+  ])('a DTO rooted at a type with subtypes: %s %s', (type, expression, reason) => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    const base = engine.defineDto(type as 'Element') as unknown as new () => { column(path: string): unknown }
+    class Dto extends base {
+      value = this.column(expression)
+    }
+    const dto: object = Dto
+    expect(new DtoCompiler().compile(dto as DtoClass).unsupported.map(entry => entry.reason)).toEqual([
+      expect.stringMatching(reason),
+    ])
+  })
+
+  // The engine reads the item's own type, which the data gives: these are the answers a build would lose.
+  it('a DTO rooted at a type with subtypes: what the engine answers from the data', () => {
+    const absent = 'http://hl7.org/fhir/StructureDefinition/data-absent-reason'
+    const engine = new FhirPathEngine({ model: r4Model })
+    class ElementDto extends engine.defineDto('Element') {
+      absentReason = this.column(`extension('${absent}').value.ofType(code)`)
+    }
+    class StringDto extends engine.defineDto('string') {
+      asString = this.column('$this.ofType(string)')
+    }
+    class Row extends engine.register(ElementDto, StringDto).defineView('Patient') {
+      birthDateAbsent = this.column('birthDate.absentReason()')
+      gender = this.column('gender.asString()')
+      family = this.column('name.first().family.asString()')
+    }
+    const patient = {
+      resourceType: 'Patient',
+      gender: 'female',
+      birthDate: '1970',
+      _birthDate: { extension: [{ url: absent, valueCode: 'masked' }] },
+      name: [{ family: 'Doe' }],
+    }
+    expect(outcome(Row, patient)).toEqual({ birthDateAbsent: 'masked', gender: undefined, family: 'Doe' })
   })
 
   // These helpers bring the `Decimal` class into a bundle, and a comparison with them is slower.
@@ -1042,7 +1107,18 @@ function measures(lib: Lib) {
     number = this.column('value')
     text = this.column('number().toString()')
   }
-  const fp = engine.register(DecimalDto, QuantityDto)
+  // Rooted at a type whose subtypes include decimal: a column is called on any element.
+  class ElementDto extends engine.defineDto('Element') {
+    self = this.column('$this')
+    head = this.column('$this.first()')
+    total = this.column('$this.count()')
+  }
+  // Rooted at a type whose subtypes are strings too: `code` and `id` derive from `string`.
+  class StringDto extends engine.defineDto('string') {
+    shout = this.column('$this.upper()')
+    isFinal = this.criteria("$this = 'final'")
+  }
+  const fp = engine.register(DecimalDto, QuantityDto, ElementDto, StringDto)
   class MeasureRow extends fp.defineView('Observation', {
     vars: { quantity: 'value.ofType(Quantity)', amount: '%quantity.value' },
   }) {
@@ -1057,13 +1133,23 @@ function measures(lib: Lib) {
     high = this.column('referenceRange.first().high.value')
     parts = this.column('component.value.ofType(Quantity).number()', { collection: true })
     distinct = this.column('component.value.ofType(Quantity).number().distinct().count()')
+    whole = this.column('%amount.self()')
+    wholeKind = this.column('%amount.self().kind()')
+    wholes = this.column('component.value.ofType(Quantity).value.self()', { collection: true })
+    first = this.column('component.value.ofType(Quantity).value.head()')
+    counted = this.column('component.value.ofType(Quantity).value.total()')
+    quantity = this.column('%quantity.self()')
+    status = this.column('status.shout()')
+    identifier = this.column('id.shout()')
+    label = this.column('code.text.shout()')
+    final = this.column('status.isFinal()')
   }
   class RangeRow extends fp.defineView('Observation', { base: MeasureRow }) {
     // Redeclared with a column that holds no decimal, and with another that holds one.
     override amount = this.column('%rowTotal')
     override number = this.column('referenceRange.first().low.value')
   }
-  return { DecimalDto, QuantityDto, MeasureRow, RangeRow }
+  return { DecimalDto, QuantityDto, ElementDto, StringDto, MeasureRow, RangeRow }
 }
 
 describe('precompiled classes hand a decimal on as the engine does', () => {
@@ -1083,6 +1169,9 @@ describe('precompiled classes hand a decimal on as the engine does', () => {
     expect(outcome(precompiled.QuantityDto, quantities)).toEqual(outcome(engine.QuantityDto, quantities))
     const numbers = read('[1.50, 2.0, 0.10, 3]') as unknown
     expect(outcome(precompiled.DecimalDto, numbers)).toEqual(outcome(engine.DecimalDto, numbers))
+    expect(outcome(precompiled.ElementDto, numbers)).toEqual(outcome(engine.ElementDto, numbers))
+    const texts = ['final', 'Amended']
+    expect(outcome(precompiled.StringDto, texts)).toEqual(outcome(engine.StringDto, texts))
   })
 
   // The documented difference: the engine reads the root of a datatype DTO's own from() without the model.
@@ -1108,6 +1197,16 @@ describe('precompiled classes hand a decimal on as the engine does', () => {
       high: 90,
       parts: [0.1, 0.1, 0.1, 2, 2],
       distinct: 3,
+      whole: 80.5,
+      wholeKind: 'number',
+      wholes: [0.1, 0.1, 0.1, 2, 2],
+      first: 0.1,
+      counted: 5,
+      quantity: { value: 80.5, unit: 'kg' },
+      status: 'FINAL',
+      identifier: 'MEASURED',
+      label: 'WEIGHT',
+      final: true,
     })
     expect(outcome(precompiled.RangeRow, parseFhirJson(MEASURED))).toMatchObject({ amount: 1, number: 50 })
     expect(outcome(precompiled.QuantityDto, parseFhirJson('{ "value": 80.50 }'))).toEqual({

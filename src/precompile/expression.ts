@@ -76,8 +76,15 @@ export interface HostCall {
 /** What an expression is compiled within: one column or var of one class. */
 export interface Unit {
   model: ModelProvider
-  /** The subtypes of a type the model resolves; empty for a type with none. */
-  subtypesOf(type: string): readonly string[]
+  /**
+   * The types a value of these static types may have at run time: each type
+   * and the subtypes the model lists for it. A static type says no more than
+   * that: a column of a DTO rooted at `Element` is called on strings,
+   * decimals, and Quantities. Every rule that reads what a value is in JSON
+   * (its kind, whether it is a primitive, whether it may be a decimal,
+   * whether `ofType()` keeps it) reads these types.
+   */
+  possible: (types: readonly string[]) => readonly string[]
   states: Map<AstNode, NodeStates>
   /** `%name`, when no `defineVariable()` binds it. */
   external(name: string, span: SourceSpan): Value
@@ -141,10 +148,11 @@ function kindOfType(type: string): Kind {
 /**
  * Whether values of these types may be decimals. A decimal element is read
  * with the text `parseFhirJson()` kept (the `decimals` helper), as the
- * interpreter's `Decimal`, and only a value of such a type can be one.
+ * interpreter's `Decimal`, and only a value of such a type, or of a type it
+ * derives from, can be one.
  */
-export function mayBeDecimal(types: readonly string[] | undefined): boolean {
-  return types === undefined || types.some(type => kindOfType(type) === 'Decimal')
+export function mayBeDecimal(possible: Unit['possible'], types: readonly string[] | undefined): boolean {
+  return types === undefined || possible(types).some(type => kindOfType(type) === 'Decimal')
 }
 
 const STRING_METHODS: Readonly<Record<string, string>> = {
@@ -213,7 +221,7 @@ class Compiler {
       return 'Empty'
     }
     let found: Kind
-    for (const type of types) {
+    for (const type of this.unit.possible(types)) {
       // A Long is a bigint in the interpreter and has no JSON form here.
       if (type === 'System.Long' || type === 'System.Quantity') {
         return undefined
@@ -366,13 +374,14 @@ class Compiler {
         throw new Unsupported(`the type name '${node.name}' on a focus that is not always that type`, node.span)
       }
     }
+    const primitive = this.primitive(types)
+    if (primitive !== undefined) {
+      throw new Unsupported(`'${node.name}' read from ${primitive}`, node.span)
+    }
     let keys: string[] | undefined
     let decimal: string | undefined
+    // A subtype inherits the element as its base type defines it, so the static types decide the keys.
     for (const type of types) {
-      if (isPrimitiveType(model, type)) {
-        // `id` and `extension` of a primitive live in its `_field` sibling, which a JSON value does not carry.
-        throw new Unsupported(`'${node.name}' read from a primitive`, node.span)
-      }
       const element = model.getElement(type, node.name)
       if (element === undefined) {
         continue
@@ -389,6 +398,21 @@ class Compiler {
       throw new Unsupported(`'${node.name}', which the model does not define on the focus`, node.span)
     }
     return { items: this.read(focus, keys, decimal, node, node) }
+  }
+
+  /**
+   * How to name a focus that is a primitive, or may be one; undefined when it
+   * cannot be. `id` and `extension` of a primitive live in its `_field`
+   * sibling, which a JSON value does not carry.
+   */
+  private primitive(types: readonly string[]): string | undefined {
+    const { model } = this.unit
+    if (types.some(type => isPrimitiveType(model, type))) {
+      return 'a primitive'
+    }
+    return this.unit.possible(types).some(type => isPrimitiveType(model, type))
+      ? 'a value that may be a primitive'
+      : undefined
   }
 
   /**
@@ -692,11 +716,13 @@ class Compiler {
       case 'toString/0':
         requireInput(kind => PLAIN.has(kind) || kind === 'Empty')
         return { items: `${unit.helper('text')}(${self()})` }
-      case 'extension/1':
-        if (input.types === undefined || input.types.some(type => isPrimitiveType(this.unit.model, type))) {
-          refuse('on a primitive or a value whose type is unknown')
+      case 'extension/1': {
+        const primitive = input.types === undefined ? 'a value whose type is unknown' : this.primitive(input.types)
+        if (primitive !== undefined) {
+          refuse(`on ${primitive}`)
         }
         return { items: `${unit.helper('extension')}(${self()}, ${argumentItems(0)})` }
+      }
       case 'defineVariable/1':
       case 'defineVariable/2': {
         const name = node.args[0] as AstNode
@@ -742,7 +768,7 @@ class Compiler {
       }
       // The interpreter gives a native function plain values: a kept decimal as its number.
       const plain = (code: string, types: readonly string[] | undefined): string =>
-        unit.carried() && mayBeDecimal(types) ? `${unit.helper('numbers')}(${code})` : code
+        unit.carried() && mayBeDecimal(unit.possible, types) ? `${unit.helper('numbers')}(${code})` : code
       const inputs = [
         plain(subject, input.types),
         ...args.map((code, index) => plain(code, this.state(node.args[index] as AstNode).result.types)),
@@ -750,52 +776,57 @@ class Compiler {
       return { items: `${unit.helper('collection')}(${callee}(${inputs.join(', ')}))` }
     }
     // A column returns its values as it read them, so the caller reads the same decimals.
-    if (mayBeDecimal(this.state(node).result.types)) {
+    if (mayBeDecimal(unit.possible, this.state(node).result.types)) {
       unit.carry()
     }
     return { items: `${callee}(${subject}, c)` }
   }
 
   /**
-   * `ofType()` decided from the static types: every candidate matches, none
-   * does, the focus is a choice element whose JSON key names the type, or the
-   * focus holds resources, which carry their `resourceType`.
+   * `ofType()` decided from the types the focus may hold: every one matches,
+   * none does, or the focus holds resources, which carry their `resourceType`.
+   * A choice element is read by `choiceOfType`, from the JSON key that names
+   * the type.
    */
   private ofType(node: AstNode & { kind: 'call' }, focus: Value, input: StaticState): Value {
-    const { model } = this.unit
+    const { model, possible } = this.unit
     const parts = typeSpecifierParts(node.args[0] as AstNode)
     const types = input.types
     if (parts === undefined || types === undefined) {
       throw new Unsupported('ofType() on a value whose type is unknown', node.span)
     }
     const matches = (type: string): boolean => typeMatches(model, type, parts, 'ofType', noConversion)
-    const target = model.resolveType(parts.at(-1) as string)
-    // A value typed as a base type may hold the named subtype, which only the data can tell.
-    const hidden = types.filter(
-      type => !matches(type) && target !== undefined && target !== type && model.isSubtypeOf(target, type)
-    )
-    if (hidden.length > 0) {
-      const resource = model.resolveType('Resource')
-      const leaf = this.unit.subtypesOf(target as string).length === 0
-      if (
-        hidden.length === types.length &&
-        resource !== undefined &&
-        leaf &&
-        model.isSubtypeOf(target as string, resource)
-      ) {
-        const name = JSON.stringify(typeLocalName(target as string))
-        return { items: `${this.unit.helper('ofResourceType')}(${this.items(focus, node)}, ${name})` }
-      }
-      throw new Unsupported(`ofType(${parts.join('.')}) on a focus only the data can tell apart`, node.span)
-    }
-    const matching = types.filter(matches)
-    if (matching.length === types.length) {
+    const candidates = possible(types)
+    const matching = candidates.filter(matches)
+    if (matching.length === candidates.length) {
       return focus
     }
     if (matching.length === 0) {
       return { items: '[]' }
     }
-    throw new Unsupported(`ofType(${parts.join('.')}) after a step that mixes its types`, node.span)
+    // A static type that only some of its values match: `Resource` for
+    // `ofType(Patient)`, or `string` for `ofType(string)`, which a `code` is not.
+    const partial = types.filter(type => {
+      const own = possible([type])
+      const count = own.filter(matches).length
+      return count > 0 && count < own.length
+    })
+    if (partial.length === 0) {
+      throw new Unsupported(`ofType(${parts.join('.')}) after a step that mixes its types`, node.span)
+    }
+    const target = model.resolveType(parts.at(-1) as string)
+    const resource = model.resolveType('Resource')
+    if (
+      partial.length === types.length &&
+      target !== undefined &&
+      resource !== undefined &&
+      model.isSubtypeOf(target, resource) &&
+      matching.every(type => type === target)
+    ) {
+      const name = JSON.stringify(typeLocalName(target))
+      return { items: `${this.unit.helper('ofResourceType')}(${this.items(focus, node)}, ${name})` }
+    }
+    throw new Unsupported(`ofType(${parts.join('.')}) on a focus only the data can tell apart`, node.span)
   }
 
   /** `X.ofType(T)` where `X` is a choice element: the JSON keys of the matching types. */

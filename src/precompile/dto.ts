@@ -121,6 +121,9 @@ export class DtoCompiler {
     }
     // The model lists the subtypes of every type it resolves or lists.
     const subtypesOf = (type: string): readonly string[] => listSubtypes(type) as readonly string[]
+    // A System type has no subtypes, whatever the model answers for its local name.
+    const possible: Unit['possible'] = types =>
+      types.flatMap(type => (type.startsWith('System.') ? [type] : [type, ...(listSubtypes(type) ?? [])]))
     if (Object.keys(definition.engine.defaults.vars ?? {}).length > 0) {
       return refuseClass("its engine declares 'vars', which are read against the caller's root")
     }
@@ -142,7 +145,7 @@ export class DtoCompiler {
         boundVars: expression.column === undefined ? position : varNames.length,
         varNames,
         keptVars,
-        subtypesOf,
+        possible,
       })
       if (code === undefined) {
         unsupported.push({ dto: cls.name, member: expression.member, expression: expression.expression, ...refusal })
@@ -224,7 +227,7 @@ export class DtoCompiler {
       varNames: string[]
       /** By var position: whether the var may hold a kept decimal. */
       keptVars: readonly boolean[]
-      subtypesOf: Unit['subtypesOf']
+      possible: Unit['possible']
     }
   ): {
     code?: string
@@ -249,10 +252,10 @@ export class DtoCompiler {
     const declared: string[] = []
     let locals = 0
     // A column called on decimals gets them as its caller read them.
-    let carried = mayBeDecimal(states.get(ast)?.input.types)
+    let carried = mayBeDecimal(shared.possible, states.get(ast)?.input.types)
     const unit: Unit = {
       model,
-      subtypesOf: shared.subtypesOf,
+      possible: shared.possible,
       states,
       helper: name => {
         shared.helpers.add(name)
@@ -271,7 +274,7 @@ export class DtoCompiler {
         return name
       },
       external: (name, span) => this.external(definition, name, span, shared, unit),
-      host: (node, input) => this.host(cls, definition, model, node, input.types),
+      host: (node, input) => this.host(cls, definition, model, node, input.types, shared.possible),
       carried: () => carried,
       carry: () => {
         carried = true
@@ -283,7 +286,8 @@ export class DtoCompiler {
         column !== undefined && 'test' in column ? compileCriteria(ast, unit, 'a') : compileExpression(ast, unit, 'a')
       const code =
         declared.length === 0 ? `(a, c) => ${body}` : `(a, c) => {\nlet ${declared.join(', ')};\nreturn ${body};\n}`
-      return { code, refusal: { reason: '', span: undefined }, result, carried: carried && mayBeDecimal(result.types) }
+      const kept = carried && mayBeDecimal(shared.possible, result.types)
+      return { code, refusal: { reason: '', span: undefined }, result, carried: kept }
     } catch (error) {
       /* v8 ignore next 3 -- the compiler throws nothing else */
       if (!(error instanceof Unsupported)) {
@@ -343,7 +347,8 @@ export class DtoCompiler {
     definition: DtoDefinition,
     model: ModelProvider,
     node: AstNode & { kind: 'call' },
-    focus: string[] | undefined
+    focus: string[] | undefined,
+    possible: Unit['possible']
   ): HostCall {
     const table = columnFunctionTable(cls, this.parseCache)
     const entry: CustomFunction | undefined = table[node.name]
@@ -363,12 +368,11 @@ export class DtoCompiler {
       chosen = candidates.indexOf(fitting[0] as SingleCustomFunction)
     }
     // The engine reads the types of the items and throws when none fits the
-    // declaration. The static types are what the items may be, each of them or
-    // a subtype, so the call compiles only when every one of those fits.
+    // declaration, so the call compiles only when every type an item may have fits.
     const declaration = candidates[chosen] as SingleCustomFunction
     const declared = declaration.signature?.input?.types
-    const possible = focus?.flatMap(type => [type, ...(model.subtypesOf?.(type) ?? [])])
-    if (declared !== undefined && possible?.every(type => accepts(declaration, [type])) !== true) {
+    const fits = focus !== undefined && possible(focus).every(type => accepts(declaration, [type]))
+    if (declared !== undefined && !fits) {
       throw new Unsupported(
         `'${node.name}()' on a focus that may hold a type other than ${declared.join(' | ')}; narrow it with ofType()`,
         node.span

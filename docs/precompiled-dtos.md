@@ -116,6 +116,16 @@ numbers, a decimal where FHIRPath takes an Integer, such as the count of
 `take()`, `is`, `as`, regular expression functions, and any other function not
 listed above.
 
+A type stands for its subtypes too. A column of a DTO rooted at `Element` is
+called on strings, dates, decimals, and Quantities, and only the data says
+which. The compiler refuses what would read how such a value is held: `id`,
+`extension`, and `extension(url)`, which a primitive keeps in its `_name`
+sibling, and comparison, `distinct()`, a union, and `toString()`. Root the DTO
+at the type its callers hold, such as `Quantity` or `HumanName`, and these
+compile. `ofType(string)` and `ofType(integer)` compile on a choice element,
+whose JSON key names the type. On another `string` or `integer` value they are
+refused: the engine does not keep a `code` or a `positiveInt` there.
+
 A refused column fails the build with its class, field, and the reason:
 
 ```text

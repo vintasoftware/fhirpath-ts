@@ -617,11 +617,18 @@ when the engine is in the output.
   `forEachDtoExpression`, and resolves a host call with `columnFunctionTable`
   and `unsatisfiedInput`, the functions the engine dispatches with. Keep the
   compiler on those; a second reading of a DTO would drift from the checker.
+- A static type stands for itself and its subtypes: a column of a DTO rooted
+  at `Element` is called on strings, decimals, and Quantities, and one rooted
+  at `string` on a `code`. Every rule that reads what a value is in JSON reads
+  `Unit.possible(types)`: its kind (`kindOf`), whether its `id` and `extension`
+  sit in a `_name` sibling (`primitive`), whether a kept decimal can arrive
+  (`mayBeDecimal`), what `ofType()` keeps, and which host declaration fits. A
+  rule that reads `state.types` alone states why a subtype cannot change its
+  answer, as element lookup does: a subtype inherits the element.
 - The engine checks a host function's declared input type against the items,
   and throws when none fits. The compiler has only the static types, so a call
-  compiles when each of them, and each of its subtypes
-  (`ModelProvider.subtypesOf`), fits the declaration alone. Otherwise a
-  criteria column would answer `false` where the engine throws.
+  compiles when each type the focus may hold fits the declaration alone.
+  Otherwise a criteria column would answer `false` where the engine throws.
 - The compiler's analysis is `analyzeDto`'s, so a refusal for an analysis
   error says "the checker reports". A type the compiler needs goes into the
   analyzer for every caller, never into `analyzeAstStates` alone: the
