@@ -2,12 +2,12 @@
  * Turns one analyzed FHIRPath expression into a JavaScript expression that
  * gives the interpreter's result on JSON input, without the interpreter.
  *
- * A collection is a JavaScript array of the JSON values themselves. The
- * interpreter's typed wrappers are not needed, because the analyzer's state for
- * each node (`analyzeAstStates`) already says what the values are. Every rule
- * below first checks those states and refuses (`Unsupported`) whatever it
- * cannot prove equal to the interpreter: a build then keeps the interpreter
- * for that DTO module set.
+ * A collection is a JavaScript array of the JSON values themselves, except for
+ * a decimal (below). The interpreter's typed wrappers are not needed, because
+ * the analyzer's state for each node (`analyzeAstStates`) already says what the
+ * values are. Every rule below first checks those states and refuses
+ * (`Unsupported`) whatever it cannot prove equal to the interpreter: a build
+ * then keeps the interpreter for that DTO module set.
  *
  * Values that the interpreter holds in its own classes stay as they are in
  * JSON: a date or dateTime is its string, and a FHIR Quantity, or a type FHIR
@@ -15,9 +15,13 @@
  * filters, host functions, and results, and every operation that would read
  * them (comparison, arithmetic, `toString()`, `distinct()`) is refused.
  *
- * A decimal is its JavaScript number, which is what the interpreter reads from
- * `JSON.parse` input. The text that `parseFhirJson()` keeps beside a number is
- * not read here: `docs/precompiled-dtos.md` lists that difference.
+ * A decimal element is read as the interpreter reads it (`read`, which emits
+ * the `decimals` helper): the `Decimal` of the text `parseFhirJson()` kept
+ * beside the number, or else the JavaScript number. A value of kind `Decimal`
+ * is therefore either one. `Unit.carry()` records where a `Decimal` can enter
+ * an expression, and only then do the rules pay for it: `comparer` gives the
+ * equality and ordering helpers `sameDecimal` or `orderDecimal`, and a native
+ * host function gets `numbers()` of its inputs, as a row does (`dto.ts`).
  */
 import type { NodeStates, StaticState } from '../analyzer/analyze.ts'
 import { typeSpecifierParts } from '../analyzer/type-guards.ts'
@@ -418,11 +422,13 @@ class Compiler {
 
   /**
    * The helper that compares decimals as the interpreter does, which an
-   * equality or ordering helper takes as its last argument when an operand is
-   * a decimal.
+   * equality or ordering helper takes as its last argument when an operand
+   * may hold a kept decimal. Call it after the operands are compiled: each
+   * source of one has called `carry()` by then. Without one, a decimal is a
+   * JavaScript number, which the helpers compare as they are.
    */
   private comparer(helper: 'sameDecimal' | 'orderDecimal', kinds: readonly Kind[]): string | undefined {
-    return kinds.includes('Decimal') ? this.unit.helper(helper) : undefined
+    return kinds.includes('Decimal') && this.unit.carried() ? this.unit.helper(helper) : undefined
   }
 
   /** A helper call. An undefined argument is left out. */
@@ -631,9 +637,8 @@ class Compiler {
         if (!PLAIN.has(other) && other !== 'Complex' && other !== 'Empty') {
           refuse(`with ${describeKind(other)}`)
         }
-        return {
-          items: this.invoke('union', self(), argumentItems(0), this.comparer('sameDecimal', [inputKind, other])),
-        }
+        const added = argumentItems(0)
+        return { items: this.invoke('union', self(), added, this.comparer('sameDecimal', [inputKind, other])) }
       }
       case 'iif/2':
       case 'iif/3': {

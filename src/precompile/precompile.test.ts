@@ -405,6 +405,17 @@ const PATIENT_EXPRESSIONS = [
   '-1',
   '+2',
   '1.5',
+  // A decimal that no element holds: a literal, compared as the number it is.
+  '%limit < 1.5',
+  '1.5 >= %limit',
+  '1.5 = 1.5',
+  '1.5 != 2.5',
+  '1.5 in (1.5 | 2.5)',
+  '(1.5 | 2.5 | 1.5).count()',
+  '(1.5).combine(1.5).distinct()',
+  '(1.5).union(2.5)',
+  'multipleBirth.ofType(integer) > 1.5',
+  '(1.5).toString()',
   // Subsetting
   'name.first().family',
   'name.last().given',
@@ -888,6 +899,33 @@ describe('expressions the compiler refuses', () => {
     ['Observation', 'referenceRange.low.first() = referenceRange.high.first()', /'=' between Quantity values/],
   ])('a Quantity specialization: %s %s', (type, expression, reason) => {
     expect(refusal(type, expression)).toMatch(reason)
+  })
+
+  // These helpers bring the `Decimal` class into a bundle, and a comparison with them is slower.
+  it('imports the decimal helpers only into a column that a kept decimal can reach', () => {
+    const decimalHelpers = (type: string, expression: string): string[] => {
+      const { Row } = single(type, expression)(ENGINE)
+      const helpers = new DtoCompiler().compile(Row as DtoClass).compiled?.helpers ?? []
+      return helpers.filter(name => ['decimals', 'numbers', 'orderDecimal', 'sameDecimal'].includes(name))
+    }
+    for (const expression of [
+      '%limit < 1.5',
+      '1.5 = 1.5',
+      '1.5 in (1.5 | 2.5)',
+      '(1.5).combine(1.5).distinct()',
+      '(1.5).union(2.5)',
+      'multipleBirth.ofType(integer) > 1.5',
+      '(1.5).anything()',
+    ]) {
+      expect(decimalHelpers('Patient', expression)).toEqual([])
+    }
+    expect(decimalHelpers('Observation', 'value.ofType(Quantity).value')).toEqual(['decimals', 'numbers'])
+    expect(decimalHelpers('Observation', 'value.ofType(Quantity).value > 1.5')).toEqual(['decimals', 'orderDecimal'])
+    expect(decimalHelpers('Observation', 'value.ofType(Quantity).value.distinct().count()')).toEqual([
+      'decimals',
+      'sameDecimal',
+    ])
+    expect(decimalHelpers('Observation', 'value.ofType(Quantity).value.anything()')).toEqual(['decimals', 'numbers'])
   })
 
   // The compiler's analysis is the checker's, so the refusal repeats what `analyzeDto` reports.

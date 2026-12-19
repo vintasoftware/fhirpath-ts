@@ -14,7 +14,8 @@
  * host function receives.
  *
  * Every export stands alone, so a bundle keeps only the helpers its columns
- * use, and `Decimal` only when a column reads a decimal element.
+ * use, and `Decimal` only when a kept decimal can reach one of them
+ * (`Unit.carry` in `src/precompile/expression.ts`).
  */
 import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
 import { Decimal } from '../values/decimal.ts'
