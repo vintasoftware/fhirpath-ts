@@ -51,6 +51,11 @@ export interface CompiledDto {
   vars?: readonly CompiledColumn[]
   /** The columns this class declares or redeclares. */
   columns: Readonly<Record<string, CompiledColumn>>
+  /**
+   * What a row reads for a column, where that differs from what a call to the
+   * column gets: a kept decimal (`decimals()`) is its number in a row.
+   */
+  rows?: Readonly<Record<string, CompiledColumn>>
 }
 
 interface EngineOptions {
@@ -309,10 +314,12 @@ function lineage(cls: DtoClass): DtoClass[] {
 /** A class's compiled columns and vars, with its bases' under its own. */
 function linked(cls: DtoClass): {
   functions: Record<string, CompiledColumn>
+  rows: Record<string, CompiledColumn>
   vars: CompiledColumn[]
   own: CompiledDto
 } {
   const functions: Record<string, CompiledColumn> = {}
+  const rows: Record<string, CompiledColumn> = {}
   const vars: CompiledColumn[] = []
   const top = baseOf(cls) as Base
   const engine = top.engine.linkValues()
@@ -337,9 +344,11 @@ function linked(cls: DtoClass): {
     }
     own = build(links)
     Object.assign(functions, own.columns)
+    // A column this class redeclares replaces the row form its base gave it.
+    Object.assign(rows, own.columns, own.rows)
     vars.push(...(own.vars ?? []))
   }
-  return { functions, vars, own: own as CompiledDto }
+  return { functions, rows, vars, own: own as CompiledDto }
 }
 
 function describeValue(value: unknown): string {
@@ -384,7 +393,7 @@ function planOf(cls: DtoClass): Plan {
   if (cached !== undefined) {
     return cached
   }
-  const { functions, vars, own } = linked(cls)
+  const { functions, rows, vars, own } = linked(cls)
   // Constructing the class once reads each column's options, as the engine does.
   const found: ColumnMarker[] = []
   collecting.set(cls, found)
@@ -397,7 +406,7 @@ function planOf(cls: DtoClass): Plan {
   const columns: PlannedColumn[] = []
   for (const [name, value] of Object.entries(instance)) {
     if (value instanceof ColumnMarker) {
-      const read = functions[name]
+      const read = rows[name]
       if (read === undefined) {
         throw new FhirPathTypeError(
           `${cls.name} column '${name}' was not precompiled; rebuild after changing the class`

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { FhirPathEngine } from '../api/engine.ts'
+import { parseFhirJson } from '../api/parse-fhir-json.ts'
 import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
 import { r4Model } from '../r4/index.ts'
 import * as helpers from './helpers.ts'
@@ -117,6 +118,24 @@ describe('precompiled helpers', () => {
         () => [-2]
       )
     ).toEqual([''])
+  })
+
+  it('read a decimal element that holds another JSON type as it is', () => {
+    const kept = parseFhirJson('{ "value": 1.50, "list": [2.0, null, "text"] }') as object
+    const [decimal, ...none] = helpers.decimals([kept], 'value')
+    expect(none).toEqual([])
+    expect(String(decimal)).toBe('1.50')
+    expect(helpers.decimals(['text', null, kept, { value: 'text' }, { value: -0 }], 'value')).toEqual([
+      decimal,
+      'text',
+      0,
+    ])
+    expect(helpers.decimals([kept], 'list').map(String)).toEqual(['2.0', 'text'])
+    // A string never equals a decimal, and the two order as JavaScript orders them.
+    expect(helpers.sameDecimal('1.50', decimal)).toBe(false)
+    expect(helpers.orderDecimal('1', decimal)).toBe(-1)
+    expect(helpers.orderDecimal(2, decimal)).toBe(1)
+    expect(helpers.numbers([decimal, 'text', 2])).toEqual([1.5, 'text', 2])
   })
 
   // A JSON number prints without an exponent, as the engine's Decimal does.

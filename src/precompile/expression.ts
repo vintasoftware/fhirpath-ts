@@ -87,6 +87,13 @@ export interface Unit {
   declare(name: string): void
   /** A constant shared by the class's columns. */
   constant(source: string): string
+  /**
+   * Whether a value of the expression may hold a kept decimal: `decimals()`
+   * read one, or it came from the root, a var, or a column call that may hold
+   * one. `carry()` records it where such a value enters the expression.
+   */
+  carried(): boolean
+  carry(): void
 }
 
 interface Frame {
@@ -105,10 +112,13 @@ type Scope = Map<string, string>
  */
 type Kind = ReturnType<typeof valueKindOfTypeName> | 'Decimal' | 'Empty' | undefined
 
-/** The kinds whose JSON value is what the interpreter compares: `===` decides equality. */
+/**
+ * The kinds the interpreter compares by value: `===` on the JSON value decides
+ * equality, and `sameDecimal` where an operand is a decimal (`comparer`).
+ */
 const PLAIN: ReadonlySet<Kind> = new Set<Kind>(['String', 'Boolean', 'Numeric', 'Decimal'])
 
-/** The kinds that `<`, `>`, `<=`, and `>=` compare as JavaScript numbers. */
+/** The kinds that `<`, `>`, `<=`, and `>=` compare as numbers: JavaScript's, or `orderDecimal` with a decimal. */
 const NUMBERS: ReadonlySet<Kind> = new Set<Kind>(['Numeric', 'Decimal'])
 
 /**
@@ -122,6 +132,15 @@ function kindOfType(type: string): Kind {
     return 'Decimal'
   }
   return isFhirQuantityType(typeLocalName(type)) ? 'Quantity' : valueKindOfTypeName(type)
+}
+
+/**
+ * Whether values of these types may be decimals. A decimal element is read
+ * with the text `parseFhirJson()` kept (the `decimals` helper), as the
+ * interpreter's `Decimal`, and only a value of such a type can be one.
+ */
+export function mayBeDecimal(types: readonly string[] | undefined): boolean {
+  return types === undefined || types.some(type => kindOfType(type) === 'Decimal')
 }
 
 const STRING_METHODS: Readonly<Record<string, string>> = {
@@ -344,6 +363,7 @@ class Compiler {
       }
     }
     let keys: string[] | undefined
+    let decimal: string | undefined
     for (const type of types) {
       if (isPrimitiveType(model, type)) {
         // `id` and `extension` of a primitive live in its `_field` sibling, which a JSON value does not carry.
@@ -358,19 +378,56 @@ class Compiler {
         throw new Unsupported(`'${node.name}', which the focus types define differently`, node.span)
       }
       keys = found
+      decimal = element.isChoice ? decimalChoiceKey(model, node.name, element.types) : undefined
     }
     /* v8 ignore next 3 -- the checker reports an element that no focus type defines */
     if (keys === undefined) {
       throw new Unsupported(`'${node.name}', which the model does not define on the focus`, node.span)
     }
-    return { items: this.read(focus, keys, node) }
+    return { items: this.read(focus, keys, decimal, node, node) }
   }
 
-  private read(focus: Value, keys: readonly string[], node: AstNode): string {
+  /**
+   * Reads `keys` of the focus; `result` is the node whose value the read is,
+   * and `decimal` the key among several that holds a decimal.
+   */
+  private read(
+    focus: Value,
+    keys: readonly string[],
+    decimal: string | undefined,
+    node: AstNode,
+    result: AstNode
+  ): string {
     const input = this.items(focus, node)
-    return keys.length === 1
-      ? `${this.unit.helper('nav')}(${input}, ${JSON.stringify(keys[0])})`
-      : `${this.unit.helper('choice')}(${input}, ${this.unit.constant(JSON.stringify(keys))})`
+    if (keys.length > 1) {
+      // A value of several types only passes through, so its decimal needs no kept text.
+      return this.invoke(
+        'choice',
+        input,
+        this.unit.constant(JSON.stringify(keys)),
+        decimal === undefined ? undefined : JSON.stringify(decimal)
+      )
+    }
+    // The interpreter reads a decimal element with the text parseFhirJson() kept.
+    if (this.resultKind(result) === 'Decimal') {
+      this.unit.carry()
+      return `${this.unit.helper('decimals')}(${input}, ${JSON.stringify(keys[0])})`
+    }
+    return `${this.unit.helper('nav')}(${input}, ${JSON.stringify(keys[0])})`
+  }
+
+  /**
+   * The helper that compares decimals as the interpreter does, which an
+   * equality or ordering helper takes as its last argument when an operand is
+   * a decimal.
+   */
+  private comparer(helper: 'sameDecimal' | 'orderDecimal', kinds: readonly Kind[]): string | undefined {
+    return kinds.includes('Decimal') ? this.unit.helper(helper) : undefined
+  }
+
+  /** A helper call. An undefined argument is left out. */
+  private invoke(helper: string, ...args: (string | undefined)[]): string {
+    return `${this.unit.helper(helper)}(${args.filter(arg => arg !== undefined).join(', ')})`
   }
 
   private binary(node: AstNode & { kind: 'binary' }, focus: Value, frame: Frame, scope: Scope): Value {
@@ -406,8 +463,9 @@ class Compiler {
         const head = (value: Value, operand: AstNode): string => value.first ?? this.items(value, operand)
         const first = `${this.unit.helper('firstOf')}(${head(left, node.left)}, ${head(right, node.right)})`
         if (all(kind => PLAIN.has(kind) || kind === 'Complex' || kind === 'Empty')) {
+          const same = this.comparer('sameDecimal', kinds)
           return {
-            items: `${this.unit.helper('union')}(${this.items(left, node.left)}, ${this.items(right, node.right)})`,
+            items: this.invoke('union', this.items(left, node.left), this.items(right, node.right), same),
             first,
           }
         }
@@ -438,7 +496,12 @@ class Compiler {
           return refuse()
         }
         return {
-          tri: `${this.unit.helper(COMPARISONS[operator] as string)}(${this.items(left, node.left)}, ${this.items(right, node.right)})`,
+          tri: this.invoke(
+            COMPARISONS[operator] as string,
+            this.items(left, node.left),
+            this.items(right, node.right),
+            this.comparer('orderDecimal', kinds)
+          ),
         }
       case 'in':
       case 'contains': {
@@ -447,7 +510,8 @@ class Compiler {
         }
         const [item, among] = operator === 'in' ? [left, right] : [right, left]
         const [itemNode, amongNode] = operator === 'in' ? [node.left, node.right] : [node.right, node.left]
-        return { tri: `${this.unit.helper('isIn')}(${this.items(item, itemNode)}, ${this.items(among, amongNode)})` }
+        const same = this.comparer('sameDecimal', kinds)
+        return { tri: this.invoke('isIn', this.items(item, itemNode), this.items(among, amongNode), same) }
       }
       default:
         return refuse()
@@ -462,15 +526,18 @@ class Compiler {
     refuse: () => never
   ): Value {
     if (kinds.every(kind => PLAIN.has(kind))) {
+      const same = this.comparer('sameDecimal', kinds)
       if (left.one !== undefined && right.one !== undefined) {
-        return { bool: `(${left.one} === ${right.one})` }
+        // An item of an iteration is a single value too, and may be a kept decimal.
+        const equal = same === undefined ? `${left.one} === ${right.one}` : `${same}(${left.one}, ${right.one})`
+        return { bool: `(${equal})` }
       }
       if (left.one !== undefined || right.one !== undefined) {
         const [single, other, otherNode] =
           left.one !== undefined ? [left.one, right, node.right] : [right.one as string, left, node.left]
-        return { tri: `${this.unit.helper('equalTo')}(${this.items(other, otherNode)}, ${single})` }
+        return { tri: this.invoke('equalTo', this.items(other, otherNode), single, same) }
       }
-      return { tri: `${this.unit.helper('equal')}(${this.items(left, node.left)}, ${this.items(right, node.right)})` }
+      return { tri: this.invoke('equal', this.items(left, node.left), this.items(right, node.right), same) }
     }
     if (kinds.every(kind => kind === 'Complex')) {
       return {
@@ -555,7 +622,7 @@ class Compiler {
           : { bool: `!${focus.bool}` }
       case 'distinct/0':
         requireInput(kind => PLAIN.has(kind) || kind === 'Complex' || kind === 'Empty')
-        return { items: `${unit.helper('distinct')}(${self()})` }
+        return { items: this.invoke('distinct', self(), this.comparer('sameDecimal', [inputKind])) }
       case 'combine/1':
         return { items: `${self()}.concat(${argumentItems(0)})` }
       case 'union/1': {
@@ -564,7 +631,9 @@ class Compiler {
         if (!PLAIN.has(other) && other !== 'Complex' && other !== 'Empty') {
           refuse(`with ${describeKind(other)}`)
         }
-        return { items: `${unit.helper('union')}(${self()}, ${argumentItems(0)})` }
+        return {
+          items: this.invoke('union', self(), argumentItems(0), this.comparer('sameDecimal', [inputKind, other])),
+        }
       }
       case 'iif/2':
       case 'iif/3': {
@@ -666,7 +735,18 @@ class Compiler {
       if (inputKind === undefined && input.types?.some(type => type === 'System.Long' || type === 'System.Quantity')) {
         refuse('on a value with no JSON form')
       }
-      return { items: `${unit.helper('collection')}(${callee}(${[subject, ...args].join(', ')}))` }
+      // The interpreter gives a native function plain values: a kept decimal as its number.
+      const plain = (code: string, types: readonly string[] | undefined): string =>
+        unit.carried() && mayBeDecimal(types) ? `${unit.helper('numbers')}(${code})` : code
+      const inputs = [
+        plain(subject, input.types),
+        ...args.map((code, index) => plain(code, this.state(node.args[index] as AstNode).result.types)),
+      ]
+      return { items: `${unit.helper('collection')}(${callee}(${inputs.join(', ')}))` }
+    }
+    // A column returns its values as it read them, so the caller reads the same decimals.
+    if (mayBeDecimal(this.state(node).result.types)) {
+      unit.carry()
     }
     return { items: `${callee}(${subject}, c)` }
   }
@@ -726,23 +806,26 @@ class Compiler {
       return undefined
     }
     let keys: string[] | undefined
+    let decimal: string | undefined
     for (const type of types) {
       const element = model.getElement(type, left.name)
       if (element === undefined || !element.isChoice) {
         return undefined
       }
-      const found = element.types
-        .filter(choice => typeMatches(model, canonicalElementType(model, choice), parts, 'ofType', noConversion))
-        .map(choice => choiceKey(left.name, choice))
+      const matching = element.types.filter(choice =>
+        typeMatches(model, canonicalElementType(model, choice), parts, 'ofType', noConversion)
+      )
+      const found = matching.map(choice => choiceKey(left.name, choice))
       if (keys !== undefined && keys.join() !== found.join()) {
         return undefined
       }
       keys = found
+      decimal = decimalChoiceKey(model, left.name, matching)
     }
     if (keys === undefined) {
       return undefined
     }
-    return keys.length === 0 ? { items: '[]' } : { items: this.read(focus, keys, left) }
+    return keys.length === 0 ? { items: '[]' } : { items: this.read(focus, keys, decimal, left, call) }
   }
 }
 
@@ -758,6 +841,12 @@ function isPrimitiveType(model: ModelProvider, type: string): boolean {
 /** The JSON key of one type of a choice element: `value` + `Quantity`. */
 function choiceKey(name: string, type: string): string {
   return name + type.charAt(0).toUpperCase() + type.slice(1)
+}
+
+/** The JSON key of a choice element's decimal type, when it has one. */
+function decimalChoiceKey(model: ModelProvider, name: string, types: readonly string[]): string | undefined {
+  const type = types.find(choice => kindOfType(canonicalElementType(model, choice)) === 'Decimal')
+  return type === undefined ? undefined : choiceKey(name, type)
 }
 
 /** An element type name as the analyzer's states carry it. */

@@ -70,7 +70,11 @@ read from `fhirpath-ts/precompiled`. That runtime has what DTO modules use:
 - `new FhirPathEngine(options)`, `r4`, and `r4Model`;
 - `engine.register()`, `engine.defineDto()`, and `engine.defineView()`;
 - a class's `from()`, with the `env` and `onRowError` options;
-- `engine.project(input, Class, options)` for a DTO or view class.
+- `engine.project(input, Class, options)` for a DTO or view class;
+- [`parseFhirJson()`](api.md#reading-fhir-json-text). A compiled column reads
+  the number text it keeps, as the engine does: a decimal written as `1.50`
+  prints as `1.50`, and digits a JavaScript number does not hold count in a
+  comparison.
 
 Every other engine method, such as `evaluate()` or `first()`, throws a
 `FhirPathTypeError` that names the method. Keep code that evaluates expressions
@@ -136,11 +140,17 @@ types. These cases differ:
 - A value whose JSON type does not match its element's type, such as the text
   `"2"` in an integer element, is read as it is. The engine types it from the
   model first, so its result for such data can differ.
-- A decimal is read as the number `JSON.parse` gives. The engine also reads
-  the text that [`parseFhirJson()`](api.md#reading-fhir-json-text) keeps, so
-  for that input a decimal written as `1.50` prints as `1.50` on the engine
-  and as `1.5` in a compiled column, and digits that a JavaScript number does
-  not hold count in a comparison only on the engine.
+- A number that an array holds directly is read as the JavaScript number,
+  where the array is an `env` value or what a native host function returns.
+  The engine reads the text that `parseFhirJson()` kept for it. A number in an
+  object of such an array reads the same on both.
+- A decimal too large for a JavaScript number, such as `1e999`, parses to
+  `Infinity`. The engine gives that value no type: its `toString()` is empty
+  and it equals nothing. A compiled column reads it as the number.
+- A datatype DTO's own `from()` reads its subject without the model on the
+  engine, so a whole number in a decimal element is an Integer there, and `-0`
+  stays `-0`. A compiled column reads the element as the model's decimal, which
+  has no negative zero, and gives `0`. A view gives `0` on both.
 - An element that has only its `_name` sibling, with no value, is absent. The
   engine reads it as a valueless primitive that carries extensions.
 - A view on an abstract type such as `Resource` projects a subject whose
@@ -181,5 +191,6 @@ $fp_defineCompiled(PatientRow, $ => {
 
 `a` is the subject as a collection, and `c` holds the row's variables. `E` and
 `F` are the engine's `env` values and functions, read when the class first
-projects. A bundler drops the helpers no column imports. A class with a `base`
-holds only the columns that differ from the base's.
+projects. A bundler drops the helpers no column imports; a column that reads a
+decimal element imports the engine's `Decimal` class, about 1 KiB compressed. A
+class with a `base` holds only the columns that differ from the base's.

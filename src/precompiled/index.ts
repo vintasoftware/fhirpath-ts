@@ -7,9 +7,11 @@
  * `fhirpath-ts/r4`, because the build plugin points those imports here. It
  * implements what DTO modules use: `new FhirPathEngine()`, `r4`, `register()`,
  * `defineDto()`, `defineView()`, the DTO form of `project()`, and a class's
- * `from()`. The helpers are what compiled columns call; a bundler drops the
- * ones no column uses.
+ * `from()`, and `parseFhirJson()`, whose kept number text a compiled column
+ * reads (`decimals` in `helpers.ts`). The helpers are what compiled columns
+ * call; a bundler drops the ones no column uses.
  */
+export { parseFhirJson } from '../api/parse-fhir-json.ts'
 export {
   FhirPathAsyncRequiredError,
   FhirPathError,

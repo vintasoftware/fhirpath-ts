@@ -162,6 +162,147 @@ const note = {
 }
 const observations = [weight, pressure, note]
 
+const SCORE_URL = 'http://example.org/fhir/StructureDefinition/score'
+/**
+ * Resources as text, so each decimal is read twice: by `JSON.parse`, which
+ * gives the number, and by `parseFhirJson()`, which also keeps what was
+ * written. The engine reads that text; so must a compiled column.
+ */
+const MEASURED = `{
+  "resourceType": "Observation",
+  "id": "measured",
+  "status": "final",
+  "code": { "text": "Weight" },
+  "extension": [{ "url": "${SCORE_URL}", "valueDecimal": 1.250 }],
+  "valueQuantity": { "value": 80.50, "unit": "kg" },
+  "referenceRange": [{ "low": { "value": 5e1, "unit": "kg" }, "high": { "value": 90.0, "unit": "kg" } }],
+  "component": [
+    { "code": { "text": "more digits than a double holds" }, "valueQuantity": { "value": 0.1000000000000000000001 } },
+    { "code": { "text": "tenth" }, "valueQuantity": { "value": 0.1 } },
+    { "code": { "text": "tenth, two places" }, "valueQuantity": { "value": 0.10 } },
+    { "code": { "text": "two" }, "valueQuantity": { "value": 2 } },
+    { "code": { "text": "two, one place" }, "valueQuantity": { "value": 2.0 } },
+    { "code": { "text": "integer" }, "valueInteger": 2 },
+    { "code": { "text": "string" }, "valueString": "0.10" },
+    { "code": { "text": "sampled" }, "valueSampledData": { "origin": { "value": 0.0 }, "period": 1.50, "dimensions": 1 } }
+  ]
+}`
+/**
+ * Numbers at the edges of a double: negative zero, underflow, exponents, and
+ * more digits than it holds. The interpreter holds a decimal as a `Decimal`,
+ * which has no negative zero, and an integer as the number.
+ */
+const EXTREME = `{
+  "resourceType": "Observation",
+  "id": "extreme",
+  "status": "final",
+  "code": { "text": "Edges" },
+  "extension": [{ "url": "${SCORE_URL}", "valueDecimal": -0.0 }, { "url": "${SCORE_URL}", "valueInteger": -0 }],
+  "valueQuantity": { "value": -0.0 },
+  "referenceRange": [{ "low": { "value": -0 }, "high": { "value": 1e-400 } }],
+  "component": [
+    { "code": { "text": "negative zero" }, "valueQuantity": { "value": -0 } },
+    { "code": { "text": "zero" }, "valueQuantity": { "value": 0 } },
+    { "code": { "text": "underflow" }, "valueQuantity": { "value": 1e-400 } },
+    { "code": { "text": "long" }, "valueQuantity": { "value": 12345678901234567890.123456789 } },
+    { "code": { "text": "long, last digit" }, "valueQuantity": { "value": 12345678901234567890.123456788 } },
+    { "code": { "text": "integer" }, "valueInteger": -0 },
+    { "code": { "text": "string" }, "valueString": "0" },
+    { "code": { "text": "sampled" }, "valueSampledData": { "origin": { "value": 1E+2 }, "period": 1e2, "dimensions": 1 } }
+  ]
+}`
+/** A decimal that overflows a double: `JSON.parse` and `parseFhirJson()` both read it as `Infinity`. */
+const OVERFLOW = `{
+  "resourceType": "Observation",
+  "status": "final",
+  "code": { "text": "Overflow" },
+  "valueQuantity": { "value": 1e999 }
+}`
+const SEQUENCE = `{
+  "resourceType": "MolecularSequence",
+  "id": "sequence",
+  "coordinateSystem": 0,
+  "quality": [{ "type": "snp", "roc": { "precision": [0.50, 0.5, 1e0, 0.25] } }]
+}`
+
+const DECIMAL_EXPRESSIONS = [
+  // A row holds the number, as the engine's does.
+  'value.ofType(Quantity).value',
+  'component.value.ofType(Quantity).value',
+  'component.value.ofType(SampledData).period',
+  `extension('${SCORE_URL}').value.ofType(decimal)`,
+  'extension.value',
+  // Text
+  'value.ofType(Quantity).value.toString()',
+  'referenceRange.first().low.value.toString()',
+  'referenceRange.first().high.value.toString()',
+  'component.value.ofType(SampledData).period.first().toString()',
+  'component.value.ofType(SampledData).origin.value.first().toString()',
+  `extension('${SCORE_URL}').value.ofType(decimal).toString()`,
+  'component.value.ofType(Quantity).value.select(toString())',
+  "component.value.ofType(Quantity).value.select('<' & toString() & '>')",
+  // Equality
+  'component[0].value.ofType(Quantity).value = component[1].value.ofType(Quantity).value',
+  'component[0].value.ofType(Quantity).value != component[1].value.ofType(Quantity).value',
+  'component[1].value.ofType(Quantity).value = component[2].value.ofType(Quantity).value',
+  'component[3].value.ofType(Quantity).value = component[4].value.ofType(Quantity).value',
+  'value.ofType(Quantity).value = 80.5',
+  '80.5 = value.ofType(Quantity).value',
+  'value.ofType(Quantity).value != 80.5',
+  'component.value.ofType(Quantity).value = component.value.ofType(Quantity).value',
+  'component.value.ofType(Quantity).value.where($this = 0.1)',
+  'component.value.ofType(Quantity).value.where($this != 0.1)',
+  'component.value.ofType(Quantity).value.where($this = %resource.component[2].value.ofType(Quantity).value)',
+  'component.value.ofType(Quantity).value.select($this = 2)',
+  // A decimal and an Integer
+  'component.value.ofType(integer) = component[3].value.ofType(Quantity).value',
+  'component.value.ofType(integer) = component[4].value.ofType(Quantity).value',
+  'component.value.ofType(integer).first() < value.ofType(Quantity).value',
+  'component.value.ofType(integer).first() in component.value.ofType(Quantity).value',
+  'component.value.ofType(Quantity).value contains component.value.ofType(integer).first()',
+  'component.value.ofType(integer) | component.value.ofType(Quantity).value',
+  // A decimal and a string are never equal
+  'component.value.ofType(Quantity).value | component.value.ofType(string)',
+  'component.value.ofType(string).first() in component.value.ofType(Quantity).value',
+  // Order
+  'component[0].value.ofType(Quantity).value > component[1].value.ofType(Quantity).value',
+  'component[0].value.ofType(Quantity).value >= component[1].value.ofType(Quantity).value',
+  'component[0].value.ofType(Quantity).value < component[1].value.ofType(Quantity).value',
+  'component[1].value.ofType(Quantity).value <= component[2].value.ofType(Quantity).value',
+  'value.ofType(Quantity).value > 80.5',
+  'value.ofType(Quantity).value >= 80.5',
+  'referenceRange.first().low.value < referenceRange.first().high.value',
+  'component.value.ofType(Quantity).value.where($this > 0.1)',
+  // Membership and duplicates
+  '0.1 in component.value.ofType(Quantity).value',
+  'component.value.ofType(Quantity).value contains 2',
+  'component[2].value.ofType(Quantity).value in component.value.ofType(Quantity).value.take(2)',
+  'component.value.ofType(Quantity).value.distinct()',
+  'component.value.ofType(Quantity).value.distinct().count()',
+  'component[3].value.ofType(Quantity).value | component[4].value.ofType(Quantity).value',
+  '(component[4].value.ofType(Quantity).value | component[3].value.ofType(Quantity).value).single().toString()',
+  'component.value.ofType(Quantity).value.union(value.ofType(Quantity).value)',
+  'component.value.ofType(Quantity).value.combine(value.ofType(Quantity).value)',
+  // Through the rules that pass a value on
+  'iif(true, value.ofType(Quantity).value).toString()',
+  "iif(status = 'final', value.ofType(Quantity).value, referenceRange.first().low.value).toString()",
+  "defineVariable('v', value.ofType(Quantity).value).select(%v.toString())",
+  "defineVariable('v', value.ofType(Quantity).value).select(%v)",
+  'component.value.ofType(Quantity).select(value).first().toString()',
+  'component.value.ofType(Quantity).value.last().toString()',
+  'component.value.ofType(Quantity).value.skip(2).first().toString()',
+  'component.value.ofType(Quantity).value.exists($this > 1)',
+  'component.value.ofType(Quantity).value.all($this > 0.05)',
+  // A native function gets numbers, and what it returns has no text.
+  'value.ofType(Quantity).value.given()',
+  'status.given(%resource.value.ofType(Quantity).value)',
+  'value.ofType(Quantity).value.given(%resource.referenceRange.first().high.value)',
+  'value.ofType(Quantity).value.anything()',
+  'value.ofType(Quantity).value.half().toString()',
+  'value.ofType(Quantity).value.half() < value.ofType(Quantity).value',
+  'component.value.ofType(integer).between(%resource.component[1].value.ofType(Quantity).value, %resource.value.ofType(Quantity).value)',
+]
+
 /** One column of one class, so an expression that throws does not hide the others. */
 function single(
   type: string,
@@ -209,6 +350,15 @@ function single(
           signature: { result: { types: ['System.Integer'] } },
           fn: (input: unknown[], low: unknown[], high: unknown[]) =>
             input.filter(value => (value as number) >= (low[0] as number) && (value as number) <= (high[0] as number)),
+        },
+        // What a native function is given, focus and argument: a decimal arrives as a number.
+        given: {
+          maxArity: 1,
+          fn: (input: unknown[], ...args: unknown[][]) => [...input, ...args.flat()].map(value => typeof value),
+        },
+        half: {
+          signature: { result: { types: ['System.Decimal'] } },
+          fn: (input: unknown[]) => input.map(value => (value as number) / 2),
         },
         // A host function may return nested arrays and nulls; the result is flattened as a collection.
         nested: { fn: (input: unknown[]) => [input, [null, ['x', undefined]]] },
@@ -510,14 +660,89 @@ describe('precompiled columns give the engine result', () => {
     expect(outcome(precompiled.Row, observations)).toEqual(outcome(engine.Row, observations))
   })
 
-  // The documented difference: only the engine reads the text parseFhirJson() keeps beside a number.
-  it('reads a decimal as the number JSON.parse gives', () => {
-    const { engine, precompiled } = both(single('Observation', 'value.ofType(Quantity).value.toString()'))
-    const text =
-      '{"resourceType":"Observation","status":"final","code":{"text":"Weight"},"valueQuantity":{"value":80.50}}'
-    expect(outcome(precompiled.Row, JSON.parse(text))).toEqual(outcome(engine.Row, JSON.parse(text)))
-    expect(outcome(engine.Row, parseFhirJson(text))).toEqual({ value: ['80.50'] })
-    expect(outcome(precompiled.Row, parseFhirJson(text))).toEqual({ value: ['80.5'] })
+  describe.each([
+    ['JSON.parse', MEASURED, JSON.parse],
+    ['parseFhirJson', MEASURED, parseFhirJson],
+    ['JSON.parse, at the edges of a double', EXTREME, JSON.parse],
+    ['parseFhirJson, at the edges of a double', EXTREME, parseFhirJson],
+  ] as const)('a decimal read by %s', (_name, text, read) => {
+    it.each(DECIMAL_EXPRESSIONS)('%s', expression => {
+      const { engine, precompiled } = both(single('Observation', expression))
+      const input = read(text) as unknown
+      expect(outcome(precompiled.Row, input)).toEqual(outcome(engine.Row, input))
+    })
+  })
+
+  it.each(['quality.roc.precision', 'quality.roc.precision.select(toString())', 'quality.roc.precision.distinct()'])(
+    'a decimal element that repeats: %s',
+    expression => {
+      const { engine, precompiled } = both(single('MolecularSequence', expression))
+      for (const read of [JSON.parse, parseFhirJson]) {
+        const input = read(SEQUENCE) as unknown
+        expect(outcome(precompiled.Row, input)).toEqual(outcome(engine.Row, input))
+      }
+    }
+  )
+
+  // The documented difference: the engine reads the kept text of a number that an array holds
+  // directly, where the array is an env value or what a native host function returns.
+  it('reads a number that an env or host function array holds as the JavaScript number', () => {
+    const { engine, precompiled } = both(lib => {
+      const fp = new lib.FhirPathEngine({
+        model: lib.r4Model,
+        env: { limits: parseFhirJson('[1.50]') as number[] },
+        functions: {
+          doses: {
+            signature: { result: { types: ['System.Decimal'] } },
+            fn: () => parseFhirJson('[2.50]') as number[],
+          },
+        },
+      })
+      class Row extends fp.defineView('Patient', { callerEnv: { ranges: { type: 'Range' } } }) {
+        limit = this.column('%limits.first().toString()')
+        dose = this.column('doses().first().toString()')
+        // A number inside an object of the array has a holder, so both sides read its text.
+        inside = this.column('%ranges.low.value.first().toString()')
+      }
+      return { Row }
+    })
+    const options = { env: { ranges: parseFhirJson('[{ "low": { "value": 3.50 } }]') as object[] } }
+    expect(outcome(engine.Row, amy, options)).toEqual({ limit: '1.50', dose: '2.50', inside: '3.50' })
+    expect(outcome(precompiled.Row, amy, options)).toEqual({ limit: '1.5', dose: '2.5', inside: '3.50' })
+  })
+
+  // The documented difference: the engine gives a decimal that no double holds no type.
+  it.each([
+    ['value.ofType(Quantity).value', { value: [Infinity] }, { value: [Infinity] }],
+    ['value.ofType(Quantity).value.toString()', { value: ['Infinity'] }, { value: [] }],
+    ['value.ofType(Quantity).value = value.ofType(Quantity).value', { value: [true] }, { value: [false] }],
+  ])('reads a decimal that overflows a double as Infinity: %s', (expression, compiled, interpreted) => {
+    const { engine, precompiled } = both(single('Observation', expression))
+    for (const read of [JSON.parse, parseFhirJson]) {
+      expect(outcome(precompiled.Row, read(OVERFLOW))).toEqual(compiled)
+      expect(outcome(engine.Row, read(OVERFLOW))).toEqual(interpreted)
+    }
+  })
+
+  // The text is what differs between the two readings, so these results show it was read.
+  it.each([
+    ['value.ofType(Quantity).value', [80.5], [80.5]],
+    ['value.ofType(Quantity).value.toString()', ['80.5'], ['80.50']],
+    ['referenceRange.first().low.value.toString()', ['50'], ['50']],
+    ['referenceRange.first().high.value.toString()', ['90'], ['90.0']],
+    ['component.value.ofType(Quantity).value.distinct().count()', [2], [3]],
+    ['component[0].value.ofType(Quantity).value = component[1].value.ofType(Quantity).value', [true], [false]],
+    ['component[0].value.ofType(Quantity).value > component[1].value.ofType(Quantity).value', [false], [true]],
+    ['component[1].value.ofType(Quantity).value = component[2].value.ofType(Quantity).value', [true], [true]],
+    [
+      'value.ofType(Quantity).value.given(%resource.referenceRange.first().low.value)',
+      ['number', 'number'],
+      ['number', 'number'],
+    ],
+  ])('a decimal as parseFhirJson() kept it: %s', (expression, parsed, kept) => {
+    const { precompiled } = both(single('Observation', expression))
+    expect(outcome(precompiled.Row, JSON.parse(MEASURED))).toEqual({ value: parsed })
+    expect(outcome(precompiled.Row, parseFhirJson(MEASURED))).toEqual({ value: kept })
   })
 
   it.each([
@@ -764,6 +989,95 @@ function library(lib: Lib) {
   }
   return { ConceptDto, CodingDto, QuantityDto, ResourceRow, ObservationRow, WeightRow }
 }
+
+/** Classes whose columns hand a decimal on: through a registered column, a var, and a base. */
+function measures(lib: Lib) {
+  const engine = new lib.FhirPathEngine({
+    model: lib.r4Model,
+    functions: { kind: { fn: (input: unknown[]) => input.map(value => typeof value) } },
+  })
+  class DecimalDto extends engine.defineDto('decimal') {
+    written = this.column('toString()')
+    same = this.column('$this')
+  }
+  class QuantityDto extends engine.defineDto('Quantity') {
+    number = this.column('value')
+    text = this.column('number().toString()')
+  }
+  const fp = engine.register(DecimalDto, QuantityDto)
+  class MeasureRow extends fp.defineView('Observation', {
+    vars: { quantity: 'value.ofType(Quantity)', amount: '%quantity.value' },
+  }) {
+    amount = this.column('%amount')
+    amountText = this.column('%amount.toString()')
+    number = this.column('%quantity.number()')
+    numberText = this.column('%quantity.number().toString()')
+    text = this.column('%quantity.text()')
+    written = this.column('%amount.written()')
+    same = this.column('%amount.same()')
+    kind = this.column('%quantity.number().kind()')
+    high = this.column('referenceRange.first().high.value')
+    parts = this.column('component.value.ofType(Quantity).number()', { collection: true })
+    distinct = this.column('component.value.ofType(Quantity).number().distinct().count()')
+  }
+  class RangeRow extends fp.defineView('Observation', { base: MeasureRow }) {
+    // Redeclared with a column that holds no decimal, and with another that holds one.
+    override amount = this.column('%rowTotal')
+    override number = this.column('referenceRange.first().low.value')
+  }
+  return { DecimalDto, QuantityDto, MeasureRow, RangeRow }
+}
+
+describe('precompiled classes hand a decimal on as the engine does', () => {
+  const { engine, precompiled } = both(measures)
+
+  it.each([
+    ['JSON.parse', JSON.parse],
+    ['parseFhirJson', parseFhirJson],
+  ] as const)('read by %s', (_name, read) => {
+    for (const text of [MEASURED, EXTREME]) {
+      const input = read(text) as unknown
+      expect(outcome(precompiled.MeasureRow, input)).toEqual(outcome(engine.MeasureRow, input))
+      expect(outcome(precompiled.RangeRow, [input, input])).toEqual(outcome(engine.RangeRow, [input, input]))
+    }
+    const measured = read(MEASURED) as { valueQuantity: unknown; component: { valueQuantity?: unknown }[] }
+    const quantities = [measured.valueQuantity, ...measured.component.map(part => part.valueQuantity ?? {})]
+    expect(outcome(precompiled.QuantityDto, quantities)).toEqual(outcome(engine.QuantityDto, quantities))
+    const numbers = read('[1.50, 2.0, 0.10, 3]') as unknown
+    expect(outcome(precompiled.DecimalDto, numbers)).toEqual(outcome(engine.DecimalDto, numbers))
+  })
+
+  // The documented difference: the engine reads the root of a datatype DTO's own from() without the model.
+  it('reads negative zero in a decimal element as zero, also where the engine reads an Integer', () => {
+    const quantity = { value: -0 }
+    const observation = { resourceType: 'Observation', status: 'final', code: {}, valueQuantity: quantity }
+    expect(outcome(engine.MeasureRow, observation)).toMatchObject({ number: 0 })
+    expect(outcome(precompiled.MeasureRow, observation)).toMatchObject({ number: 0 })
+    expect(outcome(engine.QuantityDto, quantity)).toEqual({ number: -0, text: '0' })
+    expect(outcome(precompiled.QuantityDto, quantity)).toEqual({ number: 0, text: '0' })
+  })
+
+  it('a row holds the number, and a column that calls the column reads the text', () => {
+    expect(outcome(precompiled.MeasureRow, parseFhirJson(MEASURED))).toEqual({
+      amount: 80.5,
+      amountText: '80.50',
+      number: 80.5,
+      numberText: '80.50',
+      text: '80.50',
+      written: '80.50',
+      same: 80.5,
+      kind: 'number',
+      high: 90,
+      parts: [0.1, 0.1, 0.1, 2, 2],
+      distinct: 3,
+    })
+    expect(outcome(precompiled.RangeRow, parseFhirJson(MEASURED))).toMatchObject({ amount: 1, number: 50 })
+    expect(outcome(precompiled.QuantityDto, parseFhirJson('{ "value": 80.50 }'))).toEqual({
+      number: 80.5,
+      text: '80.50',
+    })
+  })
+})
 
 describe('precompiled classes', () => {
   const { engine, precompiled, code } = both(library)

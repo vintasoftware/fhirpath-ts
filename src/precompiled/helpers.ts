@@ -6,10 +6,19 @@
  * of the same name gives for those types, and throws the same error class.
  * Messages name functions and counts, never a value.
  *
+ * A decimal is the exception to "the JSON values themselves": `decimals()`
+ * reads one whose text `parseFhirJson()` kept as the interpreter's `Decimal`,
+ * and any other as its number. The compiler gives `sameDecimal` and
+ * `orderDecimal` to the helpers that compare such values, and `numbers()`
+ * turns them back where the interpreter does: in a row and in what a native
+ * host function receives.
+ *
  * Every export stands alone, so a bundle keeps only the helpers its columns
- * use.
+ * use, and `Decimal` only when a column reads a decimal element.
  */
 import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
+import { Decimal } from '../values/decimal.ts'
+import { jsonValue } from '../values/json-numbers.ts'
 
 type Items = readonly unknown[]
 type Tri = boolean | undefined
@@ -40,8 +49,74 @@ export function nav(items: Items, name: string): unknown[] {
   return out
 }
 
-/** A choice element of each item: the first of `keys` the item holds. */
-export function choice(items: Items, keys: readonly string[]): unknown[] {
+/** A decimal is never negative zero in the interpreter, which holds it as a `Decimal`. */
+function unsigned(value: unknown): unknown {
+  return value === 0 ? 0 : value
+}
+
+/**
+ * `nav()` for a decimal element. A number whose text `parseFhirJson()` kept
+ * reads as the Decimal of that text, which is how the interpreter reads the
+ * element (`jsonValue`); any other number stays as it is.
+ */
+export function decimals(items: Items, name: string): unknown[] {
+  const out: unknown[] = []
+  for (const item of items) {
+    if (typeof item !== 'object' || item === null) {
+      continue
+    }
+    const value = (item as Record<string, unknown>)[name]
+    if (Array.isArray(value)) {
+      for (let index = 0; index < value.length; index++) {
+        push(out, unsigned(jsonValue(value, index)))
+      }
+    } else {
+      push(out, unsigned(jsonValue(item, name)))
+    }
+  }
+  return out
+}
+
+/** A number as the interpreter compares it: a kept decimal, or the Decimal of a JSON number. */
+function decimalOf(value: unknown): Decimal | undefined {
+  return value instanceof Decimal ? value : typeof value === 'number' ? Decimal.fromNumber(value) : undefined
+}
+
+/**
+ * `=` between two values, where either may be a kept decimal. Two values with
+ * no kept decimal compare as every other helper compares them.
+ */
+export function sameDecimal(a: unknown, b: unknown): boolean {
+  if (!(a instanceof Decimal) && !(b instanceof Decimal)) {
+    return deepEqual(a, b)
+  }
+  const left = decimalOf(a)
+  const right = decimalOf(b)
+  return left !== undefined && right !== undefined && left.equals(right)
+}
+
+/** The sign of a comparison between two numbers, where either may be a kept decimal. */
+export function orderDecimal(a: unknown, b: unknown): number {
+  if (a instanceof Decimal || b instanceof Decimal) {
+    const left = decimalOf(a)
+    const right = decimalOf(b)
+    if (left !== undefined && right !== undefined) {
+      return left.compare(right)
+    }
+  }
+  return natural(a, b)
+}
+
+/** The items as a row holds them and a native host function receives them: a kept decimal as its number. */
+export function numbers(items: Items): unknown[] {
+  return items.map(item => (item instanceof Decimal ? item.toNumber() : item))
+}
+
+/**
+ * A choice element of each item: the first of `keys` the item holds.
+ * `decimal` is the key of the decimal type among them.
+ */
+export function choice(items: Items, keys: readonly string[], decimal?: string): unknown[] {
   const out: unknown[] = []
   for (const item of items) {
     if (typeof item !== 'object' || item === null) {
@@ -50,7 +125,7 @@ export function choice(items: Items, keys: readonly string[]): unknown[] {
     for (const key of keys) {
       const value = (item as Record<string, unknown>)[key]
       if (value !== undefined && value !== null) {
-        push(out, value)
+        push(out, key === decimal ? unsigned(value) : value)
         break
       }
     }
@@ -164,8 +239,13 @@ export function implies(left: Tri, right: () => Tri): Tri {
   return other === true ? true : undefined
 }
 
+/** How two items compare for equality. The compiler passes `sameDecimal` where an operand is a decimal. */
+type Same = (a: unknown, b: unknown) => boolean
+
+const identical: Same = (a, b) => a === b
+
 /** `=` between collections of strings, booleans, and numbers. */
-export function equal(left: Items, right: Items): Tri {
+export function equal(left: Items, right: Items, same: Same = identical): Tri {
   if (left.length === 0 || right.length === 0) {
     return undefined
   }
@@ -173,7 +253,7 @@ export function equal(left: Items, right: Items): Tri {
     return false
   }
   for (let index = 0; index < left.length; index++) {
-    if (left[index] !== right[index]) {
+    if (!same(left[index], right[index])) {
       return false
     }
   }
@@ -181,11 +261,11 @@ export function equal(left: Items, right: Items): Tri {
 }
 
 /** `=` between a collection and one string, boolean, or number. */
-export function equalTo(items: Items, value: unknown): Tri {
+export function equalTo(items: Items, value: unknown, same: Same = identical): Tri {
   if (items.length === 0) {
     return undefined
   }
-  return items.length === 1 && items[0] === value
+  return items.length === 1 && same(items[0], value)
 }
 
 function deepEqual(a: unknown, b: unknown): boolean {
@@ -221,10 +301,18 @@ export function deepEqualAll(left: Items, right: Items): Tri {
 }
 
 /** Duplicate elimination with `=` semantics, for strings, booleans, numbers, and complex values. */
-export function distinct(items: Items): unknown[] {
+export function distinct(items: Items, same?: Same): unknown[] {
+  const out: unknown[] = []
+  if (same !== undefined) {
+    for (const item of items) {
+      if (!out.some(other => same(other, item))) {
+        out.push(item)
+      }
+    }
+    return out
+  }
   const seen = new Set<unknown>()
   const objects: unknown[] = []
-  const out: unknown[] = []
   for (const item of items) {
     if (typeof item === 'object') {
       if (objects.some(other => deepEqual(other, item))) {
@@ -242,8 +330,8 @@ export function distinct(items: Items): unknown[] {
 }
 
 /** The `|` operator and `union()`. */
-export function union(left: Items, right: Items): unknown[] {
-  return distinct([...left, ...right])
+export function union(left: Items, right: Items, same?: Same): unknown[] {
+  return distinct([...left, ...right], same)
 }
 
 /** `first()` of a union: no item is compared, because the first one always stays. */
@@ -252,7 +340,7 @@ export function firstOf(left: Items, right: Items): unknown[] {
 }
 
 /** `in`: whether the single left item is among the right items. */
-export function isIn(left: Items, right: Items): Tri {
+export function isIn(left: Items, right: Items, same: Same = deepEqual): Tri {
   if (left.length === 0) {
     return undefined
   }
@@ -260,36 +348,41 @@ export function isIn(left: Items, right: Items): Tri {
     throw new FhirPathRuntimeError("The left operand of 'in' must have at most one item")
   }
   const item = left[0]
-  return typeof item === 'object' ? right.some(other => deepEqual(other, item)) : right.includes(item)
+  return right.some(other => same(other, item))
+}
+
+/** The sign of a comparison between two values. The compiler passes `orderDecimal` where an operand is a decimal. */
+type Order = (a: unknown, b: unknown) => number
+
+/** The order of two strings or two JSON numbers. */
+function natural(a: unknown, b: unknown): number {
+  return (a as string) < (b as string) ? -1 : (a as string) > (b as string) ? 1 : 0
 }
 
 /** The sign of a comparison between two singletons of one kind, strings or numbers; undefined when either is empty. */
-function compare(left: Items, right: Items): number | undefined {
-  const a = single(left) as string | undefined
-  const b = single(right) as string | undefined
-  if (a === undefined || b === undefined) {
-    return undefined
-  }
-  return a < b ? -1 : a > b ? 1 : 0
+function compare(left: Items, right: Items, order: Order): number | undefined {
+  const a = single(left)
+  const b = single(right)
+  return a === undefined || b === undefined ? undefined : order(a, b)
 }
 
-export function lt(left: Items, right: Items): Tri {
-  const sign = compare(left, right)
+export function lt(left: Items, right: Items, order: Order = natural): Tri {
+  const sign = compare(left, right, order)
   return sign === undefined ? undefined : sign < 0
 }
 
-export function gt(left: Items, right: Items): Tri {
-  const sign = compare(left, right)
+export function gt(left: Items, right: Items, order: Order = natural): Tri {
+  const sign = compare(left, right, order)
   return sign === undefined ? undefined : sign > 0
 }
 
-export function le(left: Items, right: Items): Tri {
-  const sign = compare(left, right)
+export function le(left: Items, right: Items, order: Order = natural): Tri {
+  const sign = compare(left, right, order)
   return sign === undefined ? undefined : sign <= 0
 }
 
-export function ge(left: Items, right: Items): Tri {
-  const sign = compare(left, right)
+export function ge(left: Items, right: Items, order: Order = natural): Tri {
+  const sign = compare(left, right, order)
   return sign === undefined ? undefined : sign >= 0
 }
 

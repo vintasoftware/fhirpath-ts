@@ -19,7 +19,15 @@ import type { AstNode } from '../parser/ast.ts'
 import { parse } from '../parser/parser.ts'
 import { unsatisfiedInput } from '../values/type-compat.ts'
 import { typeLocalName } from '../values/typed-value.ts'
-import { compileCriteria, compileExpression, type HostCall, type Unit, Unsupported, type Value } from './expression.ts'
+import {
+  compileCriteria,
+  compileExpression,
+  type HostCall,
+  mayBeDecimal,
+  type Unit,
+  Unsupported,
+  type Value,
+} from './expression.ts'
 
 /** The local name a compiled module binds each runtime helper to. */
 export const HELPER_PREFIX = '$fp_'
@@ -41,6 +49,12 @@ export interface CompiledClass {
   helpers: string[]
   /** The code of every var and column the class has, inherited ones included, by member name. */
   members: ReadonlyMap<string, string>
+  /**
+   * The columns whose values may hold a kept decimal (see `decimals` in
+   * `src/precompiled/helpers.ts`), inherited ones included. A row holds such a
+   * column's numbers; a call to it gets the values as it read them.
+   */
+  kept: ReadonlySet<string>
   /** How many vars the class has, its base's included. */
   vars: number
   /** The classes that must be compiled too for this one to run: its base and the DTOs its columns call. */
@@ -118,19 +132,27 @@ export class DtoCompiler {
     const helpers = new Set<string>()
     const constants = new Map<string, string>()
     const members = new Map<string, string>()
+    const kept = new Set<string>()
+    const keptVars: boolean[] = []
     forEachDtoExpression(cls, undefined, expression => {
       const position = expression.member.startsWith('vars.') ? varNames.indexOf(expression.member.slice(5)) : -1
-      const { code, result, refusal } = this.compileMember(cls, definition, model, expression, {
+      const { code, result, refusal, carried } = this.compileMember(cls, definition, model, expression, {
         helpers,
         constants,
         boundVars: expression.column === undefined ? position : varNames.length,
         varNames,
+        keptVars,
         subtypesOf,
       })
       if (code === undefined) {
         unsupported.push({ dto: cls.name, member: expression.member, expression: expression.expression, ...refusal })
       } else {
         members.set(expression.member, code)
+      }
+      if (expression.column === undefined) {
+        keptVars[position] = carried
+      } else if (carried && !('test' in expression.column)) {
+        kept.add(expression.member)
       }
       return result
     })
@@ -159,17 +181,30 @@ export class DtoCompiler {
     const ownColumns = Object.keys(definition.columns).filter(
       name => base?.compiled?.members.get(name) !== members.get(name)
     )
+    // A row holds numbers, so a column that may hold a kept decimal has a row
+    // form. A column the base gives a row form already needs none here unless
+    // this class redeclares it.
+    const ownRows = [...kept].filter(name => ownColumns.includes(name) || base?.compiled?.kept.has(name) !== true)
+    if (ownRows.length > 0) {
+      helpers.add('numbers')
+    }
     const declarations = ['E = $.e', 'F = $.f', ...[...constants].map(([source, name]) => `${name} = ${source}`)]
     const parts = [
       `root: ${JSON.stringify(rootOf(definition.resource, subtypesOf(rootType), subtypesOf(resourceType)))}`,
       ...(ownVars.length > 0 ? [`vars: [\n${ownVars.join(',\n')}\n]`] : []),
       `columns: {\n${ownColumns.map(name => `${JSON.stringify(name)}: ${members.get(name)}`).join(',\n')}\n}`,
+      ...(ownRows.length > 0
+        ? [
+            `rows: {\n${ownRows.map(name => `${JSON.stringify(name)}: (a, c) => ${HELPER_PREFIX}numbers($.s()${property(name)}(a, c))`).join(',\n')}\n}`,
+          ]
+        : []),
     ]
     return {
       compiled: {
         code: `$ => {\nconst ${declarations.join(', ')};\nreturn {\n${parts.join(',\n')}\n};\n}`,
         helpers: [...helpers].sort(),
         members,
+        kept,
         vars: varNames.length,
         needs: [...(definition.base === undefined ? [] : [definition.base]), ...(this.called.get(cls) ?? [])],
       },
@@ -187,27 +222,34 @@ export class DtoCompiler {
       constants: Map<string, string>
       boundVars: number
       varNames: string[]
+      /** By var position: whether the var may hold a kept decimal. */
+      keptVars: readonly boolean[]
       subtypesOf: Unit['subtypesOf']
     }
   ): {
     code?: string
     refusal: { reason: string; span: SourceSpan | undefined }
     result: { types: string[] | undefined; single: boolean | undefined; ordered: boolean | undefined }
+    /** Whether the member's values may hold a kept decimal. */
+    carried: boolean
   } {
     const unknown = { types: undefined, single: undefined, ordered: undefined }
     let ast: AstNode
     try {
       ast = parse(expression.expression)
     } catch (error) {
-      return { refusal: { reason: (error as Error).message, span: undefined }, result: unknown }
+      return { refusal: { reason: (error as Error).message, span: undefined }, result: unknown, carried: false }
     }
     const { diagnostics, result, states } = analyzeAstStates(ast, expression.options)
     const error = diagnostics.find(diagnostic => diagnostic.severity === 'error')
     if (error !== undefined) {
-      return { refusal: { reason: `the checker reports: ${error.message}`, span: error.span }, result }
+      const reason = `the checker reports: ${error.message}`
+      return { refusal: { reason, span: error.span }, result, carried: false }
     }
     const declared: string[] = []
     let locals = 0
+    // A column called on decimals gets them as its caller read them.
+    let carried = mayBeDecimal(states.get(ast)?.input.types)
     const unit: Unit = {
       model,
       subtypesOf: shared.subtypesOf,
@@ -230,6 +272,10 @@ export class DtoCompiler {
       },
       external: (name, span) => this.external(definition, name, span, shared, unit),
       host: (node, input) => this.host(cls, definition, model, node, input.types),
+      carried: () => carried,
+      carry: () => {
+        carried = true
+      },
     }
     try {
       const column = expression.column
@@ -237,13 +283,14 @@ export class DtoCompiler {
         column !== undefined && 'test' in column ? compileCriteria(ast, unit, 'a') : compileExpression(ast, unit, 'a')
       const code =
         declared.length === 0 ? `(a, c) => ${body}` : `(a, c) => {\nlet ${declared.join(', ')};\nreturn ${body};\n}`
-      return { code, refusal: { reason: '', span: undefined }, result }
+      return { code, refusal: { reason: '', span: undefined }, result, carried: carried && mayBeDecimal(result.types) }
     } catch (error) {
       /* v8 ignore next 3 -- the compiler throws nothing else */
       if (!(error instanceof Unsupported)) {
         throw error
       }
-      return { refusal: { reason: `the compiler does not translate ${error.message}`, span: error.span }, result }
+      const reason = `the compiler does not translate ${error.message}`
+      return { refusal: { reason, span: error.span }, result, carried: false }
     }
   }
 
@@ -252,11 +299,14 @@ export class DtoCompiler {
     definition: DtoDefinition,
     name: string,
     span: SourceSpan,
-    shared: { boundVars: number; varNames: string[] },
+    shared: { boundVars: number; varNames: string[]; keptVars: readonly boolean[] },
     unit: Unit
   ): Value {
     const position = shared.varNames.indexOf(name)
     if (position !== -1 && position < shared.boundVars) {
+      if (shared.keptVars[position] === true) {
+        unit.carry()
+      }
       return { items: `c.v[${position}]` }
     }
     if (name === 'rowIndex') {

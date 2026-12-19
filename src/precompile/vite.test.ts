@@ -290,6 +290,46 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     expect(compiled.code).not.toContain('evaluateNode')
   })
 
+  // A DTO module reads `parseFhirJson` from the runtime and any other module from the engine
+  // entry point. Both must record a number's text where the compiled column looks for it.
+  it('reads the text parseFhirJson() keeps, from a DTO module and from another module', async () => {
+    const text = '{"resourceType":"Observation","status":"final","code":{},"valueQuantity":{"value":80.50}}'
+    const directory = project({
+      'weight.dto.ts': [
+        "import { parseFhirJson } from 'fhirpath-ts'",
+        "import { r4 } from 'fhirpath-ts/r4'",
+        '',
+        "export class WeightRow extends r4.defineView('Observation') {",
+        "  text = this.column('value.ofType(Quantity).value.toString()')",
+        "  value = this.column('value.ofType(Quantity).value')",
+        '}',
+        '',
+        'export const parsed = (text: string): WeightRow => WeightRow.from(parseFhirJson(text))',
+      ].join('\n'),
+      'main.ts': [
+        "import { parseFhirJson } from 'fhirpath-ts'",
+        '',
+        "import { parsed, WeightRow } from './weight.dto.ts'",
+        '',
+        'export function rows(): unknown[] {',
+        `  const text = ${JSON.stringify(text)}`,
+        '  return [parsed(text), WeightRow.from(parseFhirJson(text)), WeightRow.from(JSON.parse(text))].map(row => ({ ...row }))',
+        '}',
+      ].join('\n'),
+    })
+    const interpreted = await bundle(directory, false)
+    const compiled = await bundle(directory)
+
+    expect(compiled.rows).toEqual(interpreted.rows)
+    expect(compiled.rows).toEqual([
+      { text: '80.50', value: 80.5 },
+      { text: '80.50', value: 80.5 },
+      { text: '80.5', value: 80.5 },
+    ])
+    expect(compiled.code).not.toContain('evaluateNode')
+    expect(compiled.code).not.toContain('tokenize')
+  })
+
   it('leaves other modules and other imports alone', async () => {
     const plugin = precompileDtos({ dtos: '*.dto.ts' })
     const context = { resolve: () => Promise.resolve({ id: '/resolved' }) } as never

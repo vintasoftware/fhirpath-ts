@@ -567,9 +567,11 @@ resolves to the package's `DtoBase`. This keeps an unrelated class's own
 
 `src/precompile` runs in the build and may import the analyzer and the engine.
 `src/precompiled` is what the bundle runs. It imports only `errors.ts`,
-`api/bundle.ts`, `api/column-shape.ts`, and `fhir/element-origin.ts` (for
-`isTypedValue`); an import of the parser, the evaluator, the analyzer, or a
-model puts them back into every precompiled bundle. `src/precompile/vite.test.ts` builds a project with Vite and fails
+`api/bundle.ts`, `api/column-shape.ts`, `api/parse-fhir-json.ts`,
+`fhir/element-origin.ts` (for `isTypedValue`), and, for decimals,
+`values/json-numbers.ts` and `values/decimal.ts`; an import of the parser, the
+evaluator, the analyzer, or a model puts them back into every precompiled
+bundle. `src/precompile/vite.test.ts` builds a project with Vite and fails
 when the engine is in the output.
 
 - The compiler emits JavaScript only for what the analyzer's per-node states
@@ -586,13 +588,21 @@ when the engine is in the output.
   Passing the text through is equal to the engine only while the engine
   returns a temporal as its text was written: `Temporal.zeroOffset` keeps a
   `+00:00` or `-00:00` offset, which would otherwise print as `Z`.
-- A decimal is read as its JavaScript number. That equals the engine's
-  `Decimal` for `JSON.parse` input. The runtime cannot read the text that
-  `parseFhirJson()` keeps beside a number, because a compiled collection holds
-  the values and not the objects they came from, so
-  `docs/precompiled-dtos.md` lists that input as a difference. The compiler
-  keeps a decimal apart from an Integer (`Kind`): a count or a position
-  refuses a decimal, because the engine throws on one.
+- A decimal element is read as the engine reads it (`decimals` in
+  `src/precompiled/helpers.ts`): the `Decimal` of the text `parseFhirJson()`
+  kept, or else the JavaScript number, which equals the engine's `Decimal` of
+  it. A value of kind `Decimal` is therefore a number or a `Decimal`, and a
+  rule that reads one handles both or refuses: equality and membership pass
+  `sameDecimal`, ordering passes `orderDecimal`, and `toString()` prints
+  either. A kept decimal turns back into its number where the engine unwraps
+  one (`numbers`): in a row, which is why the compiled output has `rows`
+  beside `columns` (a call to the column still gets the decimals), and in
+  what a native host function receives. `Unit.carry()` records where one can
+  enter a member, so only those members pay for the conversion. Only a helper
+  that a decimal column calls may import `Decimal`. The compiler keeps a
+  decimal apart from an Integer (`Kind`): a count or a position refuses a
+  decimal, because the engine throws on one. `docs/precompiled-dtos.md` lists
+  the decimals that still differ.
 - The build compiles every matched module or none (`precompileDtoModules`).
   Classes share engines and call each other's columns, so a build cannot run
   some on the engine and some on the runtime. The plugin points every matched
