@@ -82,14 +82,16 @@ export interface Unit {
    * that: a column of a DTO rooted at `Element` is called on strings,
    * decimals, and Quantities. Every rule that reads what a value is in JSON
    * (its kind, whether it is a primitive, whether it may be a decimal,
-   * whether `ofType()` keeps it) reads these types.
+   * whether `ofType()` keeps it) reads these types. A type that comes from a
+   * declaration (an env name's, a column call's) holds only where `external`
+   * and `host` check it.
    */
   possible: (types: readonly string[]) => readonly string[]
   states: Map<AstNode, NodeStates>
-  /** `%name`, when no `defineVariable()` binds it. */
-  external(name: string, span: SourceSpan): Value
-  /** A call to a function that is not built in. */
-  host(node: AstNode & { kind: 'call' }, input: StaticState): HostCall
+  /** `%name`, when no `defineVariable()` binds it, with the types the checker gives it. */
+  external(node: AstNode & { kind: 'external' }, types: readonly string[] | undefined): Value
+  /** A call to a function that is not built in, with the checker's states for it: its focus and what it yields. */
+  host(node: AstNode & { kind: 'call' }, states: NodeStates): HostCall
   /** Names a runtime helper and records that the class's module must import it. */
   helper(name: string): string
   /** A fresh local name. */
@@ -290,7 +292,7 @@ class Compiler {
         return this.special(node, frame)
       case 'external': {
         const bound = scope.get(node.name)
-        return bound === undefined ? this.unit.external(node.name, node.span) : { items: bound }
+        return bound === undefined ? this.unit.external(node, this.state(node).result.types) : { items: bound }
       }
       case 'dot': {
         const { left, right } = node
@@ -751,7 +753,7 @@ class Compiler {
     if (builtInFunctions.has(node.name)) {
       return refuse(arity === 0 ? '' : `with ${arity} argument${arity === 1 ? '' : 's'}`)
     }
-    const host = unit.host(node, input)
+    const host = unit.host(node, this.state(node))
     const args = node.args.map((_argument, index) => argumentItems(index))
     let callee = host.fn
     let subject = self()

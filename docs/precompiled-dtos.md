@@ -133,6 +133,27 @@ what a function computes, which is a System value. So is a resource's `id`. A
 compiled column is built for the DTO's root type, so a build refuses those
 calls. Root the DTO at the type the call holds.
 
+A declaration tells the checker what a value is, and the engine does not apply
+it to JSON. A column's `type` or `enum` types a call to the column, while the
+engine returns what the column's expression yields. So a build refuses a call
+to a column whose declared type does not cover its expression, such as
+`{ type: 'string' }` on `status.upper()`, which yields a `System.String`. Drop
+the option, or declare a type that covers the expression: `{ type: 'string' }`
+on `gender` compiles, because a code is a string. `envTypes` and a `callerEnv`
+declaration type an env name, while the engine types the value itself: a
+string, a Boolean, and a whole number as `System.String`, `System.Boolean`, and
+`System.Integer`, an object with a `resourceType` as that resource, and any
+other object as no type. An env value the class holds compiles when it has the
+type its declaration names, as `1` declared `System.Integer` does. A build sees
+only the declaration of a caller's env name. It compiles one declared as a
+resource type, `System.String`, `System.Boolean`, or `System.Integer`, and
+refuses one declared as a datatype, a FHIR primitive such as `string`, or
+`System.Decimal`, which a whole number does not match.
+
+When two registered DTOs have a column of the same name, the focus type picks
+the one a call runs, and an empty focus runs the first one registered. A build
+refuses the call when that first column yields a type the picked one does not.
+
 A refused column fails the build with its class, field, and the reason:
 
 ```text
@@ -165,9 +186,13 @@ types. These cases differ:
   `Infinity`. The engine gives that value no type: its `toString()` is empty
   and it equals nothing. A compiled column reads it as the number.
 - A datatype DTO's own `from()` reads its subject without the model on the
-  engine, so a whole number in a decimal element is an Integer there, and `-0`
-  stays `-0`. A compiled column reads the element as the model's decimal, which
-  has no negative zero, and gives `0`. A view gives `0` on both.
+  engine: the subject has no type there and its elements are System values. So
+  `$this.ofType(HumanName)` is empty and `family.ofType(System.String)` keeps
+  the name, where a compiled column reads the model's types and answers the
+  other way. A whole number in a decimal element is an Integer there, and `-0`
+  stays `-0`; a compiled column reads the element as the model's decimal, which
+  has no negative zero, and gives `0`. A view, and a call to the DTO's column,
+  give the model's answers on both.
 - An element that has only its `_name` sibling, with no value, is absent. The
   engine reads it as a valueless primitive that carries extensions.
 - A view on an abstract type such as `Resource` projects a subject whose
