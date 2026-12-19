@@ -67,6 +67,7 @@ interface EngineOptions {
 interface DtoOptions {
   base?: DtoClass
   env?: Record<string, unknown>
+  vars?: Record<string, unknown>
   [option: string]: unknown
 }
 
@@ -80,6 +81,8 @@ interface Base {
   fhirType: string
   /** The class's own env over its base's, with bare names. */
   env: Record<string, unknown>
+  /** The names of its base's vars and its own, bare. */
+  vars: string[]
   base: DtoClass | undefined
 }
 
@@ -192,6 +195,7 @@ function createDtoBase(engine: FhirPathEngine, kind: DtoKind, fhirType: string, 
     kind,
     fhirType,
     env: { ...inherited?.env, ...bareKeys(options.env) },
+    vars: [...(inherited?.vars ?? []), ...Object.keys(bareKeys(options.vars))],
     base: options.base,
   })
   return base as unknown as DtoClass
@@ -298,6 +302,7 @@ interface Plan {
   cls: DtoClass
   columns: PlannedColumn[]
   vars: readonly CompiledColumn[]
+  varNames: readonly string[]
   functions: Readonly<Record<string, CompiledColumn>>
   check: (value: unknown, index: number) => void
 }
@@ -415,7 +420,8 @@ function planOf(cls: DtoClass): Plan {
       columns.push({ name, read, shape: 'test' in value.spec ? undefined : columnShaper(name, value.spec) })
     }
   }
-  const plan: Plan = { cls, columns, vars, functions, check: subjectCheck(cls, own.root) }
+  const varNames = (baseOf(cls) as Base).vars
+  const plan: Plan = { cls, columns, vars, varNames, functions, check: subjectCheck(cls, own.root) }
   plans.set(cls, plan)
   return plan
 }
@@ -433,6 +439,13 @@ function projectRow(
   at: RowPosition,
   reading: Reading
 ): object {
+  if (env !== NO_ENV) {
+    for (const name of plan.varNames) {
+      if (Object.hasOwn(env, name)) {
+        throw new FhirPathTypeError(`Cannot override the environment variable %${name} with a var`)
+      }
+    }
+  }
   const root = asCollection(subject)
   const context: CompiledContext = { r: root, v: [], e: env, i: at.index, t: at.total }
   for (const read of plan.vars) {

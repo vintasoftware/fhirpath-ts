@@ -112,6 +112,20 @@ describe('a DTO env reaches its own columns and stops there', () => {
     expect(() =>
       r4.defineView('Observation', { env: { site: 'dto' }, callerEnv: { '%site': { type: 'string' } } })
     ).toThrow("callerEnv names 'site'")
+    // Every row's env holds these names, and the engine refuses a var that
+    // overrides one on every row it projects.
+    expect(() => withEngineEnv.defineView('Observation', { vars: { site: 'id' } })).toThrow(
+      "defineView('Observation'): vars names 'site', an environment variable of every row; the engine refuses a var that overrides one"
+    )
+    expect(() => r4.defineView('Observation', { env: { site: 'dto' }, vars: { '%site': 'id' } })).toThrow(
+      "vars names 'site'"
+    )
+    expect(() => r4.defineDto('Observation', { callerEnv: ['site'], vars: { site: 'id' } })).toThrow(
+      "defineDto('Observation'): vars names 'site'"
+    )
+    for (const name of ['resource', 'ucum', 'rowIndex']) {
+      expect(() => r4.defineView('Observation', { vars: { [name]: 'id' } })).toThrow(`vars names '${name}'`)
+    }
   })
 
   it('lays over the caller env for the call and leaves it as it was', () => {

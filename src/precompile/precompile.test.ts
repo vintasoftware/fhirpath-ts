@@ -1392,6 +1392,65 @@ describe('precompiled classes', () => {
     })
   })
 
+  it("calls another class's column where the caller's context has the types the column was compiled for", () => {
+    const pair = both(lib => {
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model })
+      // A Resource column runs on a Patient, a subtype.
+      class ResourceDto extends fp.defineDto('Resource', { callerEnv: { who: { type: 'Resource' } } }) {
+        owner = this.column('%resource.ofType(Patient).id')
+        root = this.column('%rootResource.id')
+        whose = this.column('%who.ofType(Patient).id')
+      }
+      class Row extends fp.register(ResourceDto).defineView('Patient', { callerEnv: { who: { type: 'Patient' } } }) {
+        ownerId = this.column('owner()')
+        rootId = this.column('root()')
+        whoId = this.column('whose()')
+      }
+      return { ResourceDto, Row }
+    })
+    for (const patient of patients) {
+      expect(outcome(pair.precompiled.Row, patient, { env: { who: sparse } })).toEqual(
+        outcome(pair.engine.Row, patient, { env: { who: sparse } })
+      )
+    }
+    expect(outcome(pair.precompiled.Row, amy, { env: { who: sparse } })).toEqual({
+      ownerId: amy.id,
+      rootId: amy.id,
+      whoId: 'sparse',
+    })
+  })
+
+  it("throws as the engine does where the call's env binds a var's name or a defineVariable() name", () => {
+    const pair = both(lib => {
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model })
+      class VarRow extends fp.defineView('Patient', { vars: { first: 'name.given.first()' } }) {
+        first = this.column('%first')
+      }
+      class DefineRow extends fp.defineView('Patient') {
+        tagged = this.column("id.defineVariable('tag', 'x').select(%tag)")
+      }
+      return { VarRow, DefineRow }
+    })
+    const failures = (cls: object, env: object): unknown[] => {
+      const errors: unknown[] = []
+      const onRowError = (error: ProjectionRowError): 'skip' => {
+        errors.push({ index: error.index, column: error.column, cause: (error.cause as Error).message })
+        return 'skip'
+      }
+      return [outcome(cls, patients, { env, onRowError }), errors]
+    }
+    for (const [name, env, message] of [
+      ['VarRow', { first: 'env' }, 'Cannot override the environment variable %first with a var'],
+      ['DefineRow', { tag: 'env' }, 'Cannot override the environment variable %tag'],
+    ] as const) {
+      const [engine, precompiled] = [pair.engine[name], pair.precompiled[name]]
+      expect(outcome(precompiled, amy, { env })).toMatchObject({ name: 'FhirPathTypeError', message })
+      expect(outcome(precompiled, amy, { env })).toEqual(outcome(engine, amy, { env }))
+      expect(failures(precompiled, env)).toEqual(failures(engine, env))
+      expect(outcome(precompiled, amy)).toEqual(outcome(engine, amy))
+    }
+  })
+
   // The engine reads a typed value with its type and ancestry; a compiled column reads JSON only.
   it('refuses a typed env value by name', () => {
     const typed = r4.evaluateTyped('Patient', amy as never)
@@ -1703,6 +1762,82 @@ describe('classes the compiler refuses', () => {
       expect(outcome(Row, amy, { env: { who: { family: 'Shaw' }, kind: 'abc', rate: 2 } })).toEqual({ value: [] })
     }
   )
+
+  // The engine runs a called column with the caller's %context, %resource,
+  // %rootResource, and env, and the column's code was compiled for its own
+  // class's. Each call reads an Observation where the column expects a Patient.
+  const examined = { ...weight, contained: [sparse] }
+  it.each([
+    { body: '%resource.ofType(Patient).id', reason: 'a column compiled for %resource as FHIR.Patient' },
+    { body: '%context.ofType(Patient).id', reason: 'a column compiled for %context as FHIR.Patient' },
+    { body: '%rootResource.ofType(Patient).id', reason: 'a column compiled for %rootResource as FHIR.Patient' },
+    { body: 'inner()', reason: 'a column compiled for %resource as FHIR.Patient' },
+    {
+      body: '%who.ofType(Patient).id',
+      dto: { callerEnv: { who: { type: 'Patient' } } },
+      view: { callerEnv: { who: { type: 'Observation' } } },
+      reason: 'a column compiled for %who as FHIR.Patient',
+    },
+    {
+      body: '%who.ofType(Patient).id',
+      dto: { callerEnv: { who: { type: 'Patient' } } },
+      reason: "a column that reads %who from its caller's env, which this class does not take from its caller",
+    },
+    {
+      body: "defineVariable('who', id).select(%who)",
+      view: { env: { who: 'view' } },
+      reason: "a column that binds %who with defineVariable(), a name this class's env binds",
+      answer: { name: 'FhirPathTypeError', message: 'Cannot override the environment variable %who' },
+    },
+  ])(
+    "a call to another class's column that reads its context: $body",
+    ({ body, dto = {}, view = {}, reason, answer = { value: [] } }) => {
+      const engine = new FhirPathEngine({ model: r4Model })
+      const dtoBase = engine.defineDto('Patient', dto as never) as unknown as new () => {
+        column(path: string): unknown
+      }
+      class PatientDto extends dtoBase {
+        inner = this.column('%resource.ofType(Patient).id')
+        value = this.column(body)
+      }
+      const viewBase = engine
+        .register(PatientDto as never)
+        .defineView('Observation', view as never) as unknown as new () => {
+        column(path: string, options: object): unknown
+      }
+      class Row extends viewBase {
+        value = this.column('contained.ofType(Patient).value()', { collection: true })
+      }
+      const full = reason.startsWith('a column compiled for')
+        ? `${reason}, which here may hold FHIR.Observation`
+        : reason
+      expect(reasons(Row)).toEqual([`the compiler does not translate 'value()', ${full}`])
+      expect(outcome(Row, examined, { env: { who: weight } })).toMatchObject(answer)
+    }
+  )
+
+  it('a column that calls itself, directly or through another column', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class PatientDto extends engine.defineDto('Patient') {
+      // The engine refuses the inner call, so the base case is never reached.
+      loop = this.column('iif(contained.ofType(Patient).exists(), contained.ofType(Patient).loop(), id)')
+      ping = this.column('pong()')
+      pong = this.column('ping()')
+    }
+    class Row extends engine.register(PatientDto).defineView('Patient') {
+      value = this.column('loop()')
+    }
+    const again = 'which runs this column again; the engine refuses a column that calls itself'
+    expect(reasons(PatientDto)).toEqual([
+      `the compiler does not translate 'loop()', ${again}`,
+      `the compiler does not translate 'pong()', ${again}`,
+      `the compiler does not translate 'ping()', ${again}`,
+    ])
+    expect(outcome(Row, amy)).toEqual({ value: amy.id })
+    expect(outcome(Row, { ...sparse, contained: [amy] })).toMatchObject({
+      message: "Expression-defined function 'loop' calls itself, directly or through another function",
+    })
+  })
 
   it('a call to a column of a DTO with vars', () => {
     const engine = new FhirPathEngine({ model: r4Model })

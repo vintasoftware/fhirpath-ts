@@ -8,12 +8,13 @@
  * A class that extends a `base` holds only what differs from the base's
  * compiled output, and inherits the rest at runtime.
  */
-import { analyzeAstStates, type NodeStates } from '../analyzer/analyze.ts'
+import { analyzeAstStates, type AnalyzeOptions, type NodeStates } from '../analyzer/analyze.ts'
 import { type DtoExpression, forEachDtoExpression } from '../analyzer/analyze-dto.ts'
 import { createCachedCompiler, type CustomFunction, type SingleCustomFunction } from '../api/compile.ts'
 import { columnFunctionTable, columnOrigin, type DtoClass, type DtoDefinition, dtoDefinition } from '../api/dto.ts'
 import { envCollection, normalizeEnvKeys } from '../engine/context.ts'
 import type { SourceSpan } from '../errors.ts'
+import { functions as builtInFunctions } from '../functions/registry.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { parse } from '../parser/parser.ts'
@@ -100,6 +101,25 @@ function analyzeMember(expression: DtoExpression): Analyzed {
  * and any other object no type.
  */
 const JSON_SYSTEM_TYPES: ReadonlySet<string> = new Set([SYSTEM_BOOLEAN, SYSTEM_STRING, SYSTEM_INTEGER])
+
+/** The names that read the subject the engine projects; a called column reads its caller's. */
+const SUBJECT_NAMES: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
+
+/**
+ * The names a column reads from the context the engine runs it in, directly or
+ * through a column it may call. A column another class calls runs in that
+ * class's context, and its code was compiled for its own class's.
+ */
+interface ContextUse {
+  /** `context`, `resource`, and `rootResource`, as it reads them. */
+  subjects: Set<string>
+  /** The caller env names it reads. */
+  callerEnv: Set<string>
+  /** The names it binds with `defineVariable()`, which the engine refuses where an env value has them. */
+  defined: Set<string>
+  /** The column and each column it may call, as the checker read them. */
+  columns: Set<Analyzed>
+}
 
 const BUILTIN_CONSTANTS: Readonly<Record<string, string>> = {
   ucum: 'http://unitsofmeasure.org',
@@ -320,7 +340,7 @@ export class DtoCompiler {
         return name
       },
       external: (node, types) => this.external(definition, node, types, shared, unit),
-      host: (node, call) => this.host(cls, definition, model, node, call, shared.possible),
+      host: (node, call) => this.host(cls, definition, model, node, call, shared.possible, analyzed),
       carried: () => carried,
       carry: () => {
         carried = true
@@ -418,7 +438,9 @@ export class DtoCompiler {
     model: ModelProvider,
     node: AstNode & { kind: 'call' },
     states: NodeStates,
-    possible: Unit['possible']
+    possible: Unit['possible'],
+    /** The member the call is in. */
+    current: Analyzed
   ): HostCall {
     const focus = states.input.types
     const table = columnFunctionTable(cls, this.parseCache)
@@ -497,6 +519,14 @@ export class DtoCompiler {
           )
         }
       }
+      const use = this.contextUse(origin)
+      // The engine throws where a column runs inside its own call; compiled code would recurse.
+      if (use.columns.has(current)) {
+        throw new Unsupported(
+          `'${node.name}()', which runs this column again; the engine refuses a column that calls itself`,
+          node.span
+        )
+      }
       if (origin.dto === cls) {
         return { kind: 'column', fn: `$.s()${property(origin.column)}` }
       }
@@ -514,6 +544,10 @@ export class DtoCompiler {
       if (!this.active.has(origin.dto) && this.compile(origin.dto).compiled === undefined) {
         throw new Unsupported(`'${node.name}()', a column of ${origin.dto.name}, which is not compiled`, node.span)
       }
+      const context = this.contextOutside(definition, possible, current.expression.options, origin, use, node.span)
+      if (context !== undefined) {
+        throw new Unsupported(`'${node.name}()', ${context}`, node.span)
+      }
       const called = this.called.get(cls) ?? new Set()
       this.called.set(cls, called.add(origin.dto))
       return { kind: 'column', fn: `$.d(${registered})${property(origin.column)}` }
@@ -529,6 +563,83 @@ export class DtoCompiler {
       throw new Unsupported(`'${node.name}()', whose first declaration is a native function of another type`, node.span)
     }
     return { ...call, onEmpty: first.fn }
+  }
+
+  /**
+   * Why another class's column, called from a member read with `options`,
+   * would run in a context its code was not compiled for, if it would. The
+   * engine runs the column with the caller's `%context`, `%resource`,
+   * `%rootResource`, and env (`docs/api.md#dtos`).
+   */
+  private contextOutside(
+    definition: DtoDefinition,
+    possible: Unit['possible'],
+    options: AnalyzeOptions,
+    origin: { dto: DtoClass; column: string },
+    use: ContextUse,
+    span: SourceSpan
+  ): string | undefined {
+    const own = (this.analyze(origin.dto).get(origin.column) as Analyzed).expression.options
+    const typesOf = (name: string, where: AnalyzeOptions): string[] | undefined =>
+      analyzeAstStates({ kind: 'external', name, span }, where).result.types
+    for (const name of [...use.subjects, ...use.callerEnv]) {
+      if (use.callerEnv.has(name) && !definition.callerEnvNames.includes(name)) {
+        return `a column that reads %${name} from its caller's env, which this class does not take from its caller`
+      }
+      // A column calls another class's column only where its types cover that
+      // column's, so the types it was compiled for cover the columns it calls.
+      const compiled = typesOf(name, own)
+      if (compiled !== undefined) {
+        const covered = new Set(possible(compiled))
+        const here = typesOf(name, options)
+        const outside = here === undefined ? 'a value of unknown type' : possible(here).find(type => !covered.has(type))
+        if (outside !== undefined) {
+          return `a column compiled for %${name} as ${compiled.join(' | ')}, which here may hold ${outside}`
+        }
+      }
+    }
+    const bound = [...use.defined].find(name => Object.hasOwn(definition.columnEnv ?? {}, name))
+    return bound === undefined
+      ? undefined
+      : `a column that binds %${bound} with defineVariable(), a name this class's env binds`
+  }
+
+  /** What a column reads from its context, with the columns it may run: itself, and every column it may call. */
+  private contextUse(origin: { dto: DtoClass; column: string }): ContextUse {
+    const use: ContextUse = { subjects: new Set(), callerEnv: new Set(), defined: new Set(), columns: new Set() }
+    const visit = (dto: DtoClass, column: string): void => {
+      const analyzed = this.analyze(dto).get(column) as Analyzed
+      if (analyzed.ast === undefined || use.columns.has(analyzed)) {
+        return
+      }
+      use.columns.add(analyzed)
+      const { callerEnvNames } = dtoDefinition(dto)
+      const table = columnFunctionTable(dto, this.parseCache)
+      // The checker records every node of an expression it reports no error for.
+      for (const node of analyzed.states.keys()) {
+        if (node.kind === 'external' && SUBJECT_NAMES.has(node.name)) {
+          use.subjects.add(node.name)
+        } else if (node.kind === 'external' && callerEnvNames.includes(node.name)) {
+          use.callerEnv.add(node.name)
+        } else if (node.kind === 'call' && node.name === 'defineVariable') {
+          const [name] = node.args
+          if (name?.kind === 'string') {
+            use.defined.add(name.value)
+          }
+        } else if (node.kind === 'call' && !builtInFunctions.has(node.name)) {
+          // Every declaration of the name, whichever one the focus selects.
+          const entry = table[node.name]
+          for (const candidate of entry === undefined ? [] : 'overloads' in entry ? entry.overloads : [entry]) {
+            const called = columnOrigin(candidate)
+            if (called !== undefined) {
+              visit(called.dto, called.column)
+            }
+          }
+        }
+      }
+    }
+    visit(origin.dto, origin.column)
+    return use
   }
 }
 

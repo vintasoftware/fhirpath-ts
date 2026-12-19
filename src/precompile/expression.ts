@@ -745,7 +745,9 @@ class Compiler {
             : kept
         // Later links of this chain read the variable; operands and arguments got a copy of the scope.
         scope.set(name.value, bound)
-        return { items: `(${kept} = ${self()}, ${bound} = ${value}, ${kept})` }
+        // The checker reports a name the class's env binds; the projecting call's env is known at run time.
+        const check = `${unit.helper('definable')}(c.e, ${JSON.stringify(name.value)})`
+        return { items: `(${kept} = ${self()}, ${check}, ${bound} = ${value}, ${kept})` }
       }
       default:
         break

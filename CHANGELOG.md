@@ -29,6 +29,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   value. A literal expression infers `Extension[]`, or the type of the path
   after the call, where it inferred `unknown[]`. The number of items a URL
   selects stays unknown to the checker.
+- **Breaking:** `defineDto()` and `defineView()` refuse a `vars` name that is
+  an environment value of every row: a name of the DTO's `env` or
+  `callerEnv`, a name the engine's `env` binds, `%rowIndex`, `%rowTotal`, or a
+  built-in such as `%resource`. Projecting such a class threw on every row.
 
 ### Fixed
 

@@ -154,6 +154,26 @@ When two registered DTOs have a column of the same name, the focus type picks
 the one a call runs, and an empty focus runs the first one registered. A build
 refuses the call when that first column yields a type the picked one does not.
 
+The engine runs a called column with the caller's `%context`, `%resource`,
+`%rootResource`, and env, and a compiled column is built for its own class's.
+So a build refuses a call to another class's column, directly or through the
+columns it calls, that:
+
+- reads `%context`, `%resource`, or `%rootResource`, or a `callerEnv` name,
+  where the caller may give it a type outside the column's, such as a
+  `Patient` DTO's `%resource.id` called from an `Observation` view;
+- reads a `callerEnv` name that the calling class does not also take from its
+  caller;
+- binds a name with `defineVariable()` that the calling class's `env` binds,
+  which the engine refuses.
+
+A call from a class with the column's root, or a root FHIR derives from it,
+compiles: a `Resource` DTO's `%resource.id` runs on a `Patient` view.
+
+A build also refuses a column that calls itself, directly or through other
+columns. The engine throws when the inner call runs, even where a base case
+would end the recursion.
+
 A refused column fails the build with its class, field, and the reason:
 
 ```text

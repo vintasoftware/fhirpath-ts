@@ -651,6 +651,23 @@ when the engine is in the output.
 - An empty focus runs the first declaration of a name, whatever the static
   types select, so `host()` also compiles a call only when the call's types
   cover what that declaration yields.
+- The engine runs a called column with the caller's `%context`, `%resource`,
+  `%rootResource`, and env, and its body was compiled for its own class's.
+  `contextOutside` compiles a call to another class's column only where the
+  caller's types for each of those names the column reads, through every
+  column it may call (`contextUse`), lie within the column's, and the caller
+  also takes each `callerEnv` name it reads from its caller. A compiled column
+  calls only columns whose types cover its own, so checking a call against the
+  called column's types covers the whole chain. The same walk refuses a call
+  that may run the calling column again, which the engine refuses at run time.
+  It reads the nodes from the checker's states, which hold every node of an
+  expression the checker accepts, and follows every declaration of a name.
+- `defineDto()`/`defineView()` refuse a `vars` name that a row's env holds,
+  as the engine refuses that var on every row. A per-call `env` name is known
+  only at run time: the runtime throws the engine's message on each row for
+  one that names a var (`projectRow`), and compiled `defineVariable()` for
+  one it binds (`definable`). A name the calling class's own `env` binds
+  refuses the call at build time.
 - The compiler's analysis is `analyzeDto`'s, so a refusal for an analysis
   error says "the checker reports". A type the compiler needs goes into the
   analyzer for every caller, never into `analyzeAstStates` alone: the

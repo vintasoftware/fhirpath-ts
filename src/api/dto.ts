@@ -1,6 +1,6 @@
 import '../functions/install.ts'
 
-import { bareEnvironmentName, mergeEnvKeys, normalizeEnvKeys } from '../engine/context.ts'
+import { bareEnvironmentName, mergeEnvKeys, normalizeEnvKeys, RESERVED_VARIABLE_NAMES } from '../engine/context.ts'
 import { FhirPathTypeError } from '../errors.ts'
 import { functions as builtinFunctions } from '../functions/registry.ts'
 import type { ModelProvider } from '../model/provider.ts'
@@ -833,6 +833,21 @@ function baseDefinition(
   if (engineOwned !== undefined) {
     throw new FhirPathTypeError(
       `${call}: callerEnv names '${engineOwned}', which the engine's env binds; a column always reads the engine's value`
+    )
+  }
+  // A row's env holds these names, and the engine refuses a var that overrides one on every row.
+  const rowEnvNames = new Set([
+    ...Object.keys(engineEnv),
+    ...Object.keys(normalizedEnv ?? {}),
+    ...callerEnvNames,
+    ...RESERVED_VARIABLE_NAMES,
+    'rowIndex',
+    'rowTotal',
+  ])
+  const overriding = Object.keys(normalizeEnvKeys({ ...inherited?.vars, ...vars })).find(name => rowEnvNames.has(name))
+  if (overriding !== undefined) {
+    throw new FhirPathTypeError(
+      `${call}: vars names '${overriding}', an environment variable of every row; the engine refuses a var that overrides one`
     )
   }
   const { model } = engine.defaults

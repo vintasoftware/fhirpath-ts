@@ -580,6 +580,13 @@ export function extension(items: Items, url: Items): unknown[] {
   return out
 }
 
+/** The engine's refusal of a `defineVariable()` name that the projecting call's env binds. */
+export function definable(env: Readonly<Record<string, unknown[]>>, name: string): void {
+  if (Object.hasOwn(env, name)) {
+    throw new FhirPathTypeError(`Cannot override the environment variable %${name}`)
+  }
+}
+
 /** A caller environment value; the projecting call must supply it. */
 export function callerEnv(env: Readonly<Record<string, unknown[]>>, name: string): unknown[] {
   const value = env[name]
