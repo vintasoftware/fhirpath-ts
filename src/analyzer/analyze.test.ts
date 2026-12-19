@@ -55,6 +55,23 @@ describe('type safety and strict evaluation rules', () => {
     expect(codes('Patient.name.active')).toEqual(['unknown-element'])
   })
 
+  it('types what extension() returns as Extension, with no claim about how many items', () => {
+    const call = "extension('http://example.org/a')"
+    expect(analyzeExpressionDetailed(`Patient.${call}`, options).result).toMatchObject({
+      types: ['FHIR.Extension'],
+      single: undefined,
+    })
+    expect(analyzeExpressionDetailed(`Patient.birthDate.${call}.url`, options).result.types).toEqual(['System.String'])
+    // The element is `value`; `valueString` is its JSON key.
+    expect(messages(`Patient.${call}.valueString`)).toEqual([expect.stringContaining("'valueString' is not defined")])
+    expect(codes(`Patient.${call}.valueString`)).toEqual(['unknown-element'])
+    expect(codes(`Patient.${call}.value.ofType(string)`)).toEqual([])
+    // One URL may select one item or several, so a singleton function after it is not an error.
+    expect(codes(`Patient.${call}.url.lower()`)).toEqual([])
+    // Without a model there are no elements to check.
+    expect(codes(`${call}.valueString`, {})).toEqual([])
+  })
+
   it('suggests the closest name for a mistyped element', () => {
     expect(messages('Patient.name.gven')).toEqual([
       "Element 'gven' is not defined on FHIR.HumanName — did you mean 'given'?",

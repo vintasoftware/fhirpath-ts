@@ -65,7 +65,9 @@ export interface CustomFunctionSignature {
  * implementations from acquiring separate handwritten function semantics.
  */
 export type ResultRule =
-  | { kind: 'fixed'; types?: readonly string[]; single?: boolean; ordered?: boolean }
+  // `ordered: 'input'` marks a function that selects from under the input
+  // (`extension()`), so its result keeps the input's ordering.
+  | { kind: 'fixed'; types?: readonly string[]; single?: boolean; ordered?: boolean | 'input' }
   // `ordered: true` marks a function that establishes order (`sort()`).
   | { kind: 'input'; ordered?: true }
   | { kind: 'input-item' }
@@ -119,7 +121,7 @@ export function applyResultRule(
       return {
         types: rule.types === undefined ? undefined : [...rule.types],
         single: rule.single,
-        ordered: singletonOrder(rule.single, rule.ordered),
+        ordered: singletonOrder(rule.single, rule.ordered === 'input' ? input.ordered : rule.ordered),
       }
     case 'input':
       return rule.ordered === true ? withOrder(input, true) : input
@@ -298,7 +300,11 @@ const FUNCTION_SIGNATURE_DEFINITIONS = {
   resolve: { result: { kind: 'reference-targets' } },
   weight: { result: { kind: 'fixed', types: ['System.Decimal'], single: false } },
   ordinal: { result: { kind: 'fixed', types: ['System.Decimal'], single: false } },
-  extension: { args: ['String'], result: UNKNOWN },
+  // FHIR defines extension(url) as `.extension.where(url = string)`, and the
+  // runtime types every item FHIR.Extension, in the input's order. How many
+  // items a URL selects is set by that extension's definition, which a model
+  // does not hold, so `single` is unset.
+  extension: { args: ['String'], result: { kind: 'fixed', types: ['FHIR.Extension'], ordered: 'input' } },
   hasValue: { input: { singleton: true }, result: BOOLEAN },
   getValue: { input: { singleton: true }, result: UNKNOWN_ITEM },
   // A collection gives empty, not an error (FHIR R5 htmlChecks).

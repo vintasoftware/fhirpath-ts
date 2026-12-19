@@ -3,6 +3,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import { compile } from '../api/compile.ts'
 import { fhirpath } from '../api/tagged.ts'
 import type {
+  Extension,
   HumanName,
   Identifier,
   MedicationRequest,
@@ -71,6 +72,21 @@ describe('type-level inference agrees with the runtime', () => {
     const deceased = compile('Patient.deceased').evaluate(patient, options)
     expectTypeOf(deceased).toEqualTypeOf<(boolean | string)[]>()
     expect(deceased).toEqual([false])
+  })
+
+  it('extension(url) gives Extension items', () => {
+    const nickname = { url: 'http://example.org/nickname', valueString: 'Pete', _valueString: { id: 'n1' } }
+    const nicknamed = { ...patient, extension: [nickname] }
+    const extensions = compile("Patient.extension('http://example.org/nickname')").evaluate(nicknamed, options)
+    expectTypeOf(extensions).toEqualTypeOf<Extension[]>()
+    expect(extensions).toEqual([nickname])
+    const url = compile("Patient.extension('http://example.org/nickname').url").evaluate(nicknamed, options)
+    expectTypeOf(url).toEqualTypeOf<string[]>()
+    expect(url).toEqual(['http://example.org/nickname'])
+    // An element every choice type has is one array, not an array per choice type.
+    const ids = compile("Patient.extension('http://example.org/nickname').value.id").evaluate(nicknamed, options)
+    expectTypeOf(ids).toEqualTypeOf<string[]>()
+    expect(ids).toEqual(['n1'])
   })
 
   it('first/last/single keep the element type', () => {

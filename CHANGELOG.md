@@ -8,6 +8,43 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ## Unreleased
 
+### Added
+
+- `fhirpath-ts/vite` exports `precompileDtos()`, a build plugin that compiles
+  DTO and view columns to JavaScript. The matched modules then import the
+  runtime in `fhirpath-ts/precompiled`, about 3 KiB compressed, and the bundle
+  leaves out the parser, the evaluator, and the R4 model, about 84 KiB. A
+  column the compiler does not translate fails the build with its class,
+  field, and reason; `onUnsupported: 'interpret'` keeps the engine. See
+  [Precompiled DTOs](docs/precompiled-dtos.md).
+
+### Changed
+
+- **Breaking:** the analyzer and the TypeScript inference type what
+  `extension(url)` returns as `Extension` items, as `extension.where(url = ...)`
+  already was. `fhirpath-check`, the ESLint rule, `analyzeExpression()`,
+  `analyzeDto()`, and strict evaluation now report an element that Extension
+  does not define after the call: `extension(url).valueString` is an
+  `unknown-element` error, and `extension(url).value.ofType(string)` reads the
+  value. A literal expression infers `Extension[]`, or the type of the path
+  after the call, where it inferred `unknown[]`. The number of items a URL
+  selects stays unknown to the checker.
+- **Breaking:** `defineDto()` and `defineView()` refuse a `vars` name that is
+  an environment value of every row: a name of the DTO's `env` or
+  `callerEnv`, a name the engine's `env` binds, `%rowIndex`, `%rowTotal`, or a
+  built-in such as `%resource`. Projecting such a class threw on every row.
+
+### Fixed
+
+- A path through a choice element and then an element its types share, such
+  as `extension.value.id`, infers one array type (`string[]`). It inferred a
+  union with one equal member per choice type.
+
+- A dateTime or instant written with a `+00:00` or `-00:00` offset keeps that
+  text. `evaluate()`, `toString()`, and DTO columns returned it with `Z`
+  ([#161](https://github.com/vintasoftware/fhirpath-ts/issues/161)). The value
+  compares as before.
+
 ## 0.7.0 - 2026-12-18
 
 `parseFhirJson()` reads FHIR JSON decimals as written, and a FHIR `Quantity`

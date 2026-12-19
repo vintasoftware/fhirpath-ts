@@ -14,6 +14,8 @@ common behavior that affects application code.
 | `fhirpath-ts/sites` | TypeScript AST expression-site finder |
 | `fhirpath-ts/sdc` | SDC `%questionnaire`, `%qitem`, and item contexts |
 | `fhirpath-ts/medplum` | Terminology provider and reference resolver over a Medplum client |
+| `fhirpath-ts/vite` | Build plugin that compiles DTO columns to JavaScript; see [Precompiled DTOs](precompiled-dtos.md) |
+| `fhirpath-ts/precompiled` | The runtime compiled DTO modules import; the plugin adds the import |
 
 Use the bound R4 engine for most application code:
 
@@ -1311,9 +1313,15 @@ map when FHIRPath navigates through them. It does not create values. Pass them t
 `project()` through `env`. A name cannot be both in `env` and in `callerEnv`, and
 it cannot be a name the engine's `env` binds.
 
-DTO `env` and `vars` take priority over engine and per-call values with the same
-name, and the engine's `env` and functions take priority over per-call ones, so
-a column means the same thing however it is reached. `%rowIndex` and
+FHIRPath does not let a variable override an environment value, so a `vars`
+name cannot be a name of the DTO's `env` or `callerEnv`, a name the engine's
+`env` binds, `%rowIndex`, `%rowTotal`, or a built-in name such as `%resource`
+or `%ucum`. A projection whose `env` names one of the DTO's vars fails on every
+row.
+
+The DTO's `env` takes priority over engine and per-call `env` values with the
+same name, its `vars` over per-call `vars`, and the engine's `env` and functions
+over per-call ones, so a column means the same thing however it is reached. `%rowIndex` and
 `%rowTotal` are also available to every column.
 
 DTO `vars` apply only when the DTO is projected. They are row expressions and do

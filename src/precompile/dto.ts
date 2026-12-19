@@ -1,0 +1,661 @@
+/**
+ * Compiles a loaded DTO class into the JavaScript a precompiled build runs
+ * instead of the engine (`src/precompiled`). Each var and column is analyzed
+ * exactly as `analyzeDto` analyzes it (`forEachDtoExpression`) and translated
+ * by `compileExpression`.
+ *
+ * The output for a class is the source of one function, `links => CompiledDto`.
+ * A class that extends a `base` holds only what differs from the base's
+ * compiled output, and inherits the rest at runtime.
+ */
+import { analyzeAstStates, type AnalyzeOptions, type NodeStates } from '../analyzer/analyze.ts'
+import { type DtoExpression, forEachDtoExpression } from '../analyzer/analyze-dto.ts'
+import { createCachedCompiler, type CustomFunction, type SingleCustomFunction } from '../api/compile.ts'
+import { columnFunctionTable, columnOrigin, type DtoClass, type DtoDefinition, dtoDefinition } from '../api/dto.ts'
+import { envCollection, normalizeEnvKeys } from '../engine/context.ts'
+import type { SourceSpan } from '../errors.ts'
+import { functions as builtInFunctions } from '../functions/registry.ts'
+import type { ModelProvider } from '../model/provider.ts'
+import type { AstNode } from '../parser/ast.ts'
+import { parse } from '../parser/parser.ts'
+import { canonicalFocusType, unsatisfiedInput } from '../values/type-compat.ts'
+import { SYSTEM_BOOLEAN, SYSTEM_INTEGER, SYSTEM_STRING, typeLocalName } from '../values/typed-value.ts'
+import {
+  compileCriteria,
+  compileExpression,
+  type HostCall,
+  mayBeDecimal,
+  type Unit,
+  Unsupported,
+  type Value,
+} from './expression.ts'
+
+/** The local name a compiled module binds each runtime helper to. */
+export const HELPER_PREFIX = '$fp_'
+
+/** One expression the compiler did not translate. */
+export interface UnsupportedExpression {
+  dto: string
+  /** The column field name, `vars.<name>` for a DTO var, or undefined for the class itself. */
+  member: string | undefined
+  expression: string | undefined
+  reason: string
+  span: SourceSpan | undefined
+}
+
+export interface CompiledClass {
+  /** The source of the function `defineCompiled()` takes for this class. */
+  code: string
+  /** The `fhirpath-ts/precompiled` exports the code calls, each bound as `HELPER_PREFIX + name`. */
+  helpers: string[]
+  /** The code of every var and column the class has, inherited ones included, by member name. */
+  members: ReadonlyMap<string, string>
+  /**
+   * The columns whose values may hold a kept decimal (see `decimals` in
+   * `src/precompiled/helpers.ts`), inherited ones included. A row holds such a
+   * column's numbers; a call to it gets the values as it read them.
+   */
+  kept: ReadonlySet<string>
+  /** How many vars the class has, its base's included. */
+  vars: number
+  /** The classes that must be compiled too for this one to run: its base and the DTOs its columns call. */
+  needs: DtoClass[]
+}
+
+export interface ClassResult {
+  compiled: CompiledClass | undefined
+  unsupported: UnsupportedExpression[]
+}
+
+interface Refusal {
+  reason: string
+  span: SourceSpan | undefined
+}
+
+/** One var or column as the checker reads it: its node states, or why it has none. */
+type Analyzed = {
+  expression: DtoExpression
+  /** What the checker says the expression yields. */
+  result: { types: string[] | undefined; single: boolean | undefined; ordered: boolean | undefined }
+} & ({ ast: AstNode; states: Map<AstNode, NodeStates> } | { ast?: undefined; refusal: Refusal })
+
+function analyzeMember(expression: DtoExpression): Analyzed {
+  let ast: AstNode
+  try {
+    ast = parse(expression.expression)
+  } catch (error) {
+    const result = { types: undefined, single: undefined, ordered: undefined }
+    return { expression, result, refusal: { reason: (error as Error).message, span: undefined } }
+  }
+  const { diagnostics, result, states } = analyzeAstStates(ast, expression.options)
+  const error = diagnostics.find(diagnostic => diagnostic.severity === 'error')
+  return error === undefined
+    ? { expression, result, ast, states }
+    : { expression, result, refusal: { reason: `the checker reports: ${error.message}`, span: error.span } }
+}
+
+/**
+ * The System types that the engine gives every JSON value of that type
+ * (`toTypedValue`). A whole number declared as a Decimal or a Long is an
+ * Integer there. The engine gives an object the type its `resourceType` names,
+ * and any other object no type.
+ */
+const JSON_SYSTEM_TYPES: ReadonlySet<string> = new Set([SYSTEM_BOOLEAN, SYSTEM_STRING, SYSTEM_INTEGER])
+
+/** The names that read the subject the engine projects; a called column reads its caller's. */
+const SUBJECT_NAMES: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
+
+/**
+ * The names a column reads from the context the engine runs it in, directly or
+ * through a column it may call. A column another class calls runs in that
+ * class's context, and its code was compiled for its own class's.
+ */
+interface ContextUse {
+  /** `context`, `resource`, and `rootResource`, as it reads them. */
+  subjects: Set<string>
+  /** The caller env names it reads. */
+  callerEnv: Set<string>
+  /** The names it binds with `defineVariable()`, which the engine refuses where an env value has them. */
+  defined: Set<string>
+  /** The column and each column it may call, as the checker read them. */
+  columns: Set<Analyzed>
+}
+
+const BUILTIN_CONSTANTS: Readonly<Record<string, string>> = {
+  ucum: 'http://unitsofmeasure.org',
+  sct: 'http://snomed.info/sct',
+  loinc: 'http://loinc.org',
+}
+
+function property(name: string): string {
+  return /^[A-Za-z_$][\w$]*$/.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`
+}
+
+/** Compiles DTO classes, each once; a class's base and the DTOs its columns call are compiled on the way. */
+export class DtoCompiler {
+  private readonly results = new Map<DtoClass, ClassResult>()
+  private readonly active = new Set<DtoClass>()
+  private readonly parseCache = createCachedCompiler(0)
+  private readonly analyses = new Map<DtoClass, ReadonlyMap<string, Analyzed>>()
+  /** The DTOs whose columns each class calls. */
+  private readonly called = new Map<DtoClass, Set<DtoClass>>()
+
+  compile(cls: DtoClass): ClassResult {
+    const cached = this.results.get(cls)
+    if (cached !== undefined) {
+      return cached
+    }
+    this.active.add(cls)
+    let result: ClassResult
+    try {
+      result = this.compileClass(cls)
+    } finally {
+      this.active.delete(cls)
+    }
+    this.results.set(cls, result)
+    return result
+  }
+
+  private compileClass(cls: DtoClass): ClassResult {
+    const definition = dtoDefinition(cls)
+    const unsupported: UnsupportedExpression[] = []
+    const refuseClass = (reason: string): ClassResult => ({
+      compiled: undefined,
+      unsupported: [{ dto: cls.name, member: undefined, expression: undefined, reason, span: undefined }],
+    })
+    const { model } = definition.engine.defaults
+    if (model === undefined) {
+      return refuseClass('its engine has no model, so its columns have no types to compile from')
+    }
+    const rootType = model.resolveType(definition.fhirType)
+    const resourceType = model.resolveType('Resource')
+    const listSubtypes = model.subtypesOf?.bind(model)
+    if (rootType === undefined || resourceType === undefined || listSubtypes === undefined) {
+      return refuseClass(
+        `its model does not give the type hierarchy the subject check reads: ${definition.fhirType}, Resource, and subtypesOf()`
+      )
+    }
+    // The model lists the subtypes of every type it resolves or lists.
+    const subtypesOf = (type: string): readonly string[] => listSubtypes(type) as readonly string[]
+    // A System type has no subtypes, whatever the model answers for its local name.
+    const possible: Unit['possible'] = types =>
+      types.flatMap(type => (type.startsWith('System.') ? [type] : [type, ...(listSubtypes(type) ?? [])]))
+    if (Object.keys(definition.engine.defaults.vars ?? {}).length > 0) {
+      return refuseClass("its engine declares 'vars', which are read against the caller's root")
+    }
+    const base = definition.base === undefined ? undefined : this.compile(definition.base)
+    if (base !== undefined && base.compiled === undefined) {
+      return refuseClass(`its base ${(definition.base as DtoClass).name} is not compiled`)
+    }
+    const varNames = Object.keys(normalizeEnvKeys(definition.vars))
+    const helpers = new Set<string>()
+    const constants = new Map<string, string>()
+    const members = new Map<string, string>()
+    const kept = new Set<string>()
+    const keptVars: boolean[] = []
+    const resources = new Set(possible([resourceType]))
+    for (const analyzed of this.analyze(cls).values()) {
+      const { expression } = analyzed
+      const position = expression.member.startsWith('vars.') ? varNames.indexOf(expression.member.slice(5)) : -1
+      const { code, refusal, carried } = this.compileMember(cls, definition, model, analyzed, {
+        helpers,
+        constants,
+        boundVars: expression.column === undefined ? position : varNames.length,
+        varNames,
+        keptVars,
+        possible,
+        resources,
+      })
+      if (code === undefined) {
+        unsupported.push({ dto: cls.name, member: expression.member, expression: expression.expression, ...refusal })
+      } else {
+        members.set(expression.member, code)
+      }
+      if (expression.column === undefined) {
+        keptVars[position] = carried
+      } else if (carried && !('test' in expression.column)) {
+        kept.add(expression.member)
+      }
+    }
+    for (const name of varNames) {
+      if (!members.has(`vars.${name}`) && !unsupported.some(entry => entry.member === `vars.${name}`)) {
+        unsupported.push({
+          dto: cls.name,
+          member: `vars.${name}`,
+          expression: undefined,
+          reason: 'a var bound to typed values has no expression to compile',
+          span: undefined,
+        })
+      }
+    }
+    if (unsupported.length > 0) {
+      return { compiled: undefined, unsupported }
+    }
+    // The runtime puts a class's vars after its base's, so the base's must compile to the same code here.
+    const inheritedVars = base?.compiled?.vars ?? 0
+    for (const name of varNames.slice(0, inheritedVars)) {
+      if (base?.compiled?.members.get(`vars.${name}`) !== members.get(`vars.${name}`)) {
+        return refuseClass(`the inherited var '${name}' compiles differently than on its base`)
+      }
+    }
+    const ownVars = varNames.slice(inheritedVars).map(name => members.get(`vars.${name}`) as string)
+    const ownColumns = Object.keys(definition.columns).filter(
+      name => base?.compiled?.members.get(name) !== members.get(name)
+    )
+    // A row holds numbers, so a column that may hold a kept decimal has a row
+    // form. A column the base gives a row form already needs none here unless
+    // this class redeclares it.
+    const ownRows = [...kept].filter(name => ownColumns.includes(name) || base?.compiled?.kept.has(name) !== true)
+    if (ownRows.length > 0) {
+      helpers.add('numbers')
+    }
+    const declarations = ['E = $.e', 'F = $.f', ...[...constants].map(([source, name]) => `${name} = ${source}`)]
+    const parts = [
+      `root: ${JSON.stringify(rootOf(definition.resource, subtypesOf(rootType), subtypesOf(resourceType)))}`,
+      ...(ownVars.length > 0 ? [`vars: [\n${ownVars.join(',\n')}\n]`] : []),
+      `columns: {\n${ownColumns.map(name => `${JSON.stringify(name)}: ${members.get(name)}`).join(',\n')}\n}`,
+      ...(ownRows.length > 0
+        ? [
+            `rows: {\n${ownRows.map(name => `${JSON.stringify(name)}: (a, c) => ${HELPER_PREFIX}numbers($.s()${property(name)}(a, c))`).join(',\n')}\n}`,
+          ]
+        : []),
+    ]
+    return {
+      compiled: {
+        code: `$ => {\nconst ${declarations.join(', ')};\nreturn {\n${parts.join(',\n')}\n};\n}`,
+        helpers: [...helpers].sort(),
+        members,
+        kept,
+        vars: varNames.length,
+        needs: [...(definition.base === undefined ? [] : [definition.base]), ...(this.called.get(cls) ?? [])],
+      },
+      unsupported,
+    }
+  }
+
+  /** Each var and column of a class as the checker reads it, by member name, in the order it reads them. */
+  private analyze(cls: DtoClass): ReadonlyMap<string, Analyzed> {
+    const cached = this.analyses.get(cls)
+    if (cached !== undefined) {
+      return cached
+    }
+    const members = new Map<string, Analyzed>()
+    forEachDtoExpression(cls, undefined, expression => {
+      const analyzed = analyzeMember(expression)
+      members.set(expression.member, analyzed)
+      return analyzed.result
+    })
+    this.analyses.set(cls, members)
+    return members
+  }
+
+  private compileMember(
+    cls: DtoClass,
+    definition: DtoDefinition,
+    model: ModelProvider,
+    analyzed: Analyzed,
+    shared: {
+      helpers: Set<string>
+      constants: Map<string, string>
+      boundVars: number
+      varNames: string[]
+      /** By var position: whether the var may hold a kept decimal. */
+      keptVars: readonly boolean[]
+      possible: Unit['possible']
+      /** The model's resource types. */
+      resources: ReadonlySet<string>
+    }
+  ): {
+    code?: string
+    refusal: Refusal
+    /** Whether the member's values may hold a kept decimal. */
+    carried: boolean
+  } {
+    if (analyzed.ast === undefined) {
+      return { refusal: analyzed.refusal, carried: false }
+    }
+    const { ast, states, expression, result } = analyzed
+    const declared: string[] = []
+    let locals = 0
+    // A column called on decimals gets them as its caller read them.
+    let carried = mayBeDecimal(shared.possible, states.get(ast)?.input.types)
+    const unit: Unit = {
+      model,
+      possible: shared.possible,
+      states,
+      helper: name => {
+        shared.helpers.add(name)
+        return HELPER_PREFIX + name
+      },
+      local: prefix => `${prefix}${++locals}`,
+      declare: name => {
+        declared.push(name)
+      },
+      constant: source => {
+        let name = shared.constants.get(source)
+        if (name === undefined) {
+          name = `K${shared.constants.size + 1}`
+          shared.constants.set(source, name)
+        }
+        return name
+      },
+      external: (node, types) => this.external(definition, node, types, shared, unit),
+      host: (node, call) => this.host(cls, definition, model, node, call, shared.possible, analyzed),
+      carried: () => carried,
+      carry: () => {
+        carried = true
+      },
+    }
+    try {
+      const column = expression.column
+      const body =
+        column !== undefined && 'test' in column ? compileCriteria(ast, unit, 'a') : compileExpression(ast, unit, 'a')
+      const code =
+        declared.length === 0 ? `(a, c) => ${body}` : `(a, c) => {\nlet ${declared.join(', ')};\nreturn ${body};\n}`
+      const kept = carried && mayBeDecimal(shared.possible, result.types)
+      return { code, refusal: { reason: '', span: undefined }, carried: kept }
+    } catch (error) {
+      /* v8 ignore next 3 -- the compiler throws nothing else */
+      if (!(error instanceof Unsupported)) {
+        throw error
+      }
+      const reason = `the compiler does not translate ${error.message}`
+      return { refusal: { reason, span: error.span }, carried: false }
+    }
+  }
+
+  /** `%name`, in the order the runtime resolves it: vars, row variables, the column env, the caller's env, built-ins. */
+  private external(
+    definition: DtoDefinition,
+    { name, span }: AstNode & { kind: 'external' },
+    types: readonly string[] | undefined,
+    shared: {
+      boundVars: number
+      varNames: string[]
+      keptVars: readonly boolean[]
+      possible: Unit['possible']
+      resources: ReadonlySet<string>
+    },
+    unit: Unit
+  ): Value {
+    const position = shared.varNames.indexOf(name)
+    if (position !== -1 && position < shared.boundVars) {
+      if (shared.keptVars[position] === true) {
+        unit.carry()
+      }
+      return { items: `c.v[${position}]` }
+    }
+    if (name === 'rowIndex') {
+      return { one: 'c.i' }
+    }
+    if (name === 'rowTotal') {
+      return { one: 'c.t' }
+    }
+    // The checker types an env name from its declaration when it has one, and
+    // the engine types the value itself (`toTypedValue`), so a declaration
+    // holds only where the two agree.
+    if (definition.columnEnv !== undefined && Object.hasOwn(definition.columnEnv, name)) {
+      if (types !== undefined) {
+        const covered = new Set(shared.possible(types))
+        const held = envCollection(name, definition.columnEnv[name]).find(item => !covered.has(item.type))
+        if (held !== undefined) {
+          throw new Unsupported(
+            `%${name}, declared as ${types.join(' | ')}, which holds a value of type ${held.type}`,
+            span
+          )
+        }
+      }
+      return { items: `E${property(name)}` }
+    }
+    if (definition.callerEnvNames.includes(name)) {
+      // The build does not see a caller's value, only its declaration.
+      const declared = types?.find(type => !JSON_SYSTEM_TYPES.has(type) && !shared.resources.has(type))
+      if (declared !== undefined) {
+        throw new Unsupported(`%${name}, declared as ${declared}, a type the engine does not give a JSON value`, span)
+      }
+      return { items: `${unit.helper('callerEnv')}(c.e, ${JSON.stringify(name)})` }
+    }
+    if (name === 'context' || name === 'resource' || name === 'rootResource') {
+      return { items: 'c.r' }
+    }
+    const constant = BUILTIN_CONSTANTS[name]
+    if (constant !== undefined) {
+      return { one: JSON.stringify(constant) }
+    }
+    if (name.startsWith('vs-')) {
+      return { one: JSON.stringify(`http://hl7.org/fhir/ValueSet/${name.slice(3)}`) }
+    }
+    if (name.startsWith('ext-')) {
+      return { one: JSON.stringify(`http://hl7.org/fhir/StructureDefinition/${name.slice(4)}`) }
+    }
+    throw new Unsupported(`%${name}, which the class does not bind`, span)
+  }
+
+  /** The declaration a host call runs, chosen from the focus types as the runtime chooses from the focus. */
+  private host(
+    cls: DtoClass,
+    definition: DtoDefinition,
+    model: ModelProvider,
+    node: AstNode & { kind: 'call' },
+    states: NodeStates,
+    possible: Unit['possible'],
+    /** The member the call is in. */
+    current: Analyzed
+  ): HostCall {
+    const focus = states.input.types
+    const table = columnFunctionTable(cls, this.parseCache)
+    const entry: CustomFunction | undefined = table[node.name]
+    /* v8 ignore next 3 -- the checker reports a function the engine does not declare */
+    if (entry === undefined) {
+      throw new Unsupported(`the function '${node.name}', which the class's engine does not declare`, node.span)
+    }
+    const candidates: readonly SingleCustomFunction[] = 'overloads' in entry ? entry.overloads : [entry]
+    const accepts = (candidate: SingleCustomFunction, types: readonly string[]): boolean =>
+      unsatisfiedInput(model, candidate.signature?.input?.types, types) === undefined
+    let chosen = 0
+    if (candidates.length > 1) {
+      const fitting = candidates.filter(candidate => accepts(candidate, focus ?? []))
+      if (fitting.length !== 1 || focus === undefined || focus.length === 0) {
+        throw new Unsupported(`'${node.name}()' on a focus that does not select one of its declarations`, node.span)
+      }
+      chosen = candidates.indexOf(fitting[0] as SingleCustomFunction)
+    }
+    const isNative = (candidate: SingleCustomFunction): boolean => 'fn' in candidate && candidate.fn !== undefined
+    const declaration = candidates[chosen] as SingleCustomFunction
+    const declared = declaration.signature?.input?.types
+    if (declared !== undefined) {
+      // The engine reads the types of the items and throws when none fits the
+      // declaration, so the call compiles only when every type an item may have fits.
+      const held = focus === undefined ? undefined : possible(focus)
+      if (held?.every(type => accepts(declaration, [type])) !== true) {
+        throw new Unsupported(
+          `'${node.name}()' on a focus that may hold a type other than ${declared.join(' | ')}; narrow it with ofType()`,
+          node.span
+        )
+      }
+      // A column's body is compiled for its root type and the subtypes of it.
+      // The engine also runs it on another type of the same kind, such as a
+      // `string` column on a `uri` or an `integer` column on a decimal, where
+      // the compiled body would answer for the wrong type.
+      if (!isNative(declaration)) {
+        const roots = declared.map(type => canonicalFocusType(model, type)).filter(type => type !== undefined)
+        const covered = new Set(possible(roots))
+        const outside = held.find(type => !covered.has(type))
+        if (outside !== undefined) {
+          throw new Unsupported(
+            `'${node.name}()' on ${outside}, which the column's root ${declared.join(' | ')} does not cover`,
+            node.span
+          )
+        }
+      }
+    }
+    // The checker types the call from the declaration the focus selects: from
+    // its `type` or `enum` option when it has one, else from its body. The
+    // engine returns what the body it runs yields, and an empty focus runs the
+    // name's first declaration, so the call's types must cover each of those.
+    const typed = states.result.types
+    const covered = new Set(typed === undefined ? [] : possible(typed))
+    const reference = (index: number): HostCall => {
+      const candidate = candidates[index] as SingleCustomFunction
+      if (isNative(candidate)) {
+        return { kind: 'native', fn: `F${property(node.name)}${'overloads' in entry ? `.overloads[${index}]` : ''}.fn` }
+      }
+      const origin = columnOrigin(candidate)
+      if (origin === undefined) {
+        throw new Unsupported(`'${node.name}()', an expression-defined function that is not a DTO column`, node.span)
+      }
+      if (typed !== undefined && (index !== chosen || candidate.signature?.result !== undefined)) {
+        // A criteria yields the Boolean the engine makes of its body.
+        const yielded =
+          candidate.criteria === true ? [SYSTEM_BOOLEAN] : this.analyze(origin.dto).get(origin.column)?.result.types
+        const outside =
+          yielded === undefined ? 'a value of unknown type' : possible(yielded).find(type => !covered.has(type))
+        if (outside !== undefined) {
+          throw new Unsupported(
+            index === chosen
+              ? `'${node.name}()', a column declared as ${typed.join(' | ')} whose expression yields ${outside}`
+              : `'${node.name}()' as ${typed.join(' | ')}: an empty focus runs the name's first declaration, which yields ${outside}`,
+            node.span
+          )
+        }
+      }
+      const use = this.contextUse(origin)
+      // The engine throws where a column runs inside its own call; compiled code would recurse.
+      if (use.columns.has(current)) {
+        throw new Unsupported(
+          `'${node.name}()', which runs this column again; the engine refuses a column that calls itself`,
+          node.span
+        )
+      }
+      if (origin.dto === cls) {
+        return { kind: 'column', fn: `$.s()${property(origin.column)}` }
+      }
+      const registered = definition.engine.dtos.indexOf(origin.dto)
+      /* v8 ignore next 3 -- the table holds the class's own columns and those of its engine's registered DTOs */
+      if (registered === -1) {
+        throw new Unsupported(`'${node.name}()', a column of a DTO its engine did not register`, node.span)
+      }
+      if (Object.keys(dtoDefinition(origin.dto).vars ?? {}).length > 0) {
+        throw new Unsupported(
+          `'${node.name}()', a column of a DTO with vars, which a function call does not bind`,
+          node.span
+        )
+      }
+      if (!this.active.has(origin.dto) && this.compile(origin.dto).compiled === undefined) {
+        throw new Unsupported(`'${node.name}()', a column of ${origin.dto.name}, which is not compiled`, node.span)
+      }
+      const context = this.contextOutside(definition, possible, current.expression.options, origin, use, node.span)
+      if (context !== undefined) {
+        throw new Unsupported(`'${node.name}()', ${context}`, node.span)
+      }
+      const called = this.called.get(cls) ?? new Set()
+      this.called.set(cls, called.add(origin.dto))
+      return { kind: 'column', fn: `$.d(${registered})${property(origin.column)}` }
+    }
+    const call = reference(chosen)
+    if (chosen === 0) {
+      return call
+    }
+    // An empty focus has no type to select by, so the runtime takes the first declaration.
+    const first = reference(0)
+    // An engine's native functions come before the columns its DTOs register, so only a column can follow a native one.
+    if (first.kind !== call.kind) {
+      throw new Unsupported(`'${node.name}()', whose first declaration is a native function of another type`, node.span)
+    }
+    return { ...call, onEmpty: first.fn }
+  }
+
+  /**
+   * Why another class's column, called from a member read with `options`,
+   * would run in a context its code was not compiled for, if it would. The
+   * engine runs the column with the caller's `%context`, `%resource`,
+   * `%rootResource`, and env (`docs/api.md#dtos`).
+   */
+  private contextOutside(
+    definition: DtoDefinition,
+    possible: Unit['possible'],
+    options: AnalyzeOptions,
+    origin: { dto: DtoClass; column: string },
+    use: ContextUse,
+    span: SourceSpan
+  ): string | undefined {
+    const own = (this.analyze(origin.dto).get(origin.column) as Analyzed).expression.options
+    const typesOf = (name: string, where: AnalyzeOptions): string[] | undefined =>
+      analyzeAstStates({ kind: 'external', name, span }, where).result.types
+    for (const name of [...use.subjects, ...use.callerEnv]) {
+      if (use.callerEnv.has(name) && !definition.callerEnvNames.includes(name)) {
+        return `a column that reads %${name} from its caller's env, which this class does not take from its caller`
+      }
+      // A column calls another class's column only where its types cover that
+      // column's, so the types it was compiled for cover the columns it calls.
+      const compiled = typesOf(name, own)
+      if (compiled !== undefined) {
+        const covered = new Set(possible(compiled))
+        const here = typesOf(name, options)
+        const outside = here === undefined ? 'a value of unknown type' : possible(here).find(type => !covered.has(type))
+        if (outside !== undefined) {
+          return `a column compiled for %${name} as ${compiled.join(' | ')}, which here may hold ${outside}`
+        }
+      }
+    }
+    const bound = [...use.defined].find(name => Object.hasOwn(definition.columnEnv ?? {}, name))
+    return bound === undefined
+      ? undefined
+      : `a column that binds %${bound} with defineVariable(), a name this class's env binds`
+  }
+
+  /** What a column reads from its context, with the columns it may run: itself, and every column it may call. */
+  private contextUse(origin: { dto: DtoClass; column: string }): ContextUse {
+    const use: ContextUse = { subjects: new Set(), callerEnv: new Set(), defined: new Set(), columns: new Set() }
+    const visit = (dto: DtoClass, column: string): void => {
+      const analyzed = this.analyze(dto).get(column) as Analyzed
+      if (analyzed.ast === undefined || use.columns.has(analyzed)) {
+        return
+      }
+      use.columns.add(analyzed)
+      const { callerEnvNames } = dtoDefinition(dto)
+      const table = columnFunctionTable(dto, this.parseCache)
+      // The checker records every node of an expression it reports no error for.
+      for (const node of analyzed.states.keys()) {
+        if (node.kind === 'external' && SUBJECT_NAMES.has(node.name)) {
+          use.subjects.add(node.name)
+        } else if (node.kind === 'external' && callerEnvNames.includes(node.name)) {
+          use.callerEnv.add(node.name)
+        } else if (node.kind === 'call' && node.name === 'defineVariable') {
+          const [name] = node.args
+          if (name?.kind === 'string') {
+            use.defined.add(name.value)
+          }
+        } else if (node.kind === 'call' && !builtInFunctions.has(node.name)) {
+          // Every declaration of the name, whichever one the focus selects.
+          const entry = table[node.name]
+          for (const candidate of entry === undefined ? [] : 'overloads' in entry ? entry.overloads : [entry]) {
+            const called = columnOrigin(candidate)
+            if (called !== undefined) {
+              visit(called.dto, called.column)
+            }
+          }
+        }
+      }
+    }
+    visit(origin.dto, origin.column)
+    return use
+  }
+}
+
+/**
+ * Which subjects a class projects, as the runtime's subject check reads it (see
+ * `CompiledDto.root`): the subtypes of its type, or the resources that are not
+ * one, whichever list is shorter.
+ */
+function rootOf(
+  resource: boolean,
+  subtypes: readonly string[],
+  resources: readonly string[]
+): { resource: boolean; only: string[] } | { resource: boolean; except: string[] } {
+  const accepted = new Set(subtypes)
+  const except = resources.filter(type => !accepted.has(type)).map(typeLocalName)
+  return subtypes.length > 0 && except.length <= subtypes.length
+    ? { resource, except }
+    : { resource, only: subtypes.map(typeLocalName) }
+}

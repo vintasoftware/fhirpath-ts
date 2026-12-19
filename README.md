@@ -109,6 +109,22 @@ Views can live anywhere; each imports that engine and extends its `defineView()`
 DTO against its engine. See [Engines and file layout](docs/api.md#engines-and-file-layout)
 and [DTO discovery](docs/static-checking.md#dto-discovery).
 
+For a browser bundle, the `fhirpath-ts/vite` plugin compiles those modules'
+columns to JavaScript at build time. The bundle then carries a runtime of about
+3 KiB compressed and leaves out the engine and the R4 model, about 84 KiB, and
+rows project several times faster:
+
+```ts
+import { precompileDtos } from 'fhirpath-ts/vite'
+
+export default defineConfig({
+  plugins: [precompileDtos({ dtos: 'src/**/*.dto.ts' })],
+})
+```
+
+See [Precompiled DTOs](docs/precompiled-dtos.md) for what compiles and how a
+compiled column differs from the engine.
+
 ## Usage recipes
 
 These short examples show the main application APIs. The
@@ -606,6 +622,10 @@ The analyzer warns about backtracking-prone literal patterns. If users can write
 expressions, also provide a linear-time regular expression engine, such as an RE2
 binding, through `EvaluateOptions.regex`. Review or sandbox user expressions as
 appropriate for the application.
+
+The `fhirpath-ts/vite` plugin turns expressions into JavaScript that the bundle
+runs, and it imports the DTO modules during the build to read them. Give it
+only the project's own DTO modules, never expressions that users write.
 
 ### Narrative checking
 

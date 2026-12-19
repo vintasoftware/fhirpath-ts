@@ -3,16 +3,16 @@
 export const INFERENCE_PRECISION_REPORT = {
   total: 2661,
   checked: 2656,
-  precise: 2265,
-  opaque: 391,
+  precise: 2268,
+  opaque: 388,
   conflict: 0,
   rejected: 4,
   budget: 1,
   families: {
     functions: {
       total: 1536,
-      precise: 1208,
-      opaque: 328,
+      precise: 1211,
+      opaque: 325,
       conflict: 0,
     },
     lambdas: {
@@ -23,8 +23,8 @@ export const INFERENCE_PRECISION_REPORT = {
     },
     literals: {
       total: 2186,
-      precise: 1918,
-      opaque: 268,
+      precise: 1921,
+      opaque: 265,
       conflict: 0,
     },
     operators: {
@@ -35,8 +35,8 @@ export const INFERENCE_PRECISION_REPORT = {
     },
     paths: {
       total: 1842,
-      precise: 1461,
-      opaque: 381,
+      precise: 1464,
+      opaque: 378,
       conflict: 0,
     },
     resolve: {
@@ -1169,6 +1169,8 @@ export const INFERENCE_PRECISION_REPORT = {
     'fhirpathjs:8_variables.yaml:4:0',
     'fhirpathjs:8_variables.yaml:8:0',
     'fhirpathjs:8_variables.yaml:9:0',
+    'fhirpathjs:extensions.yaml:11:0',
+    'fhirpathjs:extensions.yaml:12:0',
     'fhirpathjs:extensions.yaml:13:0',
     'fhirpathjs:extensions.yaml:14:0',
     'fhirpathjs:extensions.yaml:16:0',
@@ -1177,6 +1179,7 @@ export const INFERENCE_PRECISION_REPORT = {
     'fhirpathjs:extensions.yaml:3:0',
     'fhirpathjs:extensions.yaml:4:0',
     'fhirpathjs:extensions.yaml:5:0',
+    'fhirpathjs:extensions.yaml:8:0',
     'fhirpathjs:extensions.yaml:9:0',
     'fhirpathjs:fhir-quantity.yaml:0:0',
     'fhirpathjs:fhir-quantity.yaml:13:0',
