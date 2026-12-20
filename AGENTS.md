@@ -252,6 +252,12 @@ precedence in `dtoCallOptions` and the type-level merge in `DtoContext` equal.
 DTO `vars` remain projection-only. A variable is evaluated against a row; a
 registered function call has a focus but no row.
 
+A called DTO column starts with no variables (`ownVariables`, set where a
+column carries its function table). Variables resolve before env, so a
+caller's `vars` or `defineVariable()` would otherwise hide the DTO's own env
+value that the column's type was inferred from, and give one declaration two
+answers. Engine-level expression functions keep seeing the caller's variables.
+
 ## Instance selectors
 
 `resolveInstanceType` and `acceptingElementType` in

@@ -1420,6 +1420,27 @@ describe('precompiled classes', () => {
     })
   })
 
+  it('calls a column that reads its own env where the caller binds a variable of that name', () => {
+    const pair = both(lib => {
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model })
+      class NameDto extends fp.defineDto('HumanName', { env: { wanted: 'official' } }) {
+        chosen = this.column('where(use = %wanted).family')
+      }
+      const named = fp.register(NameDto)
+      class VarRow extends named.defineView('Patient', { vars: { wanted: "'maiden'" } }) {
+        family = this.column('name.chosen()')
+      }
+      class DefineRow extends named.defineView('Patient') {
+        family = this.column("defineVariable('wanted', 'maiden').name.chosen()")
+      }
+      return { NameDto, VarRow, DefineRow }
+    })
+    for (const name of ['VarRow', 'DefineRow'] as const) {
+      expect(outcome(pair.precompiled[name], amy)).toEqual({ family: 'Shaw' })
+      expect(outcome(pair.precompiled[name], amy)).toEqual(outcome(pair.engine[name], amy))
+    }
+  })
+
   it("throws as the engine does where the call's env binds a var's name or a defineVariable() name", () => {
     const pair = both(lib => {
       const fp = new lib.FhirPathEngine({ model: lib.r4Model })

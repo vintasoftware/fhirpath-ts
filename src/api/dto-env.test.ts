@@ -138,6 +138,25 @@ describe('a DTO env reaches its own columns and stops there', () => {
     expect(engine.evaluate('%site.combine(site()).combine(%site)', weighed)).toEqual(['engine', 'dto', 'engine'])
   })
 
+  it("keeps the caller's variables out of a called column", () => {
+    class Sited extends r4.defineDto('Observation', { env: { site: 'dto' }, callerEnv: { unit: { type: 'string' } } }) {
+      site = this.column('%site', { type: 'string', default: '' })
+      unit = this.column('%unit', { type: 'string', default: '' })
+    }
+    const engine = r4.register(Sited)
+    // A caller's variable of the same name would hide the DTO's value.
+    expect(engine.evaluate("defineVariable('site', 'var').select(site())", weighed)).toEqual(['dto'])
+    class Row extends engine.defineView('Observation', { vars: { site: "'var'" } }) {
+      seen = this.column('site()')
+      own = this.column('%site')
+    }
+    expect(engine.project(weighed, Row)).toEqual({ seen: 'dto', own: 'var' })
+    // The column does not find a name only a caller's variable binds.
+    expect(() => engine.evaluate("defineVariable('unit', 'var').select(unit())", weighed)).toThrow(
+      'Undefined environment variable %unit'
+    )
+  })
+
   it('leaves every name the DTO does not declare to the caller', () => {
     class Partial extends withEngineEnv.defineDto('Observation', { env: { own: 'mine' } }) {
       seen = this.column("%site.combine(%own).combine(%loinc).combine(%context.status).join('/')", {

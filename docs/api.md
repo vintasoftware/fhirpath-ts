@@ -1326,7 +1326,9 @@ over per-call ones, so a column means the same thing however it is reached. `%ro
 
 DTO `vars` apply only when the DTO is projected. They are row expressions and do
 not travel with a registered function call, which has a focus but no projection
-row.
+row. A called column does not see its caller's variables either: a view's
+`vars` and the `defineVariable()` names of the calling expression cannot hide a
+name the column reads.
 
 ### Inheritance and shared columns
 

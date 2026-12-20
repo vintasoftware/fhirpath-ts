@@ -71,7 +71,8 @@ function evaluateHostFunction(
     try {
       // Keep the function's environment local and recursion detection active.
       const withEnv = host.env === undefined ? context : withEnvOverlay(context, host.env)
-      const scoped = host.functions === undefined ? withEnv : withFunctionOverlay(withEnv, host.functions)
+      const withFunctions = host.functions === undefined ? withEnv : withFunctionOverlay(withEnv, host.functions)
+      const scoped = host.ownVariables === true ? { ...withFunctions, variables: new Map() } : withFunctions
       // withFrame rebinds $this to the input and forks variables, so the
       // body's defineVariable() bindings stay local to the body.
       const result = withFrame(scoped, { thisValue: input }, forked => evaluateNode(host.ast, forked, input))

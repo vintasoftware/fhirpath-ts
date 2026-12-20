@@ -33,6 +33,11 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   an environment value of every row: a name of the DTO's `env` or
   `callerEnv`, a name the engine's `env` binds, `%rowIndex`, `%rowTotal`, or a
   built-in such as `%resource`. Projecting such a class threw on every row.
+- **Breaking:** a DTO column called as a function no longer sees its caller's
+  variables. A view's `vars` or a `defineVariable()` of the same name hid the
+  DTO's own `env` value, or the caller's `env` value, from the column, and a
+  name only a variable bound was read from it. The column now reads the value
+  its type was inferred from.
 
 ### Fixed
 
