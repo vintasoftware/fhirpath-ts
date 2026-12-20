@@ -664,10 +664,14 @@ when the engine is in the output.
   column it may call (`contextUse`), lie within the column's, and the caller
   also takes each `callerEnv` name it reads from its caller. A compiled column
   calls only columns whose types cover its own, so checking a call against the
-  called column's types covers the whole chain. The same walk refuses a call
-  that may run the calling column again, which the engine refuses at run time.
-  It reads the nodes from the checker's states, which hold every node of an
-  expression the checker accepts, and follows every declaration of a name.
+  called column's types covers the whole chain. The same walk gives the names
+  of the columns the called column calls, and its DTO's vars it reads: `host()`
+  refuses a call whose own name is among them, because the engine refuses a
+  call to a running function by name (`activeExpressionFunctions`), and a call
+  to a column that reads a var, because a called column starts with no
+  variables. Both apply to a call within one class too. The walk reads the
+  nodes from the checker's states, which hold every node of an expression the
+  checker accepts, and follows every declaration of a name.
 - `defineDto()`/`defineView()` refuse a `vars` name that a row's env holds,
   as the engine refuses that var on every row. A per-call `env` name is known
   only at run time: the runtime throws the engine's message on each row for

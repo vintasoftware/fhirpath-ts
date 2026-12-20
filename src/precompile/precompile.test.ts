@@ -1450,7 +1450,12 @@ describe('precompiled classes', () => {
       class DefineRow extends fp.defineView('Patient') {
         tagged = this.column("id.defineVariable('tag', 'x').select(%tag)")
       }
-      return { VarRow, DefineRow }
+      // The engine checks each var's name as it binds that var, in order.
+      class OrderRow extends fp.defineView('Patient', { vars: { family: 'name.single().family', who: "'var'" } }) {
+        family = this.column('%family')
+        who = this.column('%who')
+      }
+      return { VarRow, DefineRow, OrderRow }
     })
     const failures = (cls: object, env: object): unknown[] => {
       const errors: unknown[] = []
@@ -1460,12 +1465,14 @@ describe('precompiled classes', () => {
       }
       return [outcome(cls, patients, { env, onRowError }), errors]
     }
-    for (const [name, env, message] of [
-      ['VarRow', { first: 'env' }, 'Cannot override the environment variable %first with a var'],
-      ['DefineRow', { tag: 'env' }, 'Cannot override the environment variable %tag'],
+    for (const [name, env, error] of [
+      ['VarRow', { first: 'env' }, 'FhirPathTypeError: Cannot override the environment variable %first with a var'],
+      ['DefineRow', { tag: 'env' }, 'FhirPathTypeError: Cannot override the environment variable %tag'],
+      ['OrderRow', { who: 'env' }, 'FhirPathRuntimeError: single() expects at most one item, found 3'],
     ] as const) {
       const [engine, precompiled] = [pair.engine[name], pair.precompiled[name]]
-      expect(outcome(precompiled, amy, { env })).toMatchObject({ name: 'FhirPathTypeError', message })
+      const { name: thrown, message } = outcome(precompiled, amy, { env }) as Error
+      expect(`${thrown}: ${message}`).toBe(error)
       expect(outcome(precompiled, amy, { env })).toEqual(outcome(engine, amy, { env }))
       expect(failures(precompiled, env)).toEqual(failures(engine, env))
       expect(outcome(precompiled, amy)).toEqual(outcome(engine, amy))
@@ -1837,6 +1844,13 @@ describe('classes the compiler refuses', () => {
     }
   )
 
+  // The engine keeps the names of the functions that are running and throws
+  // at a call to one of them, whichever declaration of the name it runs.
+  const again = (name: string): string =>
+    `the compiler does not translate '${name}()', a column that calls '${name}()' again, directly or through another column; the engine refuses a function that calls itself`
+  const runningError = (name: string): object => ({
+    message: `Expression-defined function '${name}' calls itself, directly or through another function`,
+  })
   it('a column that calls itself, directly or through another column', () => {
     const engine = new FhirPathEngine({ model: r4Model })
     class PatientDto extends engine.defineDto('Patient') {
@@ -1848,31 +1862,73 @@ describe('classes the compiler refuses', () => {
     class Row extends engine.register(PatientDto).defineView('Patient') {
       value = this.column('loop()')
     }
-    const again = 'which runs this column again; the engine refuses a column that calls itself'
-    expect(reasons(PatientDto)).toEqual([
-      `the compiler does not translate 'loop()', ${again}`,
-      `the compiler does not translate 'pong()', ${again}`,
-      `the compiler does not translate 'ping()', ${again}`,
-    ])
+    expect(reasons(PatientDto)).toEqual([again('loop'), again('pong'), again('ping')])
     expect(outcome(Row, amy)).toEqual({ value: amy.id })
-    expect(outcome(Row, { ...sparse, contained: [amy] })).toMatchObject({
-      message: "Expression-defined function 'loop' calls itself, directly or through another function",
-    })
+    expect(outcome(Row, { ...sparse, contained: [amy] })).toMatchObject(runningError('loop'))
   })
 
-  it('a call to a column of a DTO with vars', () => {
+  it('a call to a column that calls a column of the same name on another type', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class NameDto extends engine.defineDto('HumanName') {
+      label = this.column('family')
+    }
+    const named = engine.register(NameDto)
+    class PatientDto extends named.defineDto('Patient') {
+      label = this.column('name.label()')
+    }
+    class Row extends named.register(PatientDto).defineView('Observation') {
+      value = this.column('contained.ofType(Patient).label()', { collection: true })
+    }
+    // Projected, the column is not a running function, and its call runs.
+    expect(reasons(PatientDto)).toEqual([])
+    expect(reasons(Row)).toEqual([again('label')])
+    expect(outcome(Row, { ...weight, contained: [amy] })).toMatchObject(runningError('label'))
+  })
+
+  // A called column starts with no variables, also when its own DTO projects.
+  const varRead = (name: string, variable: string): string =>
+    `the compiler does not translate '${name}()', a column that reads %${variable}, a var its DTO binds only when it projects`
+  const undefinedVariable = (name: string): object => ({ message: `Undefined environment variable %${name}` })
+  it('a call to a column that reads a var of its DTO', () => {
     const engine = new FhirPathEngine({ model: r4Model })
     class NameDto extends engine.defineDto('HumanName', { vars: { first: 'given.first()' } }) {
       firstGiven = this.column('%first')
+      // Through a call, and the only column that reads the var.
+      wrapped = this.column('firstGiven()')
     }
-    const fp = engine.register(NameDto)
-    class Row extends fp.defineView('Patient') {
+    class Row extends engine.register(NameDto).defineView('Patient') {
       first = this.column('name.first().firstGiven()')
     }
-    expect(new DtoCompiler().compile(NameDto as DtoClass).unsupported).toEqual([])
-    expect(reasons(Row)).toEqual([
-      "the compiler does not translate 'firstGiven()', a column of a DTO with vars, which a function call does not bind",
-    ])
+    expect(reasons(NameDto)).toEqual([varRead('firstGiven', 'first')])
+    expect(reasons(Row)).toEqual([varRead('firstGiven', 'first')])
+    expect(outcome(Row, amy)).toMatchObject(undefinedVariable('first'))
+    expect(outcome(NameDto, amy.name[0])).toMatchObject(undefinedVariable('first'))
+  })
+
+  it('a var that calls a column that reads a var of its DTO', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class PatientDto extends engine.defineDto('Patient', { vars: { v: "'from-var'", w: 'direct()' } }) {
+      direct = this.column('%v')
+      viaVar = this.column('%w')
+    }
+    expect(reasons(PatientDto)).toEqual([varRead('direct', 'v')])
+    expect(outcome(PatientDto, amy)).toMatchObject(undefinedVariable('v'))
+  })
+
+  it("a call to another DTO's column that reads no var compiles, whatever vars the DTO has", () => {
+    const pair = both(lib => {
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model })
+      class NameDto extends fp.defineDto('HumanName', { vars: { first: 'given.first()' } }) {
+        firstGiven = this.column('%first')
+        family = this.column('family')
+      }
+      class Row extends fp.register(NameDto).defineView('Patient') {
+        family = this.column('name.first().family()')
+      }
+      return { NameDto, Row }
+    })
+    expect(outcome(pair.precompiled.Row, amy)).toEqual({ family: 'Shaw' })
+    expect(outcome(pair.precompiled.Row, amy)).toEqual(outcome(pair.engine.Row, amy))
   })
 
   it('an expression-defined function of the engine', () => {

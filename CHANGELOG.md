@@ -36,8 +36,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - **Breaking:** a DTO column called as a function no longer sees its caller's
   variables. A view's `vars` or a `defineVariable()` of the same name hid the
   DTO's own `env` value, or the caller's `env` value, from the column, and a
-  name only a variable bound was read from it. The column now reads the value
-  its type was inferred from.
+  name only a variable bound was read from it. This includes the DTO's own
+  `vars` when another of its columns, or one of its vars, calls the column: a
+  call to a column that reads a var now reports the variable as undefined, as
+  [DTOs](docs/api.md#dtos) states for a call from elsewhere.
 
 ### Fixed
 

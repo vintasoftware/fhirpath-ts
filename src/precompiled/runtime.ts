@@ -301,8 +301,8 @@ interface PlannedColumn {
 interface Plan {
   cls: DtoClass
   columns: PlannedColumn[]
-  vars: readonly CompiledColumn[]
-  varNames: readonly string[]
+  /** The base's vars, then the class's own, in the order they bind. */
+  vars: readonly { name: string; read: CompiledColumn }[]
   functions: Readonly<Record<string, CompiledColumn>>
   check: (value: unknown, index: number) => void
 }
@@ -420,8 +420,14 @@ function planOf(cls: DtoClass): Plan {
       columns.push({ name, read, shape: 'test' in value.spec ? undefined : columnShaper(name, value.spec) })
     }
   }
-  const varNames = (baseOf(cls) as Base).vars
-  const plan: Plan = { cls, columns, vars, varNames, functions, check: subjectCheck(cls, own.root) }
+  const names = (baseOf(cls) as Base).vars
+  const plan: Plan = {
+    cls,
+    columns,
+    vars: vars.map((read, index) => ({ name: names[index] as string, read })),
+    functions,
+    check: subjectCheck(cls, own.root),
+  }
   plans.set(cls, plan)
   return plan
 }
@@ -439,16 +445,13 @@ function projectRow(
   at: RowPosition,
   reading: Reading
 ): object {
-  if (env !== NO_ENV) {
-    for (const name of plan.varNames) {
-      if (Object.hasOwn(env, name)) {
-        throw new FhirPathTypeError(`Cannot override the environment variable %${name} with a var`)
-      }
-    }
-  }
   const root = asCollection(subject)
   const context: CompiledContext = { r: root, v: [], e: env, i: at.index, t: at.total }
-  for (const read of plan.vars) {
+  for (const { name, read } of plan.vars) {
+    // The engine refuses a var that the call's env names as it binds that var.
+    if (env !== NO_ENV && Object.hasOwn(env, name)) {
+      throw new FhirPathTypeError(`Cannot override the environment variable %${name} with a var`)
+    }
     context.v.push(read(root, context))
   }
   // A class instance, so the DTO's own methods and getters see the projected values.

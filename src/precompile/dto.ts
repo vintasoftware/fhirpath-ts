@@ -117,8 +117,10 @@ interface ContextUse {
   callerEnv: Set<string>
   /** The names it binds with `defineVariable()`, which the engine refuses where an env value has them. */
   defined: Set<string>
-  /** The column and each column it may call, as the checker read them. */
-  columns: Set<Analyzed>
+  /** The vars of its DTO it reads, which a called column does not see. */
+  vars: Set<string>
+  /** The names of the columns it calls; the engine refuses a call to a name that is running. */
+  calls: Set<string>
 }
 
 const BUILTIN_CONSTANTS: Readonly<Record<string, string>> = {
@@ -520,10 +522,19 @@ export class DtoCompiler {
         }
       }
       const use = this.contextUse(origin)
-      // The engine throws where a column runs inside its own call; compiled code would recurse.
-      if (use.columns.has(current)) {
+      // The engine keeps the names of the functions that are running, and
+      // throws at a call to one of them; compiled code would recurse.
+      if (use.calls.has(node.name)) {
         throw new Unsupported(
-          `'${node.name}()', which runs this column again; the engine refuses a column that calls itself`,
+          `'${node.name}()', a column that calls '${node.name}()' again, directly or through another column; the engine refuses a function that calls itself`,
+          node.span
+        )
+      }
+      // The engine runs a called column with no variables, where compiled code would read the projection's.
+      const [read] = use.vars
+      if (read !== undefined) {
+        throw new Unsupported(
+          `'${node.name}()', a column that reads %${read}, a var its DTO binds only when it projects`,
           node.span
         )
       }
@@ -534,12 +545,6 @@ export class DtoCompiler {
       /* v8 ignore next 3 -- the table holds the class's own columns and those of its engine's registered DTOs */
       if (registered === -1) {
         throw new Unsupported(`'${node.name}()', a column of a DTO its engine did not register`, node.span)
-      }
-      if (Object.keys(dtoDefinition(origin.dto).vars ?? {}).length > 0) {
-        throw new Unsupported(
-          `'${node.name}()', a column of a DTO with vars, which a function call does not bind`,
-          node.span
-        )
       }
       if (!this.active.has(origin.dto) && this.compile(origin.dto).compiled === undefined) {
         throw new Unsupported(`'${node.name}()', a column of ${origin.dto.name}, which is not compiled`, node.span)
@@ -604,22 +609,32 @@ export class DtoCompiler {
       : `a column that binds %${bound} with defineVariable(), a name this class's env binds`
   }
 
-  /** What a column reads from its context, with the columns it may run: itself, and every column it may call. */
+  /** What a column reads from its context and the columns it calls, through every column it may call. */
   private contextUse(origin: { dto: DtoClass; column: string }): ContextUse {
-    const use: ContextUse = { subjects: new Set(), callerEnv: new Set(), defined: new Set(), columns: new Set() }
+    const use: ContextUse = {
+      subjects: new Set(),
+      callerEnv: new Set(),
+      defined: new Set(),
+      vars: new Set(),
+      calls: new Set(),
+    }
+    const seen = new Set<Analyzed>()
     const visit = (dto: DtoClass, column: string): void => {
       const analyzed = this.analyze(dto).get(column) as Analyzed
-      if (analyzed.ast === undefined || use.columns.has(analyzed)) {
+      if (analyzed.ast === undefined || seen.has(analyzed)) {
         return
       }
-      use.columns.add(analyzed)
-      const { callerEnvNames } = dtoDefinition(dto)
+      seen.add(analyzed)
+      const definition = dtoDefinition(dto)
+      const varNames = Object.keys(normalizeEnvKeys(definition.vars))
       const table = columnFunctionTable(dto, this.parseCache)
       // The checker records every node of an expression it reports no error for.
       for (const node of analyzed.states.keys()) {
-        if (node.kind === 'external' && SUBJECT_NAMES.has(node.name)) {
+        if (node.kind === 'external' && varNames.includes(node.name)) {
+          use.vars.add(node.name)
+        } else if (node.kind === 'external' && SUBJECT_NAMES.has(node.name)) {
           use.subjects.add(node.name)
-        } else if (node.kind === 'external' && callerEnvNames.includes(node.name)) {
+        } else if (node.kind === 'external' && definition.callerEnvNames.includes(node.name)) {
           use.callerEnv.add(node.name)
         } else if (node.kind === 'call' && node.name === 'defineVariable') {
           const [name] = node.args
@@ -632,6 +647,7 @@ export class DtoCompiler {
           for (const candidate of entry === undefined ? [] : 'overloads' in entry ? entry.overloads : [entry]) {
             const called = columnOrigin(candidate)
             if (called !== undefined) {
+              use.calls.add(node.name)
               visit(called.dto, called.column)
             }
           }
