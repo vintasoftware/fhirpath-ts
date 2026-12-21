@@ -106,6 +106,7 @@ function temporalBoundary(value: Temporal, edge: Edge, targetDigits: number | un
     second,
     fraction,
     timezoneOffsetMinutes,
+    zeroOffset: value.zeroOffset,
   })
 }
 

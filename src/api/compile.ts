@@ -517,7 +517,8 @@ function hostExpressionFunction(custom: ColumnCustomFunction): HostExpressionFun
     ast: typeof expression === 'string' ? parse(expression) : expression.ast,
     ...(inputTypes !== undefined && { inputTypes }),
     ...(custom.env !== undefined && { env: envOverlay(custom.env) }),
-    ...(functions !== undefined && { functions: functionsOverlay(functions) }),
+    // Only a DTO column carries its function table.
+    ...(functions !== undefined && { functions: functionsOverlay(functions), ownVariables: true }),
     ...(custom.criteria === true && { criteria: true }),
   }
 }

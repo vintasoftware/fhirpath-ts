@@ -58,6 +58,12 @@ export interface HostExpressionFunction {
    */
   functions?: ReadonlyMap<string, HostFunction>
   /**
+   * Start the body with no variables, where it would otherwise see the
+   * caller's. A DTO column sets it: its type was inferred from its DTO's own
+   * bindings, which a caller's `vars` or `defineVariable()` would hide.
+   */
+  ownVariables?: boolean
+  /**
    * Apply the criteria rule to the body's result, so the function always returns
    * exactly one Boolean. That rule is `criteriaBoolean`: singleton
    * evaluation, with an empty result read as false. It is what makes a DTO

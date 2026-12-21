@@ -9,6 +9,8 @@ behavior belongs in the documentation:
   Bundles, and caching.
 - [Static checking](docs/static-checking.md): inference, ESLint, CLI, and analyzer
   behavior.
+- [Precompiled DTOs](docs/precompiled-dtos.md): the build plugin, what compiles,
+  and how a compiled column differs from the engine.
 - [Conformance](docs/conformance.md): suites, skips, fuzzing, and coverage.
 - [Engine comparison](docs/engine-comparison.md): comparison and architecture.
 - [Demo README](demo/README.md): playground development and deployment.
@@ -249,6 +251,12 @@ precedence in `dtoCallOptions` and the type-level merge in `DtoContext` equal.
 
 DTO `vars` remain projection-only. A variable is evaluated against a row; a
 registered function call has a focus but no row.
+
+A called DTO column starts with no variables (`ownVariables`, set where a
+column carries its function table). Variables resolve before env, so a
+caller's `vars` or `defineVariable()` would otherwise hide the DTO's own env
+value that the column's type was inferred from, and give one declaration two
+answers. Engine-level expression functions keep seeing the caller's variables.
 
 ## Instance selectors
 
@@ -560,6 +568,148 @@ package's import, directly, through a base class, or through a factory function
 of the same file. The TypeScript walker also accepts a class whose `this.column`
 resolves to the package's `DtoBase`. This keeps an unrelated class's own
 `column()` method out of the analyzer.
+
+## Precompiled DTOs
+
+`src/precompile` runs in the build and may import the analyzer and the engine.
+`src/precompiled` is what the bundle runs. It imports only `errors.ts`,
+`api/bundle.ts`, `api/column-shape.ts`, `api/parse-fhir-json.ts`,
+`fhir/element-origin.ts` (for `isTypedValue`), and, for decimals,
+`values/json-numbers.ts` and `values/decimal.ts`; an import of the parser, the
+evaluator, the analyzer, or a model puts them back into every precompiled
+bundle. `src/precompile/vite.test.ts` builds a project with Vite and fails
+when the engine is in the output.
+
+- The compiler emits JavaScript only for what the analyzer's per-node states
+  (`analyzeAstStates`) prove equal to the engine on JSON input. Anything else
+  throws `Unsupported`. Do not add a rule that guesses a type or falls back at
+  run time: a wrong column would differ from the engine only in a production
+  build.
+- A date, dateTime, time, and Quantity stay their JSON values. They pass
+  through, and every operation that would read one is refused, because the
+  engine compares them with its own classes (precision, UCUM). The compiler
+  asks `isFhirQuantityType` which types are quantities, as the engine does:
+  Age, Duration, and SimpleQuantity are `Complex` to `valueKindOfTypeName`,
+  and compared as JSON they would differ from the engine.
+  Passing the text through is equal to the engine only while the engine
+  returns a temporal as its text was written: `Temporal.zeroOffset` keeps a
+  `+00:00` or `-00:00` offset, which would otherwise print as `Z`.
+- A decimal element is read as the engine reads it (`decimals` in
+  `src/precompiled/helpers.ts`): the `Decimal` of the text `parseFhirJson()`
+  kept, or else the JavaScript number, which equals the engine's `Decimal` of
+  it. A value of kind `Decimal` is therefore a number or a `Decimal`, and a
+  rule that reads one handles both or refuses: equality and membership pass
+  `sameDecimal`, ordering passes `orderDecimal`, and `toString()` prints
+  either. A kept decimal turns back into its number where the engine unwraps
+  one (`numbers`): in a row, which is why the compiled output has `rows`
+  beside `columns` (a call to the column still gets the decimals), and in
+  what a native host function receives. `Unit.carry()` records where one can
+  enter a member, so only those members pay for the conversion. Only a helper
+  that a decimal column calls may import `Decimal`. The compiler keeps a
+  decimal apart from an Integer (`Kind`): a count or a position refuses a
+  decimal, because the engine throws on one. `docs/precompiled-dtos.md` lists
+  the decimals that still differ.
+- The build compiles every matched module or none (`precompileDtoModules`).
+  Classes share engines and call each other's columns, so a build cannot run
+  some on the engine and some on the runtime. The plugin points every matched
+  module at the runtime, also one that binds no class, such as a module that
+  only constructs the engine or holds a factory: a class defined on the real
+  engine cannot take compiled columns.
+- A class is attached in every matched module that binds it, and the matched
+  files are read in sorted order. An application may import the module that
+  declares a class and not one that binds it again, and a file system lists a
+  directory in its own order; neither may change what a bundle holds.
+- `DtoCompiler` reads a class as `analyzeDto` does, through
+  `forEachDtoExpression`, and resolves a host call with `columnFunctionTable`
+  and `unsatisfiedInput`, the functions the engine dispatches with. Keep the
+  compiler on those; a second reading of a DTO would drift from the checker.
+- A static type read from the model or the data stands for itself and its
+  subtypes: a column of a DTO rooted at `Element` is called on strings,
+  decimals, and Quantities, and one rooted at `string` on a `code`. Every rule
+  that reads what a value is in JSON reads `Unit.possible(types)`: its kind
+  (`kindOf`), whether its `id` and `extension` sit in a `_name` sibling
+  (`primitive`), whether a kept decimal can arrive (`mayBeDecimal`), what
+  `ofType()` keeps, and which host declaration fits. A rule that reads
+  `state.types` alone states why a subtype cannot change its answer, as
+  element lookup does: a subtype inherits the element.
+- The engine checks a host function's declared input type against the items,
+  and throws when none fits. The compiler has only the static types, so a call
+  compiles when each type the focus may hold fits the declaration alone.
+  Otherwise a criteria column would answer `false` where the engine throws.
+- That check (`typesOverlap`) also admits another type of the same value kind:
+  a `string` column runs on a `uri`, an `integer` column on a decimal, and
+  either on a System value. A column's body is compiled for its root's
+  possible types only, so `host()` compiles a call to a column when the focus
+  holds nothing outside them. The subtype rule above is true of a compiled
+  body only because of this check. A native function has no compiled body and
+  keeps the engine's check alone.
+- The checker types some values from a declaration that the engine never
+  applies to JSON. A column's `type` or `enum` types a call to the column, but
+  the engine returns what the column's expression yields. `envTypes` and a
+  `callerEnv` declaration type an env name, but the engine types the value
+  itself (`toTypedValue`). So the compiler checks each declared type where it
+  enters. `host()` compiles a call to a column only when the declared type
+  covers what the expression yields. `external()` compiles an env name whose
+  value the class holds only when the value's type is within the declared
+  types; for a caller's env name it has the declaration alone, which must be a
+  resource type or a type in `JSON_SYSTEM_TYPES`. A native function's declared
+  result stays a documented difference.
+- An empty focus runs the first declaration of a name, whatever the static
+  types select, so `host()` also compiles a call only when the call's types
+  cover what that declaration yields.
+- The engine runs a called column with the caller's `%context`, `%resource`,
+  `%rootResource`, and env, and its body was compiled for its own class's.
+  `contextOutside` compiles a call to another class's column only where the
+  caller's types for each of those names the column reads, through every
+  column it may call (`contextUse`), lie within the column's, and the caller
+  also takes each `callerEnv` name it reads from its caller. A compiled column
+  calls only columns whose types cover its own, so checking a call against the
+  called column's types covers the whole chain. The same walk gives the names
+  of the columns the called column calls, and its DTO's vars it reads: `host()`
+  refuses a call whose own name is among them, because the engine refuses a
+  call to a running function by name (`activeExpressionFunctions`), and a call
+  to a column that reads a var, because a called column starts with no
+  variables. Both apply to a call within one class too. The walk reads the
+  nodes from the checker's states, which hold every node of an expression the
+  checker accepts, and follows every declaration of a name.
+- `defineDto()`/`defineView()` refuse a `vars` name that a row's env holds,
+  as the engine refuses that var on every row. A per-call `env` name is known
+  only at run time: the runtime throws the engine's message on each row for
+  one that names a var (`projectRow`), and compiled `defineVariable()` for
+  one it binds (`definable`). A name the calling class's own `env` binds
+  refuses the call at build time.
+- The compiler's analysis is `analyzeDto`'s, so a refusal for an analysis
+  error says "the checker reports". A type the compiler needs goes into the
+  analyzer for every caller, never into `analyzeAstStates` alone: the
+  signature table types `extension()` as `FHIR.Extension`, as the runtime
+  does. Its cardinality stays unset, because only the extension's definition
+  says how many items a URL selects, so the compiled code counts at run time.
+- A criteria of `exists()` or `all()` runs on every item, as in the engine,
+  where an item after the deciding one can still throw (`anyTrue`, `allTrue`).
+  Only the Boolean reading of a result stops once the answer is known.
+- The runtime reads JSON only. It refuses a typed `env` value by name
+  (`collections` in `src/precompiled/runtime.ts`): read as JSON, its wrapper
+  would give empty where the engine gives the element.
+- The runtime links every class of a lineage with the projecting class's env,
+  engine, and columns (`linked` in `src/precompiled/runtime.ts`), because an
+  inherited column runs in the class that projects it.
+- `columnShaper` in `src/api/column-shape.ts` shapes a column's values for the
+  engine and for the runtime. Subject refusals in `subjectCheck` repeat the
+  messages of `assertInputMatchesDto`.
+- The helpers in `src/precompiled/helpers.ts` are separate exported functions
+  with no module-scope effects, and the directory is outside `sideEffects`, so
+  a bundler drops the ones no column calls.
+- Generated source holds expression text only as `JSON.stringify` output. An
+  element name passes an identifier check (`property`), and a class name is
+  an identifier TypeScript parsed from the module's own top-level statements
+  (`ownExports` in `src/precompile/modules.ts`), which is the scope the
+  appended source runs in. A class's `name` is not that: classes a factory
+  makes share one, and it is not in the module's scope. Env values,
+  functions, and data are read at run time through `$.e`, `$.f`, and the
+  context, never written into the source.
+- `src/precompile/precompile.test.ts` declares each class on the engine and on
+  the runtime and compares the rows. Add every new compiler rule to its corpus,
+  and every refusal to its refusal table.
 
 ## Required checks
 

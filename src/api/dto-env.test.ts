@@ -112,6 +112,20 @@ describe('a DTO env reaches its own columns and stops there', () => {
     expect(() =>
       r4.defineView('Observation', { env: { site: 'dto' }, callerEnv: { '%site': { type: 'string' } } })
     ).toThrow("callerEnv names 'site'")
+    // Every row's env holds these names, and the engine refuses a var that
+    // overrides one on every row it projects.
+    expect(() => withEngineEnv.defineView('Observation', { vars: { site: 'id' } })).toThrow(
+      "defineView('Observation'): vars names 'site', an environment variable of every row; the engine refuses a var that overrides one"
+    )
+    expect(() => r4.defineView('Observation', { env: { site: 'dto' }, vars: { '%site': 'id' } })).toThrow(
+      "vars names 'site'"
+    )
+    expect(() => r4.defineDto('Observation', { callerEnv: ['site'], vars: { site: 'id' } })).toThrow(
+      "defineDto('Observation'): vars names 'site'"
+    )
+    for (const name of ['resource', 'ucum', 'rowIndex']) {
+      expect(() => r4.defineView('Observation', { vars: { [name]: 'id' } })).toThrow(`vars names '${name}'`)
+    }
   })
 
   it('lays over the caller env for the call and leaves it as it was', () => {
@@ -122,6 +136,25 @@ describe('a DTO env reaches its own columns and stops there', () => {
     // Inside the body the DTO's value wins; outside it, before and after the
     // same call, the engine's is untouched.
     expect(engine.evaluate('%site.combine(site()).combine(%site)', weighed)).toEqual(['engine', 'dto', 'engine'])
+  })
+
+  it("keeps the caller's variables out of a called column", () => {
+    class Sited extends r4.defineDto('Observation', { env: { site: 'dto' }, callerEnv: { unit: { type: 'string' } } }) {
+      site = this.column('%site', { type: 'string', default: '' })
+      unit = this.column('%unit', { type: 'string', default: '' })
+    }
+    const engine = r4.register(Sited)
+    // A caller's variable of the same name would hide the DTO's value.
+    expect(engine.evaluate("defineVariable('site', 'var').select(site())", weighed)).toEqual(['dto'])
+    class Row extends engine.defineView('Observation', { vars: { site: "'var'" } }) {
+      seen = this.column('site()')
+      own = this.column('%site')
+    }
+    expect(engine.project(weighed, Row)).toEqual({ seen: 'dto', own: 'var' })
+    // The column does not find a name only a caller's variable binds.
+    expect(() => engine.evaluate("defineVariable('unit', 'var').select(unit())", weighed)).toThrow(
+      'Undefined environment variable %unit'
+    )
   })
 
   it('leaves every name the DTO does not declare to the caller', () => {
