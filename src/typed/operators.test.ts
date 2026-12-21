@@ -104,6 +104,17 @@ describe('type-level operators', () => {
     expectTypeOf<FhirpathResult<'{} / 1 day'>>().toEqualTypeOf<never[]>()
   })
 
+  it('reads a Quantity profile as a Quantity in the number-or-Quantity functions, and a unary sign as the analyzer does', () => {
+    expectTypeOf<FhirpathResult<'Condition.onset.ofType(Age).round()'>>().toEqualTypeOf<SystemQuantity[]>()
+    expectTypeOf<FhirpathResult<'Observation.value.ofType(Quantity).round()'>>().toEqualTypeOf<SystemQuantity[]>()
+    expectTypeOf<FhirpathResult<'(1.5).round()'>>().toEqualTypeOf<number[]>()
+    expectTypeOf<FhirpathResult<"-(2 'mg')">>().toEqualTypeOf<SystemQuantity[]>()
+    expectTypeOf<FhirpathResult<'-Patient.multipleBirth.ofType(integer)'>>().toEqualTypeOf<number[]>()
+    // The evaluator throws on a unary sign for a FHIR Quantity, and the analyzer returns unknown.
+    expectTypeOf<FhirpathResult<'-Condition.onset.ofType(Age)'>>().toEqualTypeOf<unknown[]>()
+    expectTypeOf<FhirpathResult<'-Observation.value.ofType(Quantity)'>>().toEqualTypeOf<unknown[]>()
+  })
+
   it('leaves an arithmetic result unknown when a pair of operand types has no result the analyzer names', () => {
     // A choice element of mixed kinds may hold a Quantity or a date for one item and a boolean for another.
     expectTypeOf<FhirpathResult<'Patient.multipleBirth + 1'>>().toEqualTypeOf<unknown[]>()

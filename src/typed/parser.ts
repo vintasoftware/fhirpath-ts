@@ -1487,9 +1487,13 @@ type ApplyUnary<Operand extends InferenceState> =
       ? CopyEnvironment<OpaqueState, Operand>
       : IsUnknownState<Operand> extends true
         ? CopyEnvironment<UnknownState, Operand>
-        : [Operand[0]] extends [NumericType | QuantityType]
+        : // The analyzer's `negatedTypes`: a number, or a System.Quantity, which the evaluator
+          // negates; any other type throws or is unknown, as a FHIR Quantity is.
+          [KindOfType<Operand[0]>] extends ['Numeric']
           ? Operand
-          : CopyEnvironment<OpaqueState, Operand>
+          : [Operand[0]] extends ['System.Quantity']
+            ? Operand
+            : CopyEnvironment<OpaqueState, Operand>
 
 type ApplyBinary<
   Name extends string,
@@ -1881,11 +1885,13 @@ type ApplyResultRule<Rule, Input extends InferenceState, Args extends InferenceS
                 ? CopyEnvironment<UnknownState, Input>
                 : CopyEnvironment<OpaqueState, Input>
 
-// The analyzer's `number-or-quantity` rule: a number gives Type, a Quantity a
-// Quantity, and any other input either one.
-type NumberOrQuantityState<Input extends InferenceState, Type extends string> = [Input[0]] extends [NumericType]
+// The analyzer's `number-or-quantity` rule: a number gives Type, a Quantity
+// (a profile such as Age included) a Quantity, and any other input either one.
+type NumberOrQuantityState<Input extends InferenceState, Type extends string> = [KindOfType<Input[0]>] extends [
+  'Numeric',
+]
   ? [Type, never]
-  : [Input[0]] extends [QuantityType]
+  : [KindOfType<Input[0]>] extends ['Quantity']
     ? ['System.Quantity', never]
     : [Type | 'System.Quantity', never]
 
@@ -2493,17 +2499,6 @@ export type ParseletMetadataAssertions = [
   Assert<InfixParseletMatches<'.', 'punct', 'infix', 'left', 'path', 'dot'>>,
   Assert<InfixParseletMatches<'(', 'punct', 'postfix', 'left', 'arguments', 'call'>>,
 ]
-
-type NumericType =
-  | 'System.Integer'
-  | 'System.Long'
-  | 'System.Decimal'
-  | 'integer'
-  | 'positiveInt'
-  | 'unsignedInt'
-  | 'integer64'
-  | 'decimal'
-type QuantityType = 'System.Quantity' | 'Quantity'
 
 type GreaterThanOrEqual<
   Left extends number,
