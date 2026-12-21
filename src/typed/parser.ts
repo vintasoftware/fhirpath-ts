@@ -1521,7 +1521,16 @@ type ArithmeticState<
       : Operator extends '/'
         ? ['System.Decimal', never]
         : ArithmeticInput<Left, Right>
-  : ArithmeticInput<Left, Right>
+  : Operator extends '+' | '-'
+    ? // A number meets a Quantity as a Quantity; a date or time plus a duration stays the date or time.
+      IsQuantityState<Left> extends true
+      ? ['System.Quantity', never]
+      : IsQuantityState<Right> extends true
+        ? IsNumberState<Left> extends true
+          ? ['System.Quantity', never]
+          : ArithmeticInput<Left, Right>
+        : ArithmeticInput<Left, Right>
+    : ArithmeticInput<Left, Right>
 
 /**
  * The operand whose type an arithmetic result takes. The result is a new
@@ -1539,6 +1548,9 @@ type ArithmeticInput<Left extends InferenceState, Right extends InferenceState> 
 
 type IsQuantityState<State extends InferenceState> =
   StateKind<State> extends 'empty' ? false : [State[0]] extends [QuantityType] ? true : false
+
+type IsNumberState<State extends InferenceState> =
+  StateKind<State> extends 'empty' ? false : [State[0]] extends [NumericType] ? true : false
 
 type ParseTypeOperator<
   Operator extends 'is' | 'as',

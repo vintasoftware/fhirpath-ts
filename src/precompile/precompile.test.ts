@@ -879,7 +879,7 @@ describe('expressions the compiler refuses', () => {
     ["anything() & 'x'", /'&' between values of mixed or unknown type and String values/],
     ['anything().value.ofType(string)', /'value' read from a value whose type is unknown/],
     ["mixed() = 'a'", /'=' between values of mixed or unknown type and String values/],
-    ['mixed().ofType(string)', /ofType\(string\) after a step that mixes its types/],
+    ['mixed().ofType(String)', /ofType\(String\) after a step that mixes its types/],
     // A System type has no subtypes: the model's Quantity specializations are not System.Quantity's.
     ['amount().ofType(System.Quantity)', /ofType\(System\.Quantity\) after a step that mixes its types/],
     ["gender.replace('a', 'b')", /translate replace\(\) with 2 arguments$/],

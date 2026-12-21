@@ -311,8 +311,8 @@ function lastDigitWorth(value: Decimal, unit: CanonicalUnit): Decimal {
 /**
  * The calendar word for a calendar duration's value, singular only for 1 and
  * -1: `1 day`, `-1 day`, `4 days`. `toString()` prints every duration with it:
- * one from a UCUM time code has no word of its own, and an arithmetic
- * result keeps an operand's word, as `1 day + 1 day` keeps `day`.
+ * one from a UCUM time code has no word of its own. A result computed from
+ * another value takes it too (`withCalendarWord`).
  */
 export function calendarWordFor(quantity: QuantityValue): string {
   const singular = normalizeCalendarUnit(quantity.unit)
@@ -322,6 +322,25 @@ export function calendarWordFor(quantity: QuantityValue): string {
     return quantity.unit
   }
   return quantity.value.abs().equals(new Decimal(1n, 0)) ? singular : unit.plural
+}
+
+/**
+ * A quantity a computation produced, with the calendar word for its new value
+ * (`1 day + 1 day` is `2 days`, `1 year / 2` is `0.5 years`). A UCUM quantity
+ * passes through.
+ */
+export function withCalendarWord(quantity: QuantityValue): QuantityValue {
+  return quantity.calendar ? { ...quantity, unit: calendarWordFor(quantity) } : quantity
+}
+
+/** `a + b`, or `a - b` for a negative `sign`, in the more granular unit; undefined when the units do not align. */
+export function addQuantities(a: QuantityValue, b: QuantityValue, sign: 1 | -1 = 1): QuantityValue | undefined {
+  const aligned = alignQuantities(a, b)
+  if (!aligned) {
+    return undefined
+  }
+  const value = sign === 1 ? aligned.left.add(aligned.right) : aligned.left.subtract(aligned.right)
+  return withCalendarWord({ value, unit: aligned.unit, calendar: aligned.calendar })
 }
 
 /** A calendar duration as its loose UCUM twin (`1 year` → `1 'a'`); UCUM passes through. */
@@ -453,7 +472,9 @@ export function alignQuantities(
   if (!(canonicalA && canonicalB && sameDimensions(canonicalA, canonicalB))) {
     return undefined
   }
-  const targetUnit = canonicalA.factor.compare(canonicalB.factor) <= 0 ? a.unit : b.unit
+  const order = canonicalA.factor.compare(canonicalB.factor)
+  // The spec picks the more granular unit; on a tie an annotated or named unit says more than `1`.
+  const targetUnit = order < 0 || (order === 0 && a.unit !== '1') ? a.unit : b.unit
   const left = convertQuantity(a, targetUnit)
   const right = convertQuantity(b, targetUnit)
   /* v8 ignore next 3 -- both conversions share the dimensions checked above */

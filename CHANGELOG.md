@@ -57,9 +57,40 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   `vars` when another of its columns, or one of its vars, calls the column: a
   call to a column that reads a var now reports the variable as undefined, as
   [DTOs](docs/api.md#dtos) states for a call from elsewhere.
+- **Breaking:** with a model, an unqualified type name resolves in the model
+  first, for a System value too, as the FHIRPath specification and the
+  official suites say. `1 is integer`, `'a' is string`, `(4 'mg') is Quantity`,
+  and `'a'.ofType(string)` are false or empty, because FHIR's `integer`,
+  `string`, and `Quantity` are not System types. A name the model does not
+  define reaches the System namespace: `1 is Integer` and `'a' is String` stay
+  true. Without a model, names match as before.
+- **Breaking:** the result of date or time arithmetic is a System type:
+  `(Patient.birthDate + 1 day) is Date` is true, and `is date` is false. It
+  kept the operand's FHIR type.
+- **Breaking:** with a model, the `as` operator refuses a model-qualified name
+  the model does not define, such as `active as FHIR.Boolean`. It returned
+  empty, where `as()` and `ofType()` already threw.
+- **Breaking:** a calendar duration computed from other values takes the
+  calendar word for its new value: `1 day + 1 day` has unit `days`, and
+  `1 year + 6 months` has unit `months`. This holds for `+`, `-`,
+  multiplication and division by a number, `sum()`, `avg()`, `round()`, and
+  `lowBoundary()`/`highBoundary()`. They kept an operand's word.
 
 ### Fixed
 
+- UCUM's powers of ten (`10*3`, `10^-3`) are units. `1 '10*3' + 1` is
+  `1001 '1'`, and `1 '10*3/L' + 1 '/mL'` is `2 '10*3/L'`; both were empty.
+- Adding a number to an annotated quantity keeps the annotation:
+  `1 + 2 '{tablets}'` is `3 '{tablets}'`, not `3 '1'`.
+- A FHIR `positiveInt` or `unsignedInt` is accepted where a function expects an
+  Integer, such as `substring()`'s start.
+- `htmlChecks()` rejects block and structural elements inside a `<p>`, as the
+  FHIR narrative rules say.
+- The analyzer and strict evaluation let a number meet a Quantity in `+`, `-`,
+  comparisons, and equality, as the evaluator does (an Integer or Decimal
+  converts to a Quantity). `5 '%' + 1` and `1 '1' = 1` threw an `operand-type`
+  or `equality-incompatible` error in strict mode, and `1 + 1 'mg'` was typed
+  as the number. It is typed `System.Quantity`.
 - `distinct()`, `isDistinct()`, `|`, and the other functions that compare items
   by equality tell apart two string or boolean elements that hold different
   objects, as `=` does. They counted them as one item. Such elements are not

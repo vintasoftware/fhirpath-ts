@@ -54,7 +54,12 @@ export function applyOperatorResultRule(
     case 'arithmetic': {
       const leftKind = commonValueKind(left.types)
       const rightKind = commonValueKind(right.types)
-      const quantity = (operator === '*' || operator === '/') && (leftKind === 'Quantity' || rightKind === 'Quantity')
+      const quantity =
+        operator === '*' || operator === '/'
+          ? leftKind === 'Quantity' || rightKind === 'Quantity'
+          : // A number meets a Quantity as a Quantity; a date or time plus a duration stays the date or time.
+            (operator === '+' || operator === '-') &&
+            (leftKind === 'Quantity' || (leftKind === 'Numeric' && rightKind === 'Quantity'))
       return {
         types: quantity ? ['System.Quantity'] : operator === '/' ? ['System.Decimal'] : (left.types ?? right.types),
         single: true,

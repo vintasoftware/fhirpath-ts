@@ -104,6 +104,20 @@ describe('type safety and strict evaluation rules', () => {
     ])
   })
 
+  it('lets a number meet a Quantity in +, -, comparison, and equality, as the evaluator does', () => {
+    // Integer and Decimal convert implicitly to a Quantity; whether the units agree is a runtime answer.
+    for (const expression of ["5 '%' + 1", "1 - 3 'mg'", "1 'mg' >= 0", "1 '1' = 1", "1 = 1 'mg'", "1 'mg' ~ 1"]) {
+      expect(codes(expression), expression).toEqual([])
+    }
+    const types = (expression: string) => analyzeExpressionDetailed(expression, options).result.types
+    expect(types("1 + 2 '{tablets}'")).toEqual(['System.Quantity'])
+    expect(types("1 'mg' - 1")).toEqual(['System.Quantity'])
+    expect(types('@2014-01-01 + 1 day')).toEqual(['System.Date'])
+    // A string is still no number.
+    expect(codes("1 'mg' + 'a'")).toEqual(['operand-type'])
+    expect(codes("1 'mg' = 'a'")).toEqual(['equality-incompatible'])
+  })
+
   it('flags unknown functions and wrong arity', () => {
     expect(codes('Patient.name.frobnicate()')).toEqual(['unknown-function'])
     expect(codes('Patient.name.take()')).toEqual(['wrong-arity'])

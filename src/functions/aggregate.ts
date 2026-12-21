@@ -3,7 +3,7 @@ import { compareValues } from '../engine/operators/comparison.ts'
 import { FhirPathTypeError } from '../errors.ts'
 import { Decimal } from '../values/decimal.ts'
 import { asNumeric, type NumericKind, numericResult } from '../values/numeric.ts'
-import { alignQuantities, coerceQuantity } from '../values/quantity.ts'
+import { addQuantities, coerceQuantity, withCalendarWord } from '../values/quantity.ts'
 import {
   type QuantityValue,
   SYSTEM_DATE,
@@ -67,16 +67,12 @@ function sharedType(name: string, input: TypedValue[], accepted: readonly string
  * cannot align.
  */
 function sumQuantities(input: TypedValue[]): QuantityValue | undefined {
-  const quantities = input.map(item => coerceQuantity(item) as QuantityValue)
-  let acc = quantities[0] as QuantityValue
-  for (const quantity of quantities.slice(1)) {
-    const pair = alignQuantities(acc, quantity)
-    if (!pair) {
-      return undefined
-    }
-    acc = { value: pair.left.add(pair.right), unit: pair.unit, calendar: pair.calendar }
+  const [first, ...rest] = input.map(item => coerceQuantity(item) as QuantityValue)
+  let total = first as QuantityValue | undefined
+  for (const quantity of rest) {
+    total = total && addQuantities(total, quantity)
   }
-  return acc
+  return total
 }
 
 function sumNumbers(input: TypedValue[]): Decimal {
@@ -156,7 +152,7 @@ registerFunction('avg', {
       const average = total?.value.divide(count)
       return total === undefined || average === undefined
         ? []
-        : [{ type: SYSTEM_QUANTITY, value: { ...total, value: average } }]
+        : [{ type: SYSTEM_QUANTITY, value: withCalendarWord({ ...total, value: average }) }]
     }
     // Integer and Long items convert to Decimal (spec "avg").
     const average = sumNumbers(input).divide(count)

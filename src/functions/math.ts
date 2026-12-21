@@ -2,7 +2,7 @@ import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
 import { singleton, valuedSingleton } from '../values/collection.ts'
 import { Decimal } from '../values/decimal.ts'
 import { asNumeric, numericResult } from '../values/numeric.ts'
-import { coerceQuantity } from '../values/quantity.ts'
+import { coerceQuantity, withCalendarWord } from '../values/quantity.ts'
 import { SYSTEM_DECIMAL, SYSTEM_INTEGER, SYSTEM_QUANTITY, type TypedValue } from '../values/typed-value.ts'
 import { argAt, registerFunction } from './registry.ts'
 
@@ -67,7 +67,9 @@ function rounding(
       }
       const quantity = coerceQuantity(item)
       if (quantity) {
-        return [{ type: SYSTEM_QUANTITY, value: { ...quantity, value: round(quantity.value, precision) } }]
+        return [
+          { type: SYSTEM_QUANTITY, value: withCalendarWord({ ...quantity, value: round(quantity.value, precision) }) },
+        ]
       }
       const numeric = numericInput(name, input) as { value: Decimal }
       return numericResult(round(numeric.value, precision), kind)

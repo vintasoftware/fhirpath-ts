@@ -555,8 +555,8 @@ class Analyzer {
       (inputType === undefined
         ? { types: undefined, single: undefined, ordered: true }
         : singleState(
-            (typeof inputType === 'string' ? [inputType] : [...new Set(inputType)]).map(type =>
-              resolveInputType(this.model, type)
+            (typeof inputType === 'string' ? [inputType] : [...new Set(inputType)]).map(
+              type => this.model?.resolveType(type) ?? type
             )
           ))
     this.customFunctions = new Map(
@@ -1819,14 +1819,11 @@ class Analyzer {
     if (leftKind === undefined || rightKind === undefined || leftKind === 'Complex' || rightKind === 'Complex') {
       return
     }
-    const scalars: ValueKind[] = ['Numeric', 'Quantity']
     const valid =
       (operator === '+' && leftKind === 'String' && rightKind === 'String') ||
       ((operator === '+' || operator === '-') &&
-        ((leftKind === 'Numeric' && rightKind === 'Numeric') ||
-          (leftKind === 'Quantity' && rightKind === 'Quantity') ||
-          (leftKind === 'Temporal' && rightKind === 'Quantity'))) ||
-      ((operator === '*' || operator === '/') && scalars.includes(leftKind) && scalars.includes(rightKind)) ||
+        ((isScalar(leftKind) && isScalar(rightKind)) || (leftKind === 'Temporal' && rightKind === 'Quantity'))) ||
+      ((operator === '*' || operator === '/') && isScalar(leftKind) && isScalar(rightKind)) ||
       ((operator === 'div' || operator === 'mod') && leftKind === 'Numeric' && rightKind === 'Numeric')
     if (!valid) {
       this.report('operand-type', `Operator '${operator}' is not defined for these operand types`, span)
@@ -1839,7 +1836,7 @@ class Analyzer {
     if (leftKind === undefined || rightKind === undefined) {
       return
     }
-    if (leftKind === 'Boolean' || rightKind === 'Boolean' || leftKind !== rightKind) {
+    if (leftKind === 'Boolean' || rightKind === 'Boolean' || !sameScale(leftKind, rightKind)) {
       this.report('operand-type', 'Comparison operands must be single values of comparable types', span)
     }
   }
@@ -1850,7 +1847,7 @@ class Analyzer {
     if (leftKind === undefined || rightKind === undefined || leftKind === 'Complex' || rightKind === 'Complex') {
       return
     }
-    if (leftKind !== rightKind) {
+    if (!sameScale(leftKind, rightKind)) {
       this.report(
         'equality-incompatible',
         `${leftKind} and ${rightKind} operands can never be equal (FHIRPath strict evaluation)`,
@@ -1879,6 +1876,19 @@ class Analyzer {
   ): void {
     this.diagnostics.push({ severity, code, message, span, ...(name !== undefined && { name }) })
   }
+}
+
+/**
+ * A number or a Quantity. Integer and Decimal convert implicitly to a Quantity
+ * (FHIRPath "Conversion"), so the two meet in arithmetic, comparison, and
+ * equality; whether their units agree is for the evaluator to say.
+ */
+function isScalar(kind: ValueKind): boolean {
+  return kind === 'Numeric' || kind === 'Quantity'
+}
+
+function sameScale(left: ValueKind, right: ValueKind): boolean {
+  return left === right || (isScalar(left) && isScalar(right))
 }
 
 /** The conversions that take a format argument, with the kind they produce. */
@@ -2121,33 +2131,4 @@ function boundedEditDistance(a: string, b: string, limit: number): number {
     }
   }
   return Math.min(previous[b.length] as number, limit + 1)
-}
-
-/**
- * Resolve an analyzer `inputType` entry: a direct model type first, or a
- * dotted element path through a contentReference (such as
- * `Questionnaire.item.item` → `FHIR.Questionnaire.item`).
- */
-function resolveInputType(model: ModelProvider | undefined, raw: string): string {
-  if (model === undefined) {
-    return raw
-  }
-  const direct = model.resolveType(raw)
-  if (direct !== undefined) {
-    return direct
-  }
-  const parts = raw.split('.')
-  if (parts.length < 2) {
-    return raw
-  }
-  let current = model.resolveType(parts[0] as string)
-  for (let i = 1; i < parts.length && current !== undefined; i++) {
-    const element = model.getElement(current, parts[i] as string)
-    if (element === undefined || element.types.length !== 1) {
-      return raw
-    }
-    const next = element.types[0] as string
-    current = model.resolveType(next) ?? next
-  }
-  return current ?? raw
 }

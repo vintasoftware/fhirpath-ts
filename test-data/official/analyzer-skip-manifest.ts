@@ -91,23 +91,4 @@ export const ANALYZER_SKIP_MANIFEST: SkipEntry[] = [
         "the suite evaluates `is` with an unknown type name to false at runtime; statically, naming a type that doesn't exist is exactly what `unknown-type` is for",
     }))
   ),
-  ...(['r4', 'r5'] as const).flatMap(suite =>
-    (
-      [
-        'testQuantityArithmetic40',
-        'testQuantityArithmetic46',
-        'testQuantityArithmetic48',
-        'testQuantityArithmetic50',
-        'testQuantityArithmetic53',
-        'testQuantityArithmetic57',
-      ] as const
-    ).map(test => ({
-      category: 'quirk' as const,
-      suite,
-      group: 'testQuantityArithmetic',
-      test,
-      reason:
-        "suite mixes plain numbers with quantities in `+`/`-`, comparisons, and `~`; the analyzer enforces FHIRPath 3.0.0's strict Numeric vs Quantity rules",
-    }))
-  ),
 ]

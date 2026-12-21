@@ -478,6 +478,43 @@ describe('is / as', () => {
     expect(evaluate(expression)).toEqual(expected)
   })
 
+  it("resolves an unqualified name in the model first, so a System value is not the model's primitive", () => {
+    const options = { model: r4Model }
+    // FHIR defines `integer`, `string`, and `Quantity`: a System value is none of them.
+    for (const expression of [
+      '1 is integer',
+      "'a' is string",
+      "(4 'mg') is Quantity",
+      '(1 + 2) is integer',
+      '(birthDate + 1 day) is date',
+    ]) {
+      expect(evaluate(expression, patient, options), expression).toEqual([false])
+    }
+    // FHIR defines no `Integer`, `String`, or `Date`, so those names reach the System namespace.
+    for (const expression of ['1 is Integer', "'a' is String", '(birthDate + 1 day) is Date', '1 is System.Integer']) {
+      expect(evaluate(expression, patient, options), expression).toEqual([true])
+    }
+    expect(evaluate("'a'.ofType(string)", patient, options)).toEqual([])
+    expect(evaluate("'a'.ofType(String)", patient, options)).toEqual(['a'])
+    expect(evaluate("'a' as string", patient, options)).toEqual([])
+    // A FHIR value still matches the model's name.
+    expect(evaluate('active is boolean', patient, options)).toEqual([true])
+  })
+
+  it('refuses an unknown model-qualified name in as, as ofType() and as() do', () => {
+    const options = { model: r4Model }
+    expect(() => evaluate('active as FHIR.Boolean', patient, options)).toThrow(
+      "Operator 'as' received an unknown type name 'FHIR.Boolean'"
+    )
+    expect(() => evaluate('active.as(FHIR.Boolean)', patient, options)).toThrow(
+      "as() received an unknown type name 'FHIR.Boolean'"
+    )
+    expect(() => evaluate('active.ofType(FHIR.Boolean)', patient, options)).toThrow(
+      "ofType() received an unknown type name 'FHIR.Boolean'"
+    )
+    expect(evaluate('active is FHIR.Boolean', patient, options)).toEqual([false])
+  })
+
   it('matches resource types dynamically', () => {
     expect(evaluate('$this is Patient', patient)).toEqual([true])
     expect(evaluate('$this is Encounter', patient)).toEqual([false])

@@ -1,5 +1,8 @@
 import { FhirPathRuntimeError } from '../errors.ts'
-import { SYSTEM_BOOLEAN, systemTypeOf, type TypedValue, typeLocalName } from './typed-value.ts'
+import { SYSTEM_BOOLEAN, SYSTEM_INTEGER, systemTypeOf, type TypedValue } from './typed-value.ts'
+
+/** The types a singleton is read as: the two the function arguments and conditions ask for. */
+type ExpectedType = typeof SYSTEM_BOOLEAN | typeof SYSTEM_INTEGER
 
 /**
  * Singleton evaluation of collections, spec "Singleton Evaluation of Collections":
@@ -8,7 +11,7 @@ import { SYSTEM_BOOLEAN, systemTypeOf, type TypedValue, typeLocalName } from './
  * 3. empty → empty (undefined here);
  * 4. more than one item → error.
  */
-export function singleton(collection: TypedValue[], expectedType?: string): TypedValue | undefined {
+export function singleton(collection: TypedValue[], expectedType?: ExpectedType): TypedValue | undefined {
   if (collection.length === 0) {
     return undefined
   }
@@ -35,14 +38,9 @@ export function valuedSingleton(collection: TypedValue[]): TypedValue | undefine
   return item?.value === undefined ? undefined : item
 }
 
-function matchesExpectedType(item: TypedValue, expectedType: string): boolean {
-  // Case-insensitive on the local name so FHIR primitives (`boolean`) satisfy System types (`Boolean`),
-  // and FHIR primitive subtypes (`positiveInt`) satisfy their System twin (`System.Integer`).
-  return (
-    item.type === expectedType ||
-    (expectedType.startsWith('System.') && systemTypeOf(item) === expectedType) ||
-    typeLocalName(item.type).toLowerCase() === typeLocalName(expectedType).toLowerCase()
-  )
+/** A FHIR primitive satisfies the System type it converts to: `boolean` is a Boolean, `positiveInt` an Integer. */
+function matchesExpectedType(item: TypedValue, expectedType: ExpectedType): boolean {
+  return systemTypeOf(item) === expectedType
 }
 
 /**

@@ -12,8 +12,8 @@ repository, converted to JSON offline, and run with Vitest.
 
 | Suite | Passing | Skipped with a reason | Failing |
 | --- | ---: | ---: | ---: |
-| R4 (`tests-fhir-r4.xml`) | 1,489 | 247 | 0 |
-| R5 (`tests-fhir-r5.xml`) | 1,639 | 260 | 0 |
+| R4 (`tests-fhir-r4.xml`) | 1,511 | 225 | 0 |
+| R5 (`tests-fhir-r5.xml`) | 1,661 | 238 | 0 |
 
 Every non-skipped official case passes. Of the skips, 142 in each suite are the
 `documentFunctions` group, 24 are in `testLargeExponents`, and 15 are
@@ -67,12 +67,12 @@ fails when a skip no longer matches a suite case.
 | `testLargeExponents` values | Intentional divergence | Read `1e999999999` and `1e-999999999` exactly. A decimal keeps its text only up to an exponent of ±400 ([Reading FHIR JSON text](api.md#reading-fhir-json-text)), so these read as the JavaScript numbers `Infinity` and `0`. No FHIRPath type holds `Infinity`, so operations on it are type errors |
 | `testHugeRoundPrecision` | Intentional divergence | Expects `1.5.round(2000000000)` to be empty; FHIRPath 3.0.0 sets no maximum precision for `round()`, and the result is `1.5` |
 | `testNegativeRoundPrecision` | Intentional divergence | Expects `1.5.round(-1)` to be empty; FHIRPath 3.0.0 makes a negative precision an error |
-| `testComplexEquality19`, `testComplexEquality20` | Intentional divergence | Expect `_field` primitive extensions on a complex value to make `=` return false; this engine ignores `_field` siblings in `=`, matching `=` on bare primitives |
-| `testLessThan33`, `testLessOrEqual30`, `testGreaterThan30`, `testQuantityUnitOnly1`–`3` | Intentional divergence | Refuse to match a FHIR Quantity with only unit text against a UCUM code; this engine treats unit text as the quantity unit (see [Deviations from the specification](#deviations-from-the-specification)) |
-| `testSystemQuantity19`, `testSystemQuantity20` | Intentional divergence | Turn `'1 year'.toQuantity()` into UCUM `1 'a'` (noted upstream as before the committee); this engine keeps calendar words as calendar durations, matching fhirpath.js |
-| `testTypeNames15`–`20` (`as` System casts) | Intentional divergence | Expect `as(String)` / `as(System.String)` on a FHIR primitive to be empty; the FHIR R4 FHIRPath page allows casting a FHIR primitive to its System twin |
-| `testTypeNames45`–`85`, `testResultTypes4`–`52`, `testQuantityArithmetic9` | Intentional divergence | Treat unqualified names on System values as FHIR-first and case-sensitive (`1 is integer` false, `4 'mg' is Quantity` false); this engine matches System values case-insensitively and accepts `Quantity` for `System.Quantity`, matching fhirpath.js |
-| `testQuantityArithmetic34`–`56` | Intentional divergence | Use "plastic" unitless numbers (`1 'mg' + 1 = 2 'mg'`) and `1 'mg' = 1` as `false`; FHIRPath 3.0.0 requires commensurate units for `+`/`-` and returns empty for incompatible unit equality |
+| `testComplexEquality19`, `testComplexEquality20` | Intentional divergence | Expect a `_field` primitive extension on a complex value to make `=` return false; this engine ignores `_field` siblings in `=`, as it does for `=` on bare primitives. fhirpath.js agrees with the suite |
+| `testLessThan33`, `testLessOrEqual30`, `testGreaterThan30`, `testQuantityUnitOnly1`–`3` | Intentional divergence | Refuse to match a FHIR Quantity with only unit text against a UCUM code; this engine treats unit text as the quantity unit (see [Deviations from the specification](#deviations-from-the-specification)). fhirpath.js agrees with the suite |
+| `testSystemQuantity19`, `testSystemQuantity20` | Intentional divergence | Turn `'1 year'.toQuantity()` into UCUM `1 'a'` (noted upstream as before the committee); this engine keeps calendar words as calendar durations, as fhirpath.js does |
+| `testTypeNames15`, `16`, `19`, `20` (`as` System casts) | Intentional divergence | Expect `as(String)` and `as(System.String)` on a FHIR primitive to be empty; the FHIR R4 FHIRPath page allows casting a FHIR primitive to its System twin, and fhirpath.js casts |
+| `testQuantityArithmetic34`–`39`, `42`–`45` | Intentional divergence | Add a plain number or `1 '1'` to a quantity with another unit (`1 'mg' + 1 = 2 'mg'`); FHIRPath 3.0.0 adds quantities only when their units are comparable, and fhirpath.js returns empty too |
+| `testQuantityArithmetic54`–`56` | Intentional divergence | Expect `1 'mg' = 1` to be false; units that cannot be compared give empty here, as for `1 'm' = 1 's'`, while fhirpath.js returns false |
 
 The manifest contains the exact case names and evidence. Entries marked
 `runtimeOnly` dispute an expected value, not a feature. The analyzer pass still

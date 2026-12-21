@@ -1,4 +1,4 @@
-import { FhirPathTypeError } from '../errors.ts'
+import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import {
   resolveByInput,
@@ -84,17 +84,16 @@ export function typeMatches(
     return type === parts.join('.')
   }
   const name = parts[0] as string
-  // System-typed values answer from the System namespace.
+  const canonical = model?.resolveType(name)
+  if (model && canonical !== undefined) {
+    // The model's own names win, for System values too: `1 is integer` asks for
+    // FHIR.integer, `1 is Integer` (a name the model does not define) for System.Integer.
+    return exact && isSystemAmbiguousName(name) ? type === canonical : model.isSubtypeOf(type, canonical)
+  }
+  // A name the model does not define falls back to the System namespace.
   if (type.startsWith('System.')) {
     return matchesSystemType(type, name)
   }
-  if (model) {
-    const canonical = model.resolveType(name)
-    if (canonical !== undefined) {
-      return exact && isSystemAmbiguousName(name) ? type === canonical : model.isSubtypeOf(type, canonical)
-    }
-  }
-  // A name the model does not define falls back to the System namespace.
   if (cast && SYSTEM_TYPE_LOCAL_NAMES.has(name) && converts(name)) {
     return true
   }
@@ -153,8 +152,19 @@ function* focusTypes(input: TypedValue[]): Iterable<string> {
   }
 }
 
-/** True when a single-part type name resolves in the model or the System namespace. */
-export function isKnownTypeName(context: EvaluationContext, parts: string[]): boolean {
+/**
+ * Throws for a type name the model and the System namespace both lack, as
+ * `ofType()`, `as()`, and the `as` operator do. Without a model there is no
+ * authority on type names, so none is refused.
+ */
+export function requireKnownType(context: EvaluationContext, subject: string, parts: string[]): void {
+  if (context.model && !isKnownTypeName(context, parts)) {
+    throw new FhirPathRuntimeError(`${subject} received an unknown type name '${parts.join('.')}'`)
+  }
+}
+
+/** True when a type name resolves in the model or the System namespace. */
+function isKnownTypeName(context: EvaluationContext, parts: string[]): boolean {
   if (parts.length === 2) {
     return parts[0] === 'System'
       ? SYSTEM_TYPE_LOCAL_NAMES.has(parts[1] as string)

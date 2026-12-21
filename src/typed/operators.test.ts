@@ -72,6 +72,9 @@ describe('type-level operators', () => {
     expectTypeOf<FhirpathResult<'2 + 3'>>().toEqualTypeOf<number[]>()
     expectTypeOf<FhirpathResult<'5 - 3'>>().toEqualTypeOf<number[]>()
     expectTypeOf<FhirpathResult<"2 'mg' * 3">>().toEqualTypeOf<SystemQuantity[]>()
+    // A number meets a Quantity as a Quantity in `+` and `-` too, on either side.
+    expectTypeOf<FhirpathResult<"2 'mg' + 3">>().toEqualTypeOf<SystemQuantity[]>()
+    expectTypeOf<FhirpathResult<"3 - 2 'mg'">>().toEqualTypeOf<SystemQuantity[]>()
   })
 
   it('infers string, collection, comparison, equality, membership, and Boolean results', () => {

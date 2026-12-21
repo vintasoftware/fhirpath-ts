@@ -120,6 +120,33 @@ describe('cross-unit quantity semantics', () => {
     expect(evaluate("1 year + 1 'a'")).toEqual([])
   })
 
+  it('a calendar result takes the word for its value, whichever operation made it', () => {
+    expect(evaluate('(1 day + 1 day).unit')).toEqual(['days'])
+    expect(evaluate('(2 days - 1 day).unit')).toEqual(['day'])
+    expect(evaluate('(1 day | 2 days).sum().unit')).toEqual(['days'])
+    expect(evaluate('(1 year | 6 months).sum().unit')).toEqual(['months'])
+    expect(evaluate('(1 day | 3 days).avg().unit')).toEqual(['days'])
+    expect(evaluate('(1 year / 2).unit')).toEqual(['years'])
+    expect(evaluate('(1 day * 2).unit')).toEqual(['days'])
+    expect(evaluate('(2 days / 2).unit')).toEqual(['day'])
+    expect(evaluate('(1.4 days).round().unit')).toEqual(['day'])
+  })
+
+  it('powers of ten are dimensionless units', () => {
+    expect(canonicalizeUnit('10*3')?.factor.toString()).toBe('1000')
+    expect(canonicalizeUnit('10^-3')?.factor.toString()).toBe('0.001')
+    expect(canonicalizeUnit('10*3/L')?.dimensions).toEqual({ m: -3 })
+    expect(evaluate("1 '10*3' + 1")).toEqual([{ value: 1001, unit: '1' }])
+    expect(evaluate("1 '10*3' = 1000 '1'")).toEqual([true])
+    expect(evaluate("1 '10*3/L' + 1 '/mL'")).toEqual([{ value: 2, unit: '10*3/L' }])
+  })
+
+  it('an annotation or percent unit meets a plain number in its own unit', () => {
+    expect(evaluate("1 + 2 '{tablets}'")).toEqual([{ value: 3, unit: '{tablets}' }])
+    expect(evaluate("2 '{tablets}' + 1")).toEqual([{ value: 3, unit: '{tablets}' }])
+    expect(evaluate("5 '%' + 1")).toEqual([{ value: 105, unit: '%' }])
+  })
+
   it('multiplication and division compose units', () => {
     expect(evaluate("4.0 'g' / 2.0 'm'")).toEqual([{ value: 2, unit: 'g/m' }])
     expect(evaluate("4 'g' / 2 'g'")).toEqual([{ value: 2, unit: '1' }])
