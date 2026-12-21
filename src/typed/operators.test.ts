@@ -113,6 +113,10 @@ describe('type-level operators', () => {
     // The evaluator throws on a unary sign for a FHIR Quantity, and the analyzer returns unknown.
     expectTypeOf<FhirpathResult<'-Condition.onset.ofType(Age)'>>().toEqualTypeOf<unknown[]>()
     expectTypeOf<FhirpathResult<'-Observation.value.ofType(Quantity)'>>().toEqualTypeOf<unknown[]>()
+    // A sign over a number or a Quantity is decided member by member, as the analyzer's `negatedTypes` does.
+    expectTypeOf<FhirpathResult<'-Observation.value.round()'>>().toEqualTypeOf<(number | SystemQuantity)[]>()
+    expectTypeOf<FhirpathResult<"-iif(true, 1, 2 'mg')">>().toEqualTypeOf<(number | SystemQuantity)[]>()
+    expectTypeOf<FhirpathResult<"-(2 'mg' | Observation.value.ofType(Quantity))">>().toEqualTypeOf<unknown[]>()
   })
 
   it('leaves an arithmetic result unknown when a pair of operand types has no result the analyzer names', () => {

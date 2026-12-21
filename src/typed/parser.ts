@@ -1487,13 +1487,11 @@ type ApplyUnary<Operand extends InferenceState> =
       ? CopyEnvironment<OpaqueState, Operand>
       : IsUnknownState<Operand> extends true
         ? CopyEnvironment<UnknownState, Operand>
-        : // The analyzer's `negatedTypes`: a number, or a System.Quantity, which the evaluator
-          // negates; any other type throws or is unknown, as a FHIR Quantity is.
-          [KindOfType<Operand[0]>] extends ['Numeric']
+        : // The analyzer's `negatedTypes`, member by member: a System.Quantity stays, and every
+          // other member must be a number. Any other type throws or is unknown, as a FHIR Quantity is.
+          [KindOfType<Exclude<Operand[0], 'System.Quantity'>>] extends ['Numeric']
           ? Operand
-          : [Operand[0]] extends ['System.Quantity']
-            ? Operand
-            : CopyEnvironment<OpaqueState, Operand>
+          : CopyEnvironment<OpaqueState, Operand>
 
 type ApplyBinary<
   Name extends string,
@@ -1886,14 +1884,15 @@ type ApplyResultRule<Rule, Input extends InferenceState, Args extends InferenceS
                 : CopyEnvironment<OpaqueState, Input>
 
 // The analyzer's `number-or-quantity` rule: a number gives Type, a Quantity
-// (a profile such as Age included) a Quantity, and any other input either one.
-type NumberOrQuantityState<Input extends InferenceState, Type extends string> = [KindOfType<Input[0]>] extends [
-  'Numeric',
-]
-  ? [Type, never]
-  : [KindOfType<Input[0]>] extends ['Quantity']
-    ? ['System.Quantity', never]
-    : [Type | 'System.Quantity', never]
+// (a profile such as Age included) a Quantity, and any other input, an empty
+// one included, either one.
+type NumberOrQuantityState<Input extends InferenceState, Type extends string> = [Input[0]] extends [never]
+  ? [Type | 'System.Quantity', never]
+  : [KindOfType<Input[0]>] extends ['Numeric']
+    ? [Type, never]
+    : [KindOfType<Input[0]>] extends ['Quantity']
+      ? ['System.Quantity', never]
+      : [Type | 'System.Quantity', never]
 
 type ArgumentState<Args extends InferenceState[], Index extends number> = Args[Index] extends InferenceState
   ? Args[Index]
