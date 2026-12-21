@@ -22,8 +22,9 @@ import {
 import {
   analyzerEnvironmentVariables,
   analyzerVariables,
-  dtoVarDeclaration,
   PROJECT_ROW_VARIABLES,
+  varDeclaration,
+  varDeclarations,
 } from './declarations.ts'
 
 /** One `analyzeDto` finding: an analyzer diagnostic plus the class member it came from. */
@@ -89,7 +90,7 @@ function contextOf(engine: AnalyzedContext, options: AnalyzeOptions): AnalyzeOpt
     functions: { ...functions, ...caller.functions },
     variables: {
       ...analyzerEnvironmentVariables(env, envTypes, activeModel),
-      ...analyzerVariables(vars, varTypes),
+      ...varDeclarations(analyzerVariables(vars, varTypes)),
       ...caller.variables,
     },
   }
@@ -218,14 +219,14 @@ export function forEachDtoExpression(
       // A var has no declared result to cross-check, but its inferred result is
       // the input state for later vars and columns.
       const result = analyze(`vars.${bareEnvironmentName(name)}`, source)
-      declared[bareEnvironmentName(name)] = dtoVarDeclaration({
+      declared[bareEnvironmentName(name)] = varDeclaration({
         ...(result.types !== undefined && { types: result.types }),
         ...(result.single !== undefined && { single: result.single }),
         ...(result.ordered !== undefined && { ordered: result.ordered }),
       })
       continue
     }
-    declared[bareEnvironmentName(name)] = dtoVarDeclaration({})
+    declared[bareEnvironmentName(name)] = varDeclaration({})
   }
   // An inherited column is checked on the root it was written for; what holds
   // there holds on the subclass, which carries every element of its base.

@@ -1205,7 +1205,10 @@ function columnFunction(
 ): ColumnCustomFunction {
   const { fhirType, columnEnv: env } = dto
   const names = Object.freeze({
-    vars: Object.freeze(Object.keys(dto.vars ?? {}).map(bareEnvironmentName)),
+    // The engine's vars bind on the class's rows too, and a call binds neither.
+    vars: Object.freeze(
+      [...Object.keys(dto.engine.defaults.vars ?? {}), ...Object.keys(dto.vars ?? {})].map(bareEnvironmentName)
+    ),
     callerEnv: dto.callerEnvNames,
   })
   if ('test' in spec) {

@@ -1271,9 +1271,9 @@ export class ProblemRow extends fp.defineView('Condition') {
 
 A custom engine works the same way as `r4`: build it with
 `new FhirPathEngine(options)`, define DTOs on it, and register them. Columns see
-the engine's `env` and typed functions. Engine `vars` stay untyped in columns,
-because a registered column called inside another expression evaluates them
-against that expression's resource.
+the engine's `env` and typed functions. Engine `vars` stay untyped in columns:
+a column reads them only when its class projects, because a call to a
+registered column binds no variable, and the checker reports such a call.
 
 A DTO or view projects on the engine it was defined on and on engines derived
 from it with `register()`. `project()` on any other engine throws. A column body

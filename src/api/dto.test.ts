@@ -1649,6 +1649,8 @@ describe('analyzeDto', () => {
     class Row extends withLabel.defineView('Observation') {
       label = this.column('label()')
       typo = this.column('typo()')
+      // A calling class's row binds %rowIndex.
+      position = this.column('position()')
     }
     // A var key with its `%` names the same var; the typo is Label's own error.
     expect(analyzeDto(Label).map(f => [f.member, f.message])).toEqual([
@@ -1680,6 +1682,25 @@ describe('analyzeDto', () => {
         env: { rowIndex: 7 },
       })
     ).toEqual([])
+  })
+
+  it("reports a call to a column that reads the engine's vars, which a call does not bind", () => {
+    const engine = new FhirPathEngine({ model: r4Model, vars: { ev: 'status' } })
+    class Status extends engine.defineDto('Observation') {
+      status = this.column('%ev')
+      viaCall = this.column('status()')
+    }
+    class Row extends engine.register(Status).defineView('Observation') {
+      shown = this.column('status()')
+    }
+    const message = "Column 'status()' reads %ev, which is undefined where the column runs as a function"
+    expect(analyzeDto(Status).map(f => [f.member, f.message])).toEqual([['viaCall', message]])
+    expect(analyzeDto(Row).map(f => [f.member, f.message])).toEqual([['shown', message]])
+    // Strict evaluation reports the call before it evaluates.
+    expect(() => Row.from(weighed, { strict: true })).toThrow(
+      "Custom function 'status': Undefined environment variable %ev"
+    )
+    expect(() => Row.from(weighed)).toThrow('Undefined environment variable %ev')
   })
 
   it('leaves a column alone when the analyzer cannot see the result type', () => {

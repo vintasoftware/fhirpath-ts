@@ -5,11 +5,12 @@ import type { FhirpathTypeDeclaration, FhirpathTypeDeclarations } from '../typed
 import { OBJECT_TYPE, type TypedValue, typeLocalName } from '../values/typed-value.ts'
 
 /**
- * Marks a DTO var's declaration. A var is a variable of the row, and a DTO
- * column called as a function starts with no variables (`ownVariables`), so
- * the analyzer does not resolve a marked name inside a called column's body.
+ * Marks a var's declaration: a DTO's, the engine's, or a call's `vars` or
+ * `varTypes`. A DTO column called as a function starts with no variables
+ * (`ownVariables`), so the analyzer does not resolve a marked name inside a
+ * called column's body.
  */
-export const DTO_VAR: unique symbol = Symbol('fhirpath-ts.dtoVar')
+export const VAR_DECLARATION: unique symbol = Symbol('fhirpath-ts.varDeclaration')
 
 /** A host variable in the analyzer's canonical collection form. */
 export interface AnalyzerVariable {
@@ -20,10 +21,15 @@ export interface AnalyzerVariable {
   targets?: string[]
 }
 
-/** A DTO var's declaration, marked so a called column's body does not read it. */
-export function dtoVarDeclaration(declared: AnalyzerVariable): AnalyzerVariable {
+/** A var's declaration, marked so a called column's body does not read it. */
+export function varDeclaration<Declared extends AnalyzerVariableState>(declared: Declared): Declared {
   // The key is a symbol, so the public declaration type does not name it, and a spread copy keeps it.
-  return Object.assign({ ...declared }, { [DTO_VAR]: true })
+  return Object.assign({ ...declared }, { [VAR_DECLARATION]: true })
+}
+
+/** Each var declaration of a record, marked (`varDeclaration`). */
+export function varDeclarations(declared: Record<string, AnalyzerVariable>): Record<string, AnalyzerVariable> {
+  return Object.fromEntries(Object.entries(declared).map(([name, variable]) => [name, varDeclaration(variable)]))
 }
 
 /** Projection variables supplied by the runtime for every row. */
@@ -200,17 +206,19 @@ export function evaluationVariables(
   for (const [name, value] of Object.entries(normalizeEnvKeys(bindings.vars))) {
     const declaration = declarations[name]
     if (isTypedCollection(value)) {
-      variables[name] = runtime
-        ? runtimeAnalyzerVariable(value, model, declaration)
-        : declaration === undefined
-          ? analyzerVariableFromCollection(value, model)
-          : { ...analyzerVariable(declaration), ordered: true }
+      variables[name] = varDeclaration(
+        runtime
+          ? runtimeAnalyzerVariable(value, model, declaration)
+          : declaration === undefined
+            ? analyzerVariableFromCollection(value, model)
+            : { ...analyzerVariable(declaration), ordered: true }
+      )
       continue
     }
     const result = typeVar(name, value, { ...variables })
     // A declaration overrides the inferred types and cardinality, but ordering
     // always comes from the analyzed expression — declarations cannot state it.
-    variables[name] = {
+    variables[name] = varDeclaration({
       ...(declaration === undefined
         ? {
             ...(result.types !== undefined && { types: result.types }),
@@ -218,10 +226,10 @@ export function evaluationVariables(
           }
         : analyzerVariable(declaration)),
       ...(result.ordered !== undefined && { ordered: result.ordered }),
-    }
+    })
   }
   for (const [name, declaration] of Object.entries(declarations)) {
-    variables[name] ??= analyzerVariable(declaration)
+    variables[name] ??= varDeclaration(analyzerVariable(declaration))
   }
   return variables
 }

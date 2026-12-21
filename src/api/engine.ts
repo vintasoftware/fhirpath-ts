@@ -212,9 +212,8 @@ export type EngineDtoContext<Defaults, Options> = MergeFhirpathTypeContexts<
 
 /**
  * The engine declarations a column body can rely on: env, which its definition
- * fixes, and functions. Engine `vars` are left out: they are evaluated against
- * the caller's root, which is another resource when a registered column is
- * called mid-expression.
+ * fixes, and functions. Engine `vars` are left out: a column reads them only on
+ * its class's rows, because a call to a registered column binds no variable.
  */
 type EngineColumnContext<Context> = Context extends { env: infer Env; functions: infer Functions }
   ? { env: Env; vars: EmptyFhirpathTypeContext; functions: Functions }

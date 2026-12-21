@@ -48,11 +48,11 @@ import {
   analyzerEnvironmentVariables,
   type AnalyzerVariable,
   type AnalyzerVariableState,
-  DTO_VAR,
   evaluationVariables,
   isRuntimeAnalyzerVariable,
   PROJECT_ROW_VARIABLES,
   runtimeAnalyzerEnvironmentVariables,
+  VAR_DECLARATION,
   type VarBinding,
 } from './declarations.ts'
 import type { AnalyzerCheckCode } from './diagnostic-codes.ts'
@@ -704,7 +704,7 @@ class Analyzer {
       return defined
     }
     const declared = this.declaredVariables.get(node.name)
-    if (declared !== undefined && !(this.inColumnBody && DTO_VAR in declared)) {
+    if (declared !== undefined && !(this.inColumnBody && VAR_DECLARATION in declared)) {
       return this.declaredVariableState(declared, node.name)
     }
     switch (node.name) {
@@ -1143,11 +1143,12 @@ class Analyzer {
 
   /**
    * Reports, at a call to a DTO column, the first name its body reads that the
-   * call leaves unbound and that a row of the column's class binds: a var,
-   * which binds only on the class's own rows, or a name the caller supplies,
-   * a `callerEnv` name or a row name (`PROJECT_ROW_VARIABLES`). Any other
-   * unbound name is the class's own error, reported on the class. A var
-   * report from a column this one calls keeps its message.
+   * call leaves unbound and that a row of the column's class binds: a var of
+   * the DTO or its engine, which binds only on the class's own rows, or a name
+   * the caller supplies, a `callerEnv` name or a row name
+   * (`PROJECT_ROW_VARIABLES`). Any other unbound name is the class's own
+   * error, reported on the class. A var report from a column this one calls
+   * keeps its message.
    */
   private reportUnboundColumnName(
     node: AstNode & { kind: 'call' },

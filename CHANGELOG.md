@@ -59,7 +59,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   report, at the call, a `callerEnv` name of the called column that the
   caller does not supply: declare it in the calling class's `callerEnv` or
   `env`, as a precompiled build already required, or pass it in the call's
-  `env`.
+  `env`. They report a called column that reads the engine's `vars`, which a
+  call does not bind either, and one that reads `%rowIndex` or `%rowTotal`
+  when an expression calls it outside a projection; strict evaluation reports
+  the same before it evaluates.
 
 ### Fixed
 

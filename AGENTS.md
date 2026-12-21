@@ -255,10 +255,13 @@ registered function call has a focus but no row.
 A called DTO column starts with no variables (`ownVariables`, set where a
 column carries its function table). At a call, the analyzer reports a name
 the column reads that the call leaves unbound when a row of the column's
-class binds it: a var, a `callerEnv` name the caller must supply, or
-`%rowIndex`/`%rowTotal` (`PROJECT_ROW_VARIABLES`), which a call outside a
-projection must pass in its env. `COLUMN_NAMES` carries the
-class's bare var and `callerEnv` names for this. Any other unbound name is
+class binds it: a var of the DTO or of its engine, a `callerEnv` name the
+caller must supply, or `%rowIndex`/`%rowTotal` (`PROJECT_ROW_VARIABLES`),
+which a call outside a projection must pass in its env. Every var declaration
+(`VAR_DECLARATION` in `src/analyzer/declarations.ts`: a DTO's, the engine's,
+or a call's `vars`/`varTypes`) is hidden inside a called column's body, as the
+runtime hides it. `COLUMN_NAMES` carries the class's bare var (its own and its
+engine's) and `callerEnv` names for the message. Any other unbound name is
 reported on the class, not at each call. Variables resolve before env, so a
 caller's `vars` or `defineVariable()` would otherwise hide the DTO's own env
 value that the column's type was inferred from, and give one declaration two
@@ -485,7 +488,8 @@ rules together; each protects the types:
   `COLUMN_FUNCTIONS` symbol, not a public field, because the type layer does not
   model per-function tables. `defineDto()` / `defineView()` refuse a
   `callerEnv` name the engine's env binds. Engine `vars` stay out of the column
-  context (`EngineColumnContext`): they are evaluated against the caller's root.
+  context (`EngineColumnContext`): a column reads them only on its class's
+  rows, because a call to it binds no variable.
 - `DtoFunctions` types registered columns from the class's field types. That is
   sound only because `assertRegistrable` rejects views, getters, and plain fields,
   and `dtoDefinition` rejects `as`/`choices` on DTO columns: a registered
