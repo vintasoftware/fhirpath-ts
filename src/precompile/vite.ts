@@ -8,11 +8,12 @@
  * to typecheck.
  */
 import { execFileSync } from 'node:child_process'
-import { realpathSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { readFileSync, realpathSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { DEFAULT_DTO_GLOB } from '../cli/dto-check.ts'
+import { BoundaryCheck, type BoundaryProblem, type Resolve } from './boundary.ts'
 import type { UnsupportedExpression } from './dto.ts'
 import { type PrecompiledModules, RUNTIME_SPECIFIER } from './modules.ts'
 
@@ -57,10 +58,13 @@ export interface PrecompilePlugin {
   enforce: 'pre'
   apply(config: unknown, env: { command: string }): boolean
   configResolved(config: ResolvedConfigLike): void
-  buildStart(this: PluginContext): void
+  buildStart(this: PluginContext): Promise<void>
   resolveId(this: PluginContext, source: string, importer: string | undefined): Promise<string | null>
-  transform(this: PluginContext, code: string, id: string): { code: string; map: null } | null
+  transform(this: PluginContext, code: string, id: string): Promise<{ code: string; map: null } | null>
 }
+
+/** A project's own script module, which the boundary check reads. */
+const SCRIPT = /\.[cm]?[jt]sx?$/
 
 /** The engine entries a DTO module imports, which a compiled module reads from the precompiled runtime. */
 const ENGINE_SPECIFIERS: ReadonlySet<string> = new Set(['fhirpath-ts', 'fhirpath-ts/r4'])
@@ -75,6 +79,13 @@ const RUNTIME_ENTRY = fileURLToPath(
 function fileOf(id: string): string {
   const query = id.indexOf('?')
   return query === -1 ? id : id.slice(0, query)
+}
+
+/** One line per problem, with its module's path from `cwd`. */
+function describeProblems(problems: readonly BoundaryProblem[], file: string, cwd: string): string {
+  return problems
+    .map(problem => `  ${relative(cwd, file)}:${problem.line}:${problem.column}: ${problem.message}`)
+    .join('\n')
 }
 
 /** One line per refused expression, with its module's path from `cwd`. */
@@ -138,6 +149,14 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
   // compiled columns.
   let modules = new Map<string, string>()
   let serializedAliases: SerializedAlias[] = []
+  // Reads every module the build transforms, once the matched modules are known.
+  let boundary: BoundaryCheck | undefined
+  let root = ''
+  const projectFile = (file: string): boolean =>
+    file.startsWith(root + sep) &&
+    !file.includes(`${sep}node_modules${sep}`) &&
+    SCRIPT.test(file) &&
+    !file.endsWith('.d.ts')
   // What the engine entries resolve to in this build, for a build that aliases them before this plugin sees the import.
   let engineFiles: Promise<Set<string>> | undefined
   const resolvedEngineFiles = async (context: PluginContext, importer: string): Promise<Set<string>> => {
@@ -161,7 +180,7 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
     configResolved(config) {
       serializedAliases = serializeAliases(config.resolve?.alias)
     },
-    buildStart() {
+    async buildStart() {
       const cwd = resolve(options.cwd ?? process.cwd())
       // The worker sits next to this file, in `src` as TypeScript and in `dist` as JavaScript.
       /* v8 ignore next 3 -- the tests run the source; `pnpm check:package` runs the built plugin */
@@ -196,6 +215,13 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
       // A bundler names a module by its real path.
       modules = new Map(Object.entries(result.modules).map(([file, appendix]) => [realpathSync(file), appendix]))
       engineFiles = undefined
+      root = realpathSync(cwd)
+      const ts = (await import('typescript')).default
+      boundary = new BoundaryCheck(
+        ts,
+        file => modules.has(file),
+        file => (projectFile(file) ? readSource(file) : undefined)
+      )
     },
     async resolveId(source, importer) {
       if (source === RUNTIME_SPECIFIER) {
@@ -215,8 +241,32 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
       }
       return RUNTIME_ENTRY
     },
-    transform(code, id) {
-      const appendix = modules.get(fileOf(id))
+    async transform(code, id) {
+      const file = fileOf(id)
+      if (boundary !== undefined && file === id && projectFile(file)) {
+        const resolveImport: Resolve = async (specifier, importer) => {
+          if (ENGINE_SPECIFIERS.has(specifier)) {
+            return 'engine'
+          }
+          const resolved = await this.resolve(specifier, importer, { skipSelf: true })
+          if (resolved === null) {
+            return undefined
+          }
+          engineFiles ??= resolvedEngineFiles(this, importer)
+          return (await engineFiles).has(fileOf(resolved.id)) ? 'engine' : { file: fileOf(resolved.id) }
+        }
+        const problems = await boundary.check(file, code, resolveImport)
+        if (problems.length > 0) {
+          this.error(
+            `fhirpath-ts precompile: ${problems.length} problem(s) would throw in the precompiled build:\n${describeProblems(
+              problems,
+              file,
+              root
+            )}`
+          )
+        }
+      }
+      const appendix = modules.get(file)
       // Appending keeps every existing position, so the module's source map still holds.
       return appendix === undefined || appendix === '' ? null : { code: code + appendix, map: null }
     },
@@ -224,3 +274,11 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
 }
 
 export default precompileDtos
+
+function readSource(file: string): string | undefined {
+  try {
+    return readFileSync(file, 'utf8')
+  } catch {
+    return undefined
+  }
+}

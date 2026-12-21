@@ -11,6 +11,17 @@ import { columnShaper, type PathColumn, type RowPosition } from '../api/column-s
 import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
 import { isTypedValue } from '../fhir/element-origin.ts'
 import { copyEnv } from '../values/json-numbers.ts'
+import {
+  bareName,
+  ENGINE_ONLY_METHODS,
+  engineOnlyMessage,
+  engineOutsideMessage,
+  noColumnsMessage,
+  PRECOMPILED_OPTIONS,
+  RESERVED_CALL_ENV,
+  reservedEnvMessage,
+  unsupportedOptionMessage,
+} from './limits.ts'
 
 /** What a compiled column reads besides its focus. */
 export interface CompiledContext {
@@ -87,15 +98,6 @@ interface Base {
   base: DtoClass | undefined
 }
 
-/** A name without its leading `%`s, as the engine's `bareEnvironmentName` gives it. */
-function bareName(name: string): string {
-  let start = 0
-  while (name.charCodeAt(start) === 37) {
-    start++
-  }
-  return start === 0 ? name : name.slice(start)
-}
-
 function bareKeys(record: Record<string, unknown> | undefined): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const [name, value] of Object.entries(record ?? {})) {
@@ -111,9 +113,6 @@ function asCollection(value: unknown): unknown[] {
   return Array.isArray(value) ? value.flatMap(asCollection) : [value]
 }
 
-/** Environment variables a precompiled projection cannot replace per call. */
-const RESERVED_CALL_ENV: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
-
 /**
  * Env values as the collections `%name` reads. The engine reads a typed value,
  * such as an `evaluateTyped()` result, with its type and ancestry. A compiled
@@ -124,7 +123,7 @@ function collections(env: Record<string, unknown>, isCallEnv = false): Record<st
   for (const [name, value] of Object.entries(env)) {
     const bare = bareName(name)
     if (isCallEnv && RESERVED_CALL_ENV.has(bare)) {
-      throw new FhirPathTypeError(`The env value %${bare} cannot be overridden on a precompiled class`)
+      throw new FhirPathTypeError(reservedEnvMessage(bare))
     }
     const items = asCollection(value)
     if (items.some(isTypedValue)) {
@@ -273,27 +272,11 @@ export class FhirPathEngine {
 }
 
 function engineOnly(what: string): FhirPathTypeError {
-  return new FhirPathTypeError(
-    `${what} needs the engine, which a precompiled module does not have; ` +
-      "call it from a module outside the precompile plugin's 'dtos', with its own engine import"
-  )
+  return new FhirPathTypeError(engineOnlyMessage(what))
 }
 
 // A precompiled engine evaluates nothing. Each engine method that would says so by name.
-for (const method of [
-  'evaluate',
-  'evaluateTyped',
-  'evaluateTypedAsync',
-  'evaluateXFhirQuery',
-  'first',
-  'test',
-  'filter',
-  'checkConstraints',
-  'compile',
-  'toTyped',
-  'toFhirJson',
-  'jsonElement',
-]) {
+for (const method of ENGINE_ONLY_METHODS) {
   Object.defineProperty(FhirPathEngine.prototype, method, {
     value: () => {
       throw engineOnly(`${method}()`)
@@ -317,10 +300,7 @@ export const r4: FhirPathEngine = new FhirPathEngine({ model: r4Model })
 export function defineCompiled(cls: object, build: (links: CompiledLinks) => CompiledDto): void {
   if (baseOf(cls) === undefined) {
     // The class runs on the engine: the module that constructed its engine was not redirected to this runtime.
-    throw new FhirPathTypeError(
-      `${(cls as DtoClass).name} was precompiled, but its engine was constructed outside the precompiled modules; ` +
-        "add the module that calls new FhirPathEngine() to the precompile plugin's 'dtos'"
-    )
+    throw new FhirPathTypeError(engineOutsideMessage((cls as DtoClass).name))
   }
   compiled.set(cls, build)
 }
@@ -394,9 +374,7 @@ function link(cls: DtoClass): Linked {
   for (const member of lineage(cls)) {
     const build = compiled.get(member)
     if (build === undefined) {
-      throw new FhirPathTypeError(
-        `${member.name} has no precompiled columns; add its module to the precompile plugin's 'dtos', or build without the plugin`
-      )
+      throw new FhirPathTypeError(noColumnsMessage(member.name))
     }
     own = build(compiledLinks)
     Object.assign(functions, own.columns)
@@ -495,10 +473,8 @@ function assertSupportedOptions(options: ProjectOptions | undefined): void {
     return
   }
   for (const [key, value] of Object.entries(options)) {
-    if (value !== undefined && key !== 'env' && key !== 'onRowError') {
-      throw new FhirPathTypeError(
-        `Option '${key}' needs the engine, which a precompiled class does not support; remove it or build without precompileDtos()`
-      )
+    if (value !== undefined && !PRECOMPILED_OPTIONS.has(key)) {
+      throw new FhirPathTypeError(unsupportedOptionMessage(key))
     }
   }
 }

@@ -737,6 +737,13 @@ engine is in the output.
   makes share one, and it is not in the module's scope. Env values,
   functions, and data are read at run time through `$.e`, `$.f`, and the
   context, never written into the source.
+- `src/precompile/boundary.ts` reads every project module the build transforms
+  and refuses what the runtime would throw there. The runtime and the check
+  take the refusals and their messages from `src/precompiled/limits.ts`, so
+  they cannot drift. Names are followed through the bundler's own resolution
+  (`this.resolve`), not tsconfig, because the bundler decides which modules
+  read the runtime. A name the source cannot follow is left alone: the check
+  must never fail a build that runs.
 - `src/precompile/precompile.test.ts` declares each class on the engine and on
   the runtime and compares the rows. Add every new compiler rule to its corpus,
   and every refusal to its refusal table.

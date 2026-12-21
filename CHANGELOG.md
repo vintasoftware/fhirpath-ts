@@ -15,8 +15,11 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   `'**/*.dto.ts'`, like `fhirpath-check`) are redirected to an internal runtime
   of about 3 KiB compressed (plus ~4–5 KiB when a column calls `toQuantity()`),
   leaving out the parser, the evaluator, and the R4 model (about 84 KiB). A
-  column the compiler does not translate, or a view/engine module omitted from
-  `dtos`, fails the build; `onUnsupported: 'interpret'` keeps the engine. See
+  column the compiler does not translate fails the build;
+  `onUnsupported: 'interpret'` keeps the engine. So does code that would throw
+  on the runtime: a class or engine on the wrong side of `dtos`, an evaluating
+  method such as `evaluate()` called on a precompiled engine, and an option a
+  precompiled class does not take. See
   [Precompiled DTOs](docs/precompiled-dtos.md).
 
 ### Changed

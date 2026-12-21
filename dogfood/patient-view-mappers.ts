@@ -6,16 +6,18 @@ import type {
   Patient,
   ServiceRequest,
 } from '@medplum/fhirtypes'
-import { fhirpath } from 'fhirpath-ts'
 
 import {
+  ConditionDTO,
   fp,
   HeightRow,
   LabResultRow,
   LabRow,
   MedicationCardRow,
   MedicationDetailRow,
+  MedicationRequestDTO,
   ObservationRow,
+  PatientNameRow,
   ProblemRow,
   round1,
   WeightRow,
@@ -33,37 +35,24 @@ import type {
 // lives here so the high-level API keeps working the way an app uses it — the
 // row shapes are in patient-view.dto.ts beside this file, and these are the
 // functions an app calls. The test beside this file asserts every exported mapper
-// end to end, and runs `fhirpath-check` over this directory's DTOs. Nothing in
-// here needs listing for the checkers: the DTOs are discovered, every literal is
-// a checked call site, and the shared expressions declare their own root.
+// end to end, and runs `fhirpath-check` over this directory's DTOs. Every
+// expression is a DTO column, so the mappers run on compiled columns in a
+// precompiled build (`vitest.config.ts` runs their tests that way too).
 
 // --- helpers ---
 
-// One literal each, not a `+` concatenation: a concatenated argument is dynamic,
-// and these are the expressions only `fhirpath(expr, root)` can make checkable —
-// they live in a `const` and are evaluated elsewhere, so the root travels with
-// the declaration.
-// prettier-ignore
-const PATIENT_DISPLAY_NAME = fhirpath("(Patient.name.where(use = 'official') | Patient.name).first().select(iif(given.exists(), given.first().combine(family).join(' '), (text | family).first()))", 'Patient')
-
-/** Greeting and avatar name, e.g. "Mary Miller": first given name + family, else `text`, family, or "there". */
+/** Greeting and avatar name, e.g. "Mary Miller", else "there". */
 export function patientDisplayName(patient: Patient): string {
-  return fp.first(PATIENT_DISPLAY_NAME, patient) ?? 'there'
+  return PatientNameRow.from(patient).displayName
 }
 
-// A record with no status fails this criteria (empty → false). R4 makes
-// MedicationRequest.status 1..1, so that only affects malformed records, and
-// hiding a statusless record from the patient is the safe direction.
-const VISIBLE_MEDICATION = fhirpath("(status in ('entered-in-error' | 'draft')).not()", 'MedicationRequest')
-
 /**
- * Whether a MedicationRequest may be shown to the patient. Drops entered-in-error
- * and draft records so a data-entry mistake or an unsent draft never reaches them.
- * This rule lives only here: `mapMedicationDetails` applies it itself, and
- * server code that fetches requests outside the mapper's path filters with it too.
+ * Whether a MedicationRequest may be shown to the patient (`MedicationRequestDTO.visible`).
+ * `mapMedicationDetails` applies it itself, and server code that fetches requests
+ * outside the mapper's path filters with it too.
  */
 export function isVisibleMedicationRequest(request: MedicationRequest): boolean {
-  return fp.test(request, VISIBLE_MEDICATION)
+  return MedicationRequestDTO.from(request).visible
 }
 
 /**
@@ -89,14 +78,6 @@ function trendPercent(series: number[]): number | null {
 
 // --- mappers ---
 
-// A reading must carry a UCUM code the engine can convert ('kg', '[lb_av]', 'cm',
-// '[in_i]', …). convertsToQuantity() drops a display-only unit like `unit: "lbs"`
-// with no code instead of guessing what it means.
-// prettier-ignore
-const WEIGHT_CRITERIA = fhirpath("code.coding.exists(system = %loinc and code in ('29463-7' | '3141-9')) and value.ofType(Quantity).convertsToQuantity('kg')", 'Observation')
-// prettier-ignore
-const HEIGHT_CRITERIA = fhirpath("code.coding.exists(system = %loinc and code = '8302-2') and value.ofType(Quantity).convertsToQuantity('m')", 'Observation')
-
 /**
  * Builds the vitals view-model from vital-sign Observations. Weight comes straight
  * from body-weight readings (as a trend, no range status). BMI is derived per
@@ -107,8 +88,8 @@ const HEIGHT_CRITERIA = fhirpath("code.coding.exists(system = %loinc and code = 
  * time sorting stay in TypeScript, next to the trend arithmetic.
  */
 export function mapVitals(observations: Observation[]): VitalTrend[] {
-  const weights = fp.project(fp.filter(observations, WEIGHT_CRITERIA), WeightRow).sort(ObservationRow.byObservedAt)
-  const heights = fp.project(fp.filter(observations, HEIGHT_CRITERIA), HeightRow).sort(ObservationRow.byObservedAt)
+  const weights = ObservationRow.measuredInOrder(fp.project(observations, WeightRow))
+  const heights = ObservationRow.measuredInOrder(fp.project(observations, HeightRow))
 
   const vitals: VitalTrend[] = []
 
@@ -157,7 +138,7 @@ export function mapMedications(requests: MedicationRequest[]): MedicationView[] 
  * resolved pharmacy.
  */
 export function mapMedicationDetails(requests: MedicationRequest[]): MedicationDetailView[] {
-  return fp.project(fp.filter(requests, VISIBLE_MEDICATION), MedicationDetailRow)
+  return fp.project(requests.filter(isVisibleMedicationRequest), MedicationDetailRow)
 }
 
 /**
@@ -168,7 +149,7 @@ export function mapMedicationDetails(requests: MedicationRequest[]): MedicationD
  */
 export function mapProblems(conditions: Condition[]): ProblemView[] {
   return fp.project(
-    fp.filter(conditions, "(verificationStatus.coding.code contains 'entered-in-error').not()"),
+    conditions.filter(condition => !ConditionDTO.from(condition).retracted),
     ProblemRow
   )
 }
@@ -186,13 +167,6 @@ export function mapLabs(reports: DiagnosticReport[]): Omit<LabView, 'documentUrl
  * Maps lab orders to the Lab Results rows. Carries `reportId` rather than a
  * `documentUrl`, because the consuming app owns how it serves binaries.
  */
-export function mapLabResults(
-  orders: ServiceRequest[],
-  reportsByOrderId: Map<string, DiagnosticReport>
-): LabResultView[] {
-  return orders.filter(isTopLevelOrder).map((order, orderIndex) =>
-    fp.project(order, LabResultRow, {
-      env: { report: order.id !== undefined ? reportsByOrderId.get(order.id) : undefined, orderIndex },
-    })
-  )
+export function mapLabResults(orders: ServiceRequest[], reports: DiagnosticReport[]): LabResultView[] {
+  return fp.project(orders.filter(isTopLevelOrder), LabResultRow, { env: { reports } })
 }

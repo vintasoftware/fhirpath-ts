@@ -51,10 +51,17 @@ export class MedicationRequestDTO extends withConcepts.defineDto('MedicationRequ
   routeText = this.column('dosageInstruction.first().route.select(text | coding.display.first()).first()')
 
   sigText = this.column('dosageInstruction.first().text')
+
+  // Shown to the patient unless entered-in-error or draft. A record with no status (only a
+  // malformed one: R4 makes it 1..1) is hidden too, since empty gives false.
+  visible = this.criteria("(status in ('entered-in-error' | 'draft')).not()")
 }
 
 export class ConditionDTO extends base.defineDto('Condition') {
   clinicalStatusCode = this.column('clinicalStatus.coding.first().code')
+
+  // A retracted problem must never show to the patient.
+  retracted = this.criteria("verificationStatus.coding.code contains 'entered-in-error'")
 }
 
 /**
@@ -174,18 +181,28 @@ export function round1(value: number): number {
   return Math.round(value * 10) / 10
 }
 
+/** The greeting and avatar name, e.g. "Mary Miller": first given name + family, else `text` or family. */
+export class PatientNameRow extends fp.defineView('Patient') {
+  // prettier-ignore
+  displayName = this.column("(name.where(use = 'official') | name).first().select(iif(given.exists(), given.first().combine(family).join(' '), (text | family).first()))", { type: 'string', default: 'there' })
+}
+
 /** Every vitals row reads the same observation timestamp. */
 export class ObservationRow extends fp.defineView('Observation') {
   at = this.column('(effective.ofType(dateTime) | issued).first()', { as: 'Date' })
 
-  /** Oldest first; a reading with no parseable timestamp sorts first. */
-  static byObservedAt(a: ObservationRow, b: ObservationRow): number {
-    return (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0)
+  /** The rows whose reading this view measures, oldest first; one with no parseable timestamp sorts first. */
+  static measuredInOrder<Row extends ObservationRow & { measured: boolean }>(rows: Row[]): Row[] {
+    return rows.filter(row => row.measured).sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0))
   }
 }
 
 /** Both lbs and kg on one row, so the weight trend and the BMI series come from one pass. */
 export class WeightRow extends ObservationRow {
+  // A reading needs a UCUM code: convertsToQuantity() drops a display-only `unit: "lbs"`.
+  // prettier-ignore
+  measured = this.criteria("code.coding.exists(system = %loinc and code in ('29463-7' | '3141-9')) and value.ofType(Quantity).convertsToQuantity('kg')")
+
   lbs = this.column("value.ofType(Quantity).toQuantity('[lb_av]').value", { default: 0 })
 
   kg = this.column("value.ofType(Quantity).toQuantity('kg').value", { default: 0 })
@@ -209,6 +226,9 @@ export class WeightRow extends ObservationRow {
 }
 
 export class HeightRow extends ObservationRow {
+  // prettier-ignore
+  measured = this.criteria("code.coding.exists(system = %loinc and code = '8302-2') and value.ofType(Quantity).convertsToQuantity('m')")
+
   meters = this.column("value.ofType(Quantity).toQuantity('m').value", { default: 0 })
 }
 
@@ -320,22 +340,20 @@ export class LabRow extends badgedRow('DiagnosticReport', { vars: { badgeCode: '
 }
 
 /**
- * The Lab Results view-model row, one per order, projected one order at a
- * time. `%report` is the matching DiagnosticReport passed per call, typed so
- * every path through it is checked, and `%orderIndex` is the order's position
- * in the list. `%badgeCode` comes from the report when one exists, else the
- * order's own state — a revoked order will never produce results, so it is
- * cancelled rather than waiting.
+ * The Lab Results view-model row, one per order. `%reports` is the patient's
+ * DiagnosticReports, passed per call and typed so every path through them is
+ * checked; `%report` is the one whose `basedOn` names the order. `%badgeCode`
+ * comes from the report when one exists, else the order's own state — a
+ * revoked order will never produce results, so it is cancelled rather than
+ * waiting.
  */
 export class LabResultRow extends badgedRow('ServiceRequest', {
-  callerEnv: { report: { type: 'DiagnosticReport' }, orderIndex: { type: 'integer' } },
+  callerEnv: { reports: { type: 'DiagnosticReport' } },
   vars: {
+    report: "%reports.where(basedOn.reference = 'ServiceRequest/' + %context.id).first()",
     badgeCode: "iif(%report.exists(), %report.badgeCode(), iif(status = 'revoked', 'cancelled', 'waiting'))",
   },
 }) {
-  // Each projection holds one order, so %rowIndex is always 0; the key falls back to the order's position.
-  override id = this.column('(id | %orderIndex.toString()).first()', { type: 'string', default: '' })
-
   // The ordered test names joined with commas; a blank join is dropped so the
   // order's own text can apply.
   name = this.column(

@@ -250,6 +250,149 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     expect(rows).toMatchObject([{ id: 'amy', clinic: true }, { id: 'sparse' }])
   })
 
+  // Each source reaches the runtime from `main.ts`, which the patterns leave out.
+  it.each([
+    [
+      'a view on a precompiled engine',
+      ["import { fp } from './datatypes.dto.ts'", "export class AdminRow extends fp.defineView('Patient') {}"],
+      "main.ts:2:31: AdminRow has no precompiled columns; add its module to the precompile plugin's 'dtos'",
+    ],
+    [
+      'a subclass of a precompiled class',
+      ["import { PatientRow } from './patient.dto.ts'", 'export default class extends PatientRow {}'],
+      'main.ts:2:30: A class has no precompiled columns',
+    ],
+    [
+      'a view from a precompiled engine re-exported through a module outside the patterns',
+      ["import { fp as engine } from './barrel.ts'", "const Row = class extends engine.defineDto('HumanName') {}"],
+      'main.ts:2:27: Row has no precompiled columns',
+    ],
+    [
+      'classes that precompiled factories make',
+      [
+        "import kit, { Base, named, rowOf } from './kit.dto.ts'",
+        "class Mine extends rowOf('Patient') {}",
+        'class Other extends named() {}',
+        "class Third extends kit('Patient') {}",
+        'class Fourth extends Base {}',
+      ],
+      /main\.ts:2:20: Mine has no .*\n.*main\.ts:3:21: Other has no .*\n.*main\.ts:4:21: Third has no .*\n.*main\.ts:5:22: Fourth has no /,
+    ],
+    [
+      'an evaluating method of a precompiled engine',
+      [
+        "import * as types from './datatypes.dto.ts'",
+        "export const ids = (types.fp as typeof types.fp).evaluate({}, 'id')",
+      ],
+      "main.ts:2:20: evaluate() needs the engine, which a precompiled module does not have; call it from a module outside the precompile plugin's 'dtos'",
+    ],
+    [
+      'project() with columns',
+      ["import { fp } from './datatypes.dto.ts'", "export const ids = fp.project({}, ['id'])"],
+      'main.ts:2:20: project() with columns needs the engine',
+    ],
+    [
+      'an option a precompiled class does not take',
+      [
+        "import { PatientRow } from './patient.dto.ts'",
+        "export const rows = PatientRow.from([], { ['strict']: true })",
+      ],
+      "main.ts:2:43: Option 'strict' needs the engine, which a precompiled class does not support",
+    ],
+    [
+      'an env value a precompiled class cannot override',
+      [
+        "import { fp, ResourceRow } from './datatypes.dto.ts'",
+        "export const rows = fp.project([], ResourceRow, { env: { '%%resource': {} } })",
+      ],
+      'main.ts:2:58: The env value %resource cannot be overridden on a precompiled class',
+    ],
+  ])('fails the build on %s outside the patterns, before it runs', async (_, lines, message) => {
+    const directory = project({
+      ...FILES,
+      'barrel.ts': "export * from './datatypes.dto.ts'",
+      'kit.dto.ts': [
+        "import { fp } from './datatypes.dto.ts'",
+        '',
+        "export const rowOf = (type: 'Patient') => class extends fp.defineView(type) {}",
+        'export function named() {',
+        "  class Named extends fp.defineDto('HumanName') {}",
+        '  return Named',
+        '}',
+        "export default (type: 'Patient') => rowOf(type)",
+        "export const Base = class extends fp.defineView('Patient') { id = this.column('id') }",
+      ].join('\n'),
+      'main.ts': lines.join('\n'),
+    })
+    await expect(bundle(directory)).rejects.toThrow(message)
+  })
+
+  it('fails the build on a precompiled class whose engine a module outside the patterns constructs', async () => {
+    const directory = project({
+      'engine.ts': [
+        "import { FhirPathEngine } from 'fhirpath-ts'",
+        "import { r4Model } from 'fhirpath-ts/r4'",
+        '',
+        'export const fp = new FhirPathEngine({ model: r4Model }).register()',
+      ].join('\n'),
+      'patient.dto.ts': [
+        "import { fp } from './engine.ts'",
+        '',
+        "export class PatientRow extends fp.defineView('Patient') {",
+        "  id = this.column('id')",
+        '}',
+      ].join('\n'),
+      'main.ts': [
+        "import { PatientRow } from './patient.dto.ts'",
+        '',
+        'export const rows = (patients: unknown[]): unknown => PatientRow.from(patients as never)',
+      ].join('\n'),
+    })
+    await expect(bundle(directory)).rejects.toThrow(
+      "patient.dto.ts:3:33: PatientRow was precompiled, but its engine was constructed outside the precompiled modules; add the module that calls new FhirPathEngine() to the precompile plugin's 'dtos'"
+    )
+  })
+
+  // None of these reaches the runtime, or the source does not show that it does.
+  it('builds a module outside the patterns that uses an engine of its own', async () => {
+    const directory = project({
+      ...FILES,
+      'data.json': '{}',
+      'admin.ts': [
+        "import { r4 } from 'fhirpath-ts/r4'",
+        "import type { PatientRow as Row } from './patient.dto.ts'",
+        "import { PatientRow } from './patient.dto.ts'",
+        "import data from './data.json'",
+        '',
+        "export const FHIR_BASE = 'https://example.org/fhir/r4'",
+        "export class AdminRow extends r4.defineView('Patient') {",
+        "  id = this.column('id')",
+        '}',
+        "export default class extends r4.defineView('Patient') {}",
+        "export const ids = (patients: unknown[]): unknown => r4.evaluate(patients as never, 'id')",
+        "// A parameter named as the import is the caller's value, not the precompiled class.",
+        'export const shadowed = (PatientRow: { from(input: unknown, options: unknown): unknown }): unknown =>',
+        '  PatientRow.from([], { strict: true })',
+        'export const pick = ({ fp }: { fp: { evaluate(): unknown } }): unknown => fp.evaluate()',
+        'export const fromData = (): unknown => (data as never as typeof r4).evaluate({}, "id")',
+        'export const typed = (row: Row): Row => row',
+        'const plain = () => class {}',
+        'export class Plain extends plain() {}',
+        'var loopA = loopB as never',
+        'var loopB = loopA',
+        'export const loop = (): unknown => (loopA as typeof r4).evaluate({}, "id")',
+      ].join('\n'),
+      'main.ts': [
+        ENTRY,
+        "import { AdminRow, ids } from './admin.ts'",
+        'export const admin = [AdminRow, ids]',
+        'export const spread = (options: object): unknown => PatientRow.from([], { ...options })',
+      ].join('\n'),
+    })
+    const { rows } = await bundle(directory)
+    expect(rows).toMatchObject([{ id: 'amy' }, { id: 'sparse' }])
+  })
+
   it('fails the build when the patterns match no DTO class', async () => {
     const directory = project(FILES)
     await expect(bundle(directory, { dtos: ['main.ts', 'missing/*.ts'] })).rejects.toThrow(
@@ -391,7 +534,7 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
   it('leaves other modules and other imports alone', async () => {
     const plugin = precompileDtos({ dtos: '*.dto.ts' })
     const context = { resolve: () => Promise.resolve({ id: '/resolved' }) } as never
-    expect(plugin.transform.call(context, 'export {}', '/somewhere/else.ts')).toBeNull()
+    await expect(plugin.transform.call(context, 'export {}', '/somewhere/else.ts')).resolves.toBeNull()
     await expect(plugin.resolveId.call(context, 'fhirpath-ts', '/somewhere/else.ts')).resolves.toBeNull()
     await expect(plugin.resolveId.call(context, 'fhirpath-ts', undefined)).resolves.toBeNull()
   })
@@ -428,9 +571,9 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     const directory = project(FILES)
     const plugin = precompileDtos({ dtos: '*.dto.ts', cwd: directory })
     const { context } = hooks(null)
-    plugin.buildStart.call(context)
+    await plugin.buildStart.call(context)
     const file = join(directory, 'patient.dto.ts')
-    expect(plugin.transform.call(context, 'export {}', `${file}?v=1`)?.code).toContain(
+    expect((await plugin.transform.call(context, 'export {}', `${file}?v=1`))?.code).toContain(
       '$fp_defineCompiled(PatientRow, '
     )
     const expectedRuntime = resolve(import.meta.dirname, '../precompiled/index.ts')
@@ -439,31 +582,34 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     await expect(plugin.resolveId.call(context, 'virtual:fhirpath-ts/precompiled', file)).resolves.toBe(expectedRuntime)
     await expect(plugin.resolveId.call(context, './datatypes.dto.ts', file)).resolves.toBeNull()
     await expect(plugin.resolveId.call(context, '/absolute/other.ts', file)).resolves.toBeNull()
+    // The check leaves alone an import the build does not resolve, and a file it cannot read.
+    const call = "import { fp } from './engine.dto.ts'\nfp.evaluate({}, 'id')"
+    expect((await plugin.transform.call(context, call, file))?.code).toContain('$fp_defineCompiled(PatientRow, ')
+    const missing = hooks({ id: join(directory, 'engine.dto.ts') }).context
+    expect((await plugin.transform.call(missing, call, file))?.code).toContain('$fp_defineCompiled(PatientRow, ')
   })
 
-  it('reads the patterns from the working directory by default', () => {
+  it('reads the patterns from the working directory by default', async () => {
     const plugin = precompileDtos({ dtos: 'no-such-directory-for-precompile/*.dto.ts' })
-    expect(() => {
-      plugin.buildStart.call(hooks(null).context)
-    }).toThrow(
+    await expect(plugin.buildStart.call(hooks(null).context)).rejects.toThrow(
       `no DTO class found in 0 module(s) matching no-such-directory-for-precompile/*.dto.ts under ${process.cwd()}`
     )
   })
 
-  it('warns once per build when it keeps the engine', () => {
+  it('warns once per build when it keeps the engine', async () => {
     const directory = project({
       ...FILES,
       'patient.dto.ts': PATIENT_MODULE.replace("this.column('%clinic')", "this.column('today()')"),
     })
     const plugin = precompileDtos({ dtos: '*.dto.ts', cwd: directory, onUnsupported: 'interpret' })
     const { context, warnings } = hooks(null)
-    plugin.buildStart.call(context)
+    await plugin.buildStart.call(context)
     expect(warnings).toEqual([
       expect.stringMatching(
         /1 expression\(s\) cannot be compiled:\n {2}PatientRow\.clinic .*\nEvery DTO module stays on the engine\./
       ),
     ])
-    expect(plugin.transform.call(context, 'export {}', join(directory, 'patient.dto.ts'))).toBeNull()
+    await expect(plugin.transform.call(context, 'export {}', join(directory, 'patient.dto.ts'))).resolves.toBeNull()
   })
 })
 

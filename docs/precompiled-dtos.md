@@ -40,9 +40,25 @@ The patterns must match:
 - the module of a factory function that returns such classes.
 
 Every matched module reads the internal runtime in place of the engine, whether
-or not it declares a class. A class defined outside `dtos` on a precompiled
-engine throws at its first projection, naming the class, and a matched module
-whose class sits on an engine constructed outside `dtos` throws when it loads.
+or not it declares a class. The build reads every module of the project it
+bundles, and fails, naming the file and line, on code that would throw in the
+precompiled build:
+
+- a class outside `dtos` whose base comes from the matched modules: a
+  precompiled engine's `defineDto()` or `defineView()`, a precompiled class, or
+  a factory that makes one. It has no compiled columns.
+- a class in a matched module whose engine is constructed outside `dtos`;
+- a call to an evaluating method, such as `evaluate()` or `first()`, on a
+  precompiled engine, and `project()` with columns
+  ([What a compiled module can use](#what-a-compiled-module-can-use));
+- a `from()` or `project()` option other than `env` and `onRowError`, and an
+  `env` key `%context`, `%resource`, or `%rootResource`.
+
+The check follows each name through imports and re-exports as the bundler
+resolves them. It leaves alone a value it cannot follow, such as a function
+parameter, and the runtime still throws for one, naming the class or method.
+Run the project's tests with [`tests: true`](#setup) in CI to cover those and
+the values only a run shows, such as a typed `env` value.
 
 Each class must be exported from a matched module where it has a name at the
 top level: a class declaration or a variable. A class that a factory function
@@ -69,7 +85,8 @@ needs `typescript` installed.
 
 The development server keeps the engine. Tests keep it too unless `tests` is
 set; a CI run with `tests: true` checks the compiled columns against the
-project's own DTO tests.
+project's own DTO tests, and runs the build's checks on every module the tests
+import.
 
 ## What a compiled module can use
 
@@ -87,7 +104,8 @@ modules use:
   comparison.
 
 Every other engine method, such as `evaluate()` or `first()`, throws a
-`FhirPathTypeError` that names the method. Keep code that evaluates expressions
+`FhirPathTypeError` that names the method, and the build fails on a call to one
+that it can trace to a precompiled engine. Keep code that evaluates expressions
 directly in a module the patterns do not match, with its own engine import.
 That module then carries the engine into the bundle, so the saving applies to
 an application whose browser code reaches FHIRPath only through DTOs.

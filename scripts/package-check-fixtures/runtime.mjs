@@ -44,9 +44,9 @@ const hooks = {
   },
   resolve: () => Promise.resolve(null),
 }
-precompile.buildStart.call(hooks)
+await precompile.buildStart.call(hooks)
 const fixture = realpathSync(join(process.cwd(), 'patient.dto.fixture.ts'))
-const compiled = precompile.transform.call(hooks, '', fixture)
+const compiled = await precompile.transform.call(hooks, '', fixture)
 assert.match(compiled.code, /from "virtual:fhirpath-ts\/precompiled";/)
 assert.match(compiled.code, /\$fp_defineCompiled\(PatientRow, /)
 const runtimePath = await precompile.resolveId.call(hooks, 'virtual:fhirpath-ts/precompiled', fixture)
