@@ -145,6 +145,8 @@ const bases = new WeakMap<object, Base>()
 const compiled = new WeakMap<object, (links: CompiledLinks) => CompiledDto>()
 /** Classes ready to project. */
 const plans = new WeakMap<object, Plan>()
+/** Each class's linked columns, which a call from another class reads without planning the class. */
+const links = new WeakMap<object, Linked>()
 /** The markers made so far for each class being read; see `DtoBase.column`. */
 const collecting = new Map<object, ColumnMarker[]>()
 
@@ -349,12 +351,29 @@ function lineage(cls: DtoClass): DtoClass[] {
 }
 
 /** A class's compiled columns and vars, with its bases' under its own. */
-function linked(cls: DtoClass): {
+interface Linked {
   functions: Record<string, CompiledColumn>
   rows: Record<string, CompiledColumn>
   vars: CompiledColumn[]
   own: CompiledDto
-} {
+}
+
+/**
+ * The class's linked columns, built once. A call to a registered class's
+ * column reads only these, so the class's column options are read and its
+ * tables copied at its own first projection (`planOf`), as the engine does.
+ */
+function linked(cls: DtoClass): Linked {
+  const cached = links.get(cls)
+  if (cached !== undefined) {
+    return cached
+  }
+  const built = link(cls)
+  links.set(cls, built)
+  return built
+}
+
+function link(cls: DtoClass): Linked {
   const functions: Record<string, CompiledColumn> = {}
   const rows: Record<string, CompiledColumn> = {}
   const vars: CompiledColumn[] = []
@@ -365,10 +384,10 @@ function linked(cls: DtoClass): {
   // engine, and columns. So every class of the lineage is built again with the
   // projecting class's links, and a column the class redeclares is the one an
   // inherited column calls.
-  const links: CompiledLinks = {
+  const compiledLinks: CompiledLinks = {
     e: collections({ ...engine.env, ...top.env }),
     f: engine.functions,
-    d: position => (registered[position] ??= planOf(top.engine.dtos[position] as DtoClass).functions),
+    d: position => (registered[position] ??= linked(top.engine.dtos[position] as DtoClass).functions),
     s: () => functions,
   }
   let own: CompiledDto | undefined
@@ -379,7 +398,7 @@ function linked(cls: DtoClass): {
         `${member.name} has no precompiled columns; add its module to the precompile plugin's 'dtos', or build without the plugin`
       )
     }
-    own = build(links)
+    own = build(compiledLinks)
     Object.assign(functions, own.columns)
     // A column this class redeclares replaces the row form its base gave it.
     Object.assign(rows, own.columns, own.rows)

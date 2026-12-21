@@ -3,7 +3,8 @@ import '../functions/install.ts'
 import {
   bareEnvironmentName,
   COLUMN_FUNCTIONS,
-  COLUMN_VARS,
+  COLUMN_NAMES,
+  type ColumnNames,
   normalizeEnvKeys,
   RESERVED_VARIABLE_NAMES,
 } from '../engine/context.ts'
@@ -534,7 +535,7 @@ class Analyzer {
   private readonly activeExpressionFunctions = new Set<string>()
   /** Inside a called DTO column's body, where the row's DTO vars are not bound. */
   private inColumnBody = false
-  /** The reports, at a call, of a DTO var a called column reads, as opposed to an env name its caller does not declare. */
+  /** The reports, at a call, of a DTO var a called column reads, so a call to that call keeps the var message. */
   private readonly dtoVarReads = new WeakSet<AnalyzerDiagnostic>()
   /** Inside repeatedItems()'s exploratory walks, which read an unknown element as empty, as the runtime does. */
   private exploringRepeat = 0
@@ -1128,30 +1129,58 @@ class Analyzer {
           diagnostic.message = `Custom function '${name}': ${diagnostic.message}`
         }
       } else {
-        const unbound = this.diagnostics
-          .splice(diagnosticCount)
-          .find(diagnostic => diagnostic.code === 'unknown-variable' && diagnostic.severity === 'error')
-        if (reportsUnbound && ownVariables && unbound?.name !== undefined) {
-          // A DTO var is bound only on its class's rows; any other name comes from the caller's env.
-          // A report from a column this one calls keeps its kind.
-          const dtoVar = this.dtoVarReads.has(unbound) || declaration.dtoVars?.includes(unbound.name) === true
-          this.report(
-            'unknown-variable',
-            dtoVar
-              ? `Column '${name}()' reads %${unbound.name}, which is undefined where the column runs as a function`
-              : `Column '${name}()' reads %${unbound.name} from its caller's env, which does not declare it; declare '${unbound.name}' in the calling class's callerEnv`,
-            node.span,
-            'error',
-            unbound.name
-          )
-          if (dtoVar) {
-            this.dtoVarReads.add(this.diagnostics.at(-1) as AnalyzerDiagnostic)
-          }
+        const dropped = this.diagnostics.splice(diagnosticCount)
+        if (reportsUnbound && ownVariables) {
+          this.reportUnboundColumnName(node, declaration.columnNames, dropped)
         }
       }
       this.frames.pop()
       this.activeExpressionFunctions.delete(name)
       this.inColumnBody = inColumnBody
+    }
+  }
+
+  /**
+   * Reports, at a call to a DTO column, the first name its body reads that the
+   * call leaves unbound and that the column's class declares: a var, which
+   * binds only on the class's own rows, or a `callerEnv` name, which the
+   * caller supplies. A name the class never declares is the class's own
+   * error, reported on the class. A var report from a column this one calls
+   * keeps its message.
+   */
+  private reportUnboundColumnName(
+    node: AstNode & { kind: 'call' },
+    names: ColumnNames | undefined,
+    dropped: readonly AnalyzerDiagnostic[]
+  ): void {
+    for (const unbound of dropped) {
+      const variable = unbound.name
+      if (unbound.code !== 'unknown-variable' || unbound.severity !== 'error' || variable === undefined) {
+        continue
+      }
+      const column = `Column '${node.name}()' reads %${variable}`
+      if (this.dtoVarReads.has(unbound) || names?.vars.includes(variable) === true) {
+        this.report(
+          'unknown-variable',
+          `${column}, which is undefined where the column runs as a function`,
+          node.span,
+          'error',
+          variable
+        )
+        this.dtoVarReads.add(this.diagnostics.at(-1) as AnalyzerDiagnostic)
+        return
+      }
+      if (names?.callerEnv.includes(variable) === true) {
+        this.report(
+          'unknown-variable',
+          `${column} from its caller's env, which does not declare it; ` +
+            `declare '${variable}' in the calling class's callerEnv or env, or pass it in the call's env`,
+          node.span,
+          'error',
+          variable
+        )
+        return
+      }
     }
   }
 
@@ -1977,8 +2006,8 @@ interface ResolvedDeclaration {
   expression?: { source: string; ast?: AstNode }
   criteria?: boolean
   ownVariables?: boolean
-  /** A DTO column's class vars, which a call to the column does not bind. */
-  dtoVars?: readonly string[]
+  /** A DTO column's class vars, which a call does not bind, and `callerEnv` names, which its caller supplies. */
+  columnNames?: ColumnNames
   variables?: Readonly<Record<string, AnalyzerVariableState>>
   /** Expression declarations runtime dispatch may select when static focus is not exact. */
   possibleBodies?: readonly ResolvedDeclaration[]
@@ -2006,7 +2035,7 @@ function resolvedDeclaration(
     ...(expression !== undefined && { expression }),
     ...(declared.criteria !== undefined && { criteria: declared.criteria }),
     ...(COLUMN_FUNCTIONS in declared && { ownVariables: true }),
-    ...(COLUMN_VARS in declared && { dtoVars: (declared as { [COLUMN_VARS]: readonly string[] })[COLUMN_VARS] }),
+    ...(COLUMN_NAMES in declared && { columnNames: (declared as { [COLUMN_NAMES]: ColumnNames })[COLUMN_NAMES] }),
     ...((declared.env !== undefined || declared.envTypes !== undefined) && {
       variables: runtime
         ? runtimeAnalyzerEnvironmentVariables(declared.env, declared.envTypes, model)

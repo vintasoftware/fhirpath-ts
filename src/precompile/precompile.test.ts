@@ -2280,7 +2280,7 @@ describe('the precompiled runtime', () => {
       rows: { code: string; label: string }[]
       allowed: string[]
     }
-    const given: { tables: Tables; register: () => void }[] = []
+    const given: Tables[] = []
     const pair = both(lib => {
       const tables: Tables = {
         labels: { final: 'Final' },
@@ -2299,15 +2299,19 @@ describe('the precompiled runtime', () => {
       class Status extends fp.defineDto('Observation') {
         status = this.column('status', { enum: tables.allowed, default: 'none' })
       }
-      given.push({ tables, register: () => void fp.register(Status) })
-      return { Looked, Sub, Status }
+      // Registering Status, and a call to its column, leave its own projection unplanned.
+      class Caller extends fp.register(Status).defineView('Observation') {
+        shown = this.column('status()')
+      }
+      given.push(tables)
+      return { Looked, Sub, Status, Caller }
     })
     const before = { fromRecord: 'Final', fromTable: 'Final', listed: 'final' }
     for (const classes of [pair.engine, pair.precompiled]) {
       expect(outcome(classes.Looked, weight)).toEqual(before)
+      expect(outcome(classes.Caller, weight)).toEqual({ shown: 'final' })
     }
-    for (const { tables, register } of given) {
-      register()
+    for (const tables of given) {
       tables.labels['final'] = 'Changed'
       ;(tables.rows[0] as { label: string }).label = 'Changed'
       tables.allowed.length = 0

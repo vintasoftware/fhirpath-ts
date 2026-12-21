@@ -253,10 +253,11 @@ DTO `vars` remain projection-only. A variable is evaluated against a row; a
 registered function call has a focus but no row.
 
 A called DTO column starts with no variables (`ownVariables`, set where a
-column carries its function table). The analyzer reports a name the column
-reads that the call does not bind, at the call; `COLUMN_VARS` lists the
-column's class vars so the message can tell a DTO var from a `callerEnv`
-name the caller must declare. Variables resolve before env, so a
+column carries its function table). At a call, the analyzer reports a name
+the column reads that the call leaves unbound when the column's class
+declares it: a var, or a `callerEnv` name the caller must supply.
+`COLUMN_NAMES` carries the class's bare var and `callerEnv` names for this. A
+name the class never declares is reported on the class, not at each call. Variables resolve before env, so a
 caller's `vars` or `defineVariable()` would otherwise hide the DTO's own env
 value that the column's type was inferred from, and give one declaration two
 answers. Engine-level expression functions keep seeing the caller's variables.
@@ -752,8 +753,10 @@ Each cache rests on one rule:
 - `planFixedColumns` in `src/api/project.ts` plans every column of a DTO once
   and reuses it across projections. `columnShaper` in `src/api/column-shape.ts`
   copies `choices` and `enum` when it plans a column, so both runtimes copy
-  them at a class's first projection; registering a class or naming it as a
-  `base` collects it without planning it.
+  them at a class's first projection. Registering a class, naming it as a
+  `base`, or calling its columns from another class does not plan it: the
+  precompiled runtime links a called class's compiled columns (`linked`)
+  apart from planning it (`planOf`).
 - `dtoEnv` in `src/api/dto.ts` reuses `envOverlay(columnEnv)` (which already
   layers the DTO's own env over the engine's) and layers any free per-call `env`
   keys under it, so projected rows and registered function calls always read the

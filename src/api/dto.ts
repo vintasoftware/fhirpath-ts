@@ -30,7 +30,7 @@ import { columnSignature, criteriaSignature } from './column-signature.ts'
 import {
   type AnyExpression,
   COLUMN_FUNCTIONS,
-  COLUMN_VARS,
+  COLUMN_NAMES,
   type ColumnCustomFunction,
   type Compiler,
   type CustomFunction,
@@ -1204,7 +1204,10 @@ function columnFunction(
   functions: Record<string, CustomFunction>
 ): ColumnCustomFunction {
   const { fhirType, columnEnv: env } = dto
-  const vars = Object.freeze(Object.keys(dto.vars ?? {}))
+  const names = Object.freeze({
+    vars: Object.freeze(Object.keys(dto.vars ?? {}).map(bareEnvironmentName)),
+    callerEnv: dto.callerEnvNames,
+  })
   if ('test' in spec) {
     return Object.freeze({
       expression: compile(spec.test),
@@ -1212,7 +1215,7 @@ function columnFunction(
       signature: criteriaSignature(fhirType),
       ...(env !== undefined && { env }),
       [COLUMN_FUNCTIONS]: functions,
-      [COLUMN_VARS]: vars,
+      [COLUMN_NAMES]: names,
     })
   }
   const signature = columnSignature(spec, fhirType)
@@ -1221,7 +1224,7 @@ function columnFunction(
     ...(signature !== undefined && { signature }),
     ...(env !== undefined && { env }),
     [COLUMN_FUNCTIONS]: functions,
-    [COLUMN_VARS]: vars,
+    [COLUMN_NAMES]: names,
   })
 }
 

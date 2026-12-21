@@ -2,7 +2,8 @@ import type { CustomFunctionSignature } from '../analyzer/signatures.ts'
 import { type AsyncServices, resolveSuspensions } from '../engine/async.ts'
 import {
   COLUMN_FUNCTIONS,
-  COLUMN_VARS,
+  COLUMN_NAMES,
+  type ColumnNames,
   contextOver,
   EMPTY_TABLE,
   envCollections,
@@ -657,12 +658,12 @@ function toHostFunction(name: string, custom: SingleCustomFunction): HostSingleF
   return custom
 }
 
-export { COLUMN_FUNCTIONS, COLUMN_VARS }
+export { COLUMN_FUNCTIONS, COLUMN_NAMES }
 
 /** An expression function that carries its column function table. */
 export type ColumnCustomFunction = Extract<SingleCustomFunction, { expression: AnyExpression }> & {
   [COLUMN_FUNCTIONS]?: Record<string, CustomFunction>
-  [COLUMN_VARS]?: readonly string[]
+  [COLUMN_NAMES]?: ColumnNames
 }
 
 /** The runtime form of an expression-defined CustomFunction: its body, plus what the engine checks around it. */

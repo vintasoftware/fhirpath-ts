@@ -86,11 +86,18 @@ export interface HostExpressionFunction {
 export const COLUMN_FUNCTIONS: unique symbol = Symbol('fhirpath-ts.columnFunctions')
 
 /**
- * Symbol marking a DTO column's expression function with the names of its
- * class's `vars`, which a call to the column does not bind. The analyzer reads
- * it to say why a name the column reads is undefined at the call.
+ * Symbol marking a DTO column's expression function with its class's bare
+ * `vars` and `callerEnv` names (`ColumnNames`). A call to the column binds no
+ * var, and its caller supplies each `callerEnv` name; the analyzer reads them
+ * to report such a name at the call.
  */
-export const COLUMN_VARS: unique symbol = Symbol('fhirpath-ts.columnVars')
+export const COLUMN_NAMES: unique symbol = Symbol('fhirpath-ts.columnNames')
+
+/** What `COLUMN_NAMES` holds. */
+export interface ColumnNames {
+  readonly vars: readonly string[]
+  readonly callerEnv: readonly string[]
+}
 
 /** One host-supplied function, in either form. */
 export type HostSingleFunction = HostNativeFunction | HostExpressionFunction

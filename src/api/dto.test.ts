@@ -1628,10 +1628,42 @@ describe('analyzeDto', () => {
       [
         'where',
         'unknown-variable',
-        "Column 'region()' reads %region from its caller's env, which does not declare it; declare 'region' in the calling class's callerEnv",
+        "Column 'region()' reads %region from its caller's env, which does not declare it; declare 'region' in the calling class's callerEnv or env, or pass it in the call's env",
       ],
     ])
     expect(analyzeDto(Declared)).toEqual([])
+  })
+
+  it('reports a called column name at the call only when the column declares it as a var or a callerEnv name', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class Label extends engine.defineDto('Observation', {
+      vars: { '%st': 'status' },
+      callerEnv: { region: { type: 'string' } },
+    }) {
+      label = this.column('%st')
+      region = this.column('%region', { type: 'string' })
+      typo = this.column('%regoin')
+    }
+    const withLabel = engine.register(Label)
+    class Row extends withLabel.defineView('Observation') {
+      label = this.column('label()')
+      typo = this.column('typo()')
+    }
+    // A var key with its `%` names the same var; the typo is Label's own error.
+    expect(analyzeDto(Label).map(f => [f.member, f.message])).toEqual([
+      ['typo', 'Undefined environment variable %regoin'],
+    ])
+    expect(analyzeDto(Row).map(f => [f.member, f.message])).toEqual([
+      ['label', "Column 'label()' reads %st, which is undefined where the column runs as a function"],
+    ])
+    // A caller that is an expression, not a class, gets the same report with the call's own fix.
+    expect(
+      analyzeExpression('region()', { inputType: 'Observation', functions: withLabel.defaults.functions ?? {} }).map(
+        f => f.message
+      )
+    ).toEqual([
+      "Column 'region()' reads %region from its caller's env, which does not declare it; declare 'region' in the calling class's callerEnv or env, or pass it in the call's env",
+    ])
   })
 
   it('leaves a column alone when the analyzer cannot see the result type', () => {

@@ -57,8 +57,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   runtime and in `analyzeDto()` / `fhirpath-check`, as [DTOs](docs/api.md#dtos)
   states for a call from elsewhere. `analyzeDto()` / `fhirpath-check` also
   report, at the call, a `callerEnv` name of the called column that the
-  calling class does not declare in its own `callerEnv` or `env`; declare it
-  there, as a precompiled build already required.
+  caller does not supply: declare it in the calling class's `callerEnv` or
+  `env`, as a precompiled build already required, or pass it in the call's
+  `env`.
 
 ### Fixed
 
