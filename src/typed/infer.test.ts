@@ -131,17 +131,22 @@ describe('type-level inference agrees with the runtime', () => {
     expectTypeOf(identifiers).toEqualTypeOf<Identifier[]>()
   })
 
-  it('as() casts a FHIR primitive to its System type', () => {
+  it('as() does not match a FHIR primitive to its System twin', () => {
+    // No candidate can be a System.String, so the result is opaque, as at run time it is empty.
     const value = compile('Observation.value.as(System.String)').evaluate(
       { resourceType: 'Observation', valueString: 'FOO' },
       options
     )
-    expectTypeOf(value).toEqualTypeOf<string[]>()
-    expect(value).toEqual(['FOO'])
+    expectTypeOf(value).toEqualTypeOf<unknown[]>()
+    expect(value).toEqual([])
 
-    const active = compile('Patient.active as Boolean').evaluate(patient, options)
+    const active = compile('Patient.active as boolean').evaluate(patient, options)
     expectTypeOf(active).toEqualTypeOf<boolean[]>()
     expect(active).toEqual([true])
+
+    const text = compile("'FOO'.as(System.String)").evaluate(patient, options)
+    expectTypeOf(text).toEqualTypeOf<string[]>()
+    expect(text).toEqual(['FOO'])
   })
 
   it('the input type follows the root resource, with every element optional', () => {

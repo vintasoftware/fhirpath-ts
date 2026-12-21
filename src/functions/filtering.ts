@@ -1,6 +1,6 @@
 import type { EvaluationContext } from '../engine/context.ts'
 import { EqualityIndex } from '../engine/operators/equality.ts'
-import { isKnownTypeName, itemMatchesType } from '../engine/type-matching.ts'
+import { itemMatchesType, requireKnownType } from '../engine/type-matching.ts'
 import { FhirPathRuntimeError } from '../errors.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { booleanSingleton, singleton, wrapBoolean } from '../values/collection.ts'
@@ -128,17 +128,10 @@ registerFunction('ofType', {
   maxArity: 1,
   evaluate: (context, input, args) => {
     const parts = typePartsFromArgument('ofType', argAt(args, 0))
-    requireKnownType(context, 'ofType', parts)
+    requireKnownType(context, 'ofType()', parts)
     return input.filter(item => itemMatchesType(context, item, parts, 'ofType'))
   },
 })
-
-function requireKnownType(context: Parameters<typeof isKnownTypeName>[0], name: string, parts: string[]): void {
-  // Without a model there is no authority on type names; stay lenient.
-  if (context.model && !isKnownTypeName(context, parts)) {
-    throw new FhirPathRuntimeError(`${name}() received an unknown type name '${parts.join('.')}'`)
-  }
-}
 
 // Deprecated function forms of the `is` and `as` operators (spec "Types").
 registerFunction('is', {
@@ -158,7 +151,7 @@ registerFunction('as', {
   maxArity: 1,
   evaluate: (context, input, args) => {
     const parts = typePartsFromArgument('as', argAt(args, 0))
-    requireKnownType(context, 'as', parts)
+    requireKnownType(context, 'as()', parts)
     const item = singleton(input)
     if (item === undefined) {
       return []

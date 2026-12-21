@@ -57,9 +57,73 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   `vars` when another of its columns, or one of its vars, calls the column: a
   call to a column that reads a var now reports the variable as undefined, as
   [DTOs](docs/api.md#dtos) states for a call from elsewhere.
+- **Breaking:** with a model, an unqualified type name resolves in the model
+  first, for a System value too, as the FHIRPath specification and the
+  official suites say. `1 is integer`, `'a' is string`, `(4 'mg') is Quantity`,
+  and `'a'.ofType(string)` are false or empty, because FHIR's `integer`,
+  `string`, and `Quantity` are not System types. A name the model does not
+  define reaches the System namespace: `1 is Integer` and `'a' is String` stay
+  true. Without a model, names match as before.
+- **Breaking:** the result of date or time arithmetic is a System type:
+  `(Patient.birthDate + 1 day) is Date` is true, and `is date` is false. It
+  kept the operand's FHIR type. The analyzer and the TypeScript inference type
+  an arithmetic result as the evaluator builds it, for each pair of operand
+  types: `birthDate + 1 day` is a `System.Date`, `'a' + 'b'` a `System.String`,
+  `1 + 1.5` a `System.Decimal`, and `n * 2 'mg'` or `age / 2` a
+  `System.Quantity`, `Age` and the other Quantity types included. They took the
+  left operand's type. The analyzer types a unary `-` on a FHIR number as its
+  System twin. A pair of operand types with no such result, such as a choice
+  element that is a boolean for some items, or an operand of unknown type, makes
+  the result unknown. `2 'd' + Patient.birthDate` passes the checker as date
+  arithmetic, as it runs.
+- **Breaking:** with a model, `ofType()`, `as()`, and the `as` operator throw on
+  a type name that neither the model nor System defines. `ofType()` and `as()`
+  returned empty for an unknown `FHIR.` name such as `FHIR.Boolean`, and the
+  `as` operator returned empty for any unknown name, such as `active as Bogus`.
+- **Breaking:** a calendar duration computed from other values takes the
+  calendar word for its new value: `1 day + 1 day` has unit `days`, and
+  `1 year + 6 months` has unit `months`. This holds for `+`, `-`,
+  multiplication and division by a number, `sum()`, `avg()`, `round()`,
+  `floor()`, `ceiling()`, `truncate()`, and `lowBoundary()`/`highBoundary()`.
+  They kept an operand's word.
+- **Breaking:** `=` and `!=` on complex values compare the `id` and `extension`
+  of the primitives inside them, which JSON keeps in a `_field` sibling, as
+  FHIRPath's rule that equality compares all child elements says. `~` compares
+  their extensions and ignores their ids. Two names that differ only by an
+  extension on `family` are no longer equal, and `distinct()`, `isDistinct()`,
+  `|`, `union()`, `intersect()`, `exclude()`, `in`, `contains`, `subsetOf()`,
+  `supersetOf()`, `repeat()`, `descendants()`, and precompiled DTO columns keep
+  them apart. A bare primitive still compares by its value.
+- **Breaking:** `as()` and the `as` operator no longer match a FHIR primitive
+  to its System twin, as the official suites and fhirpath.js have it, and as
+  `ofType()` and `is` already did. `Observation.value.as(System.String)`,
+  `Patient.birthDate.as(Date)`, and `Patient.active as System.Boolean` returned
+  the FHIR value and are empty. `as(string)` and `as(FHIR.string)` still return
+  it, and a System value such as `'a'.as(String)` still matches. The analyzer
+  reports `always-empty` for the System twin of a FHIR primitive, and the
+  TypeScript inference types such a call `unknown[]` where it inferred
+  `string[]`.
 
 ### Fixed
 
+- The analyzer reads `Age`, `Duration`, `Count`, `Distance`, `SimpleQuantity`,
+  and `MoneyQuantity` as Quantities in operators and in `min()`, `max()`, and
+  the number-or-Quantity functions, as the evaluator does.
+  `Condition.onset.ofType(Age) > 10 years` and `age.min()` no longer report
+  `operand-type`, and `age div 2` and `age + 'x'`, which throw, now do.
+- UCUM's powers of ten (`10*3`, `10^-3`) are units. `1 '10*3' + 1` is
+  `1001 '1'`, and `1 '10*3/L' + 1 '/mL'` is `2 '10*3/L'`; both were empty.
+- Adding a number to an annotated quantity keeps the annotation:
+  `1 + 2 '{tablets}'` is `3 '{tablets}'`, not `3 '1'`.
+- A FHIR `positiveInt` or `unsignedInt` is accepted where a function expects an
+  Integer, such as `substring()`'s start.
+- `htmlChecks()` rejects block and structural elements inside a `<p>`, as the
+  FHIR narrative rules say.
+- The analyzer and strict evaluation let a number meet a Quantity in `+`, `-`,
+  comparisons, and equality, as the evaluator does (an Integer or Decimal
+  converts to a Quantity). `5 '%' + 1` and `1 '1' = 1` threw an `operand-type`
+  or `equality-incompatible` error in strict mode, and `1 + 1 'mg'` was typed
+  as the number. It is typed `System.Quantity`.
 - `distinct()`, `isDistinct()`, `|`, and the other functions that compare items
   by equality tell apart two string or boolean elements that hold different
   objects, as `=` does. They counted them as one item. Such elements are not

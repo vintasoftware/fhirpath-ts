@@ -2,6 +2,7 @@ import { FhirPathTypeError } from '../errors.ts'
 import { singleton } from '../values/collection.ts'
 import { daysInMonth, Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
+import { withCalendarWord } from '../values/quantity.ts'
 import {
   type QuantityValue,
   SYSTEM_DATE,
@@ -154,10 +155,10 @@ function boundaryFunction(name: string, edge: Edge): void {
           return [
             {
               type: SYSTEM_QUANTITY,
-              value: {
+              value: withCalendarWord({
                 ...quantity,
                 value: decimalBoundary(quantity.value, edge, precision ?? DEFAULT_DECIMAL_BOUNDARY_PRECISION),
-              },
+              }),
             },
           ]
         }

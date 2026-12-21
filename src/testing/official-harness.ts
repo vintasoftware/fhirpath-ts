@@ -80,10 +80,16 @@ export function findSkipReason(
 /**
  * The focus types the analyzer starts from: the case's `contextType`, else the
  * static type of its `context` over the fixture, else the fixture's resourceType.
+ * A `contextType` entry the model does not name as a type is an element path
+ * (`Questionnaire.item.item`), typed by analyzing it.
  */
 export function caseInputType(suite: SuiteName, test: OfficialTest): string | string[] | undefined {
   if (test.contextType !== undefined) {
-    return test.contextType.split('|')
+    return test.contextType.split('|').flatMap(name => {
+      return r4Model.resolveType(name) === undefined
+        ? (analyzeExpressionDetailed(name, { model: r4Model }).result.types ?? [name])
+        : [name]
+    })
   }
   const fixture = test.inputfile === undefined ? undefined : loadFixture(suite, test.inputfile)
   const resourceType = (fixture as { resourceType?: unknown } | undefined)?.resourceType

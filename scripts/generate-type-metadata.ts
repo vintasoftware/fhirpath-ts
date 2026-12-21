@@ -1,4 +1,5 @@
 import {
+  ARITHMETIC_PAIR_RULES,
   OPERATOR_RESULT_RULES,
   type OperatorResultRule,
   TYPE_OPERATOR_RESULT_RULES,
@@ -9,6 +10,9 @@ import { INFIX_PARSELETS, PREFIX_PARSELETS } from '../src/parser/precedence.ts'
 import { R4_RESOURCES_COMPACT } from '../src/r4/generated/resources-data.ts'
 import { R4_DATA_TYPES_COMPACT } from '../src/r4/generated/types-data.ts'
 import { decodeCompactTypes } from '../src/r4/model-data.ts'
+import { FHIR_QUANTITY_TYPE_NAMES } from '../src/values/quantity.ts'
+import { SYSTEM_VALUE_KINDS } from '../src/values/type-compat.ts'
+import { FHIR_PRIMITIVE_TO_SYSTEM } from '../src/values/typed-value.ts'
 import { formatGeneratedTypeScript } from './format-generated.ts'
 import { writeOrCheckGenerated } from './generated-file.ts'
 
@@ -70,6 +74,26 @@ ${Object.entries(TYPE_OPERATOR_RESULT_RULES)
   .join('\n')}
 }
 
+export interface CompactArithmeticRules {
+${Object.entries(ARITHMETIC_PAIR_RULES)
+  .map(([pair, results]) => `  ${JSON.stringify(pair)}: ${recordType(results)}`)
+  .join('\n')}
+}
+
+export interface CompactValueKinds {
+${Object.entries(SYSTEM_VALUE_KINDS)
+  .map(([type, kind]) => `  ${JSON.stringify(type)}: ${JSON.stringify(kind)}`)
+  .join('\n')}
+}
+
+export type CompactQuantityTypeName = ${FHIR_QUANTITY_TYPE_NAMES.map(name => JSON.stringify(name)).join(' | ')}
+
+export interface CompactPrimitiveSystems {
+${Object.entries(FHIR_PRIMITIVE_TO_SYSTEM)
+  .map(([primitive, system]) => `  ${JSON.stringify(primitive)}: ${JSON.stringify(system)}`)
+  .join('\n')}
+}
+
 export interface CompactPrefixParselets {
 ${Object.entries(PREFIX_PARSELETS)
   .map(
@@ -111,6 +135,11 @@ export type CompactCalendarUnit = ${[...CALENDAR_DURATION_UNITS]
     .map(unit => JSON.stringify(unit))
     .join(' | ')}
 `
+}
+
+function recordType(record: Readonly<Record<string, string | undefined>>): string {
+  const members = Object.entries(record).map(([key, value]) => `${JSON.stringify(key)}: ${JSON.stringify(value)}`)
+  return `{ ${members.join('; ')} }`
 }
 
 function lambdaArgumentNames(index: number): string {

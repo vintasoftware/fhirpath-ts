@@ -30,8 +30,13 @@ import type { SourceSpan } from '../errors.ts'
 import { functions as builtInFunctions } from '../functions/registry.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
-import { isFhirQuantityType } from '../values/quantity.ts'
-import { isTypeIdentifier, resolveSystemTypeName, rootTypeMatches, valueKindOfTypeName } from '../values/type-compat.ts'
+import {
+  isTypeIdentifier,
+  itemKindOfTypeName,
+  resolveSystemTypeName,
+  rootTypeMatches,
+  type ValueKind,
+} from '../values/type-compat.ts'
 import { FHIR_PRIMITIVE_TO_SYSTEM, systemTypeOfName, typeLocalName } from '../values/typed-value.ts'
 
 /** An expression the compiler does not translate; the message says which part and why. */
@@ -123,7 +128,7 @@ type Scope = Map<string, string>
  * JSON form, and a decimal is `Decimal`, so that a rule that takes an Integer,
  * such as a count, refuses it as the interpreter does.
  */
-type Kind = ReturnType<typeof valueKindOfTypeName> | 'Decimal' | 'Empty' | undefined
+type Kind = ValueKind | 'Decimal' | 'Empty' | undefined
 
 /**
  * The kinds the interpreter compares by value: `===` on the JSON value decides
@@ -135,16 +140,12 @@ const PLAIN: ReadonlySet<Kind> = new Set<Kind>(['String', 'Boolean', 'Numeric', 
 const NUMBERS: ReadonlySet<Kind> = new Set<Kind>(['Numeric', 'Decimal'])
 
 /**
- * The kind of one type. `valueKindOfTypeName` answers for type compatibility,
- * where only `Quantity` itself is a quantity. The interpreter compares `Age`
- * and the other specializations as quantities too (`isFhirQuantityType`), so
- * they are `Quantity` here and no rule compares them as JSON.
+ * The kind of one type, as `itemKindOfTypeName` reads it: `Age` and the other
+ * specializations are `Quantity`, so no rule compares them as JSON. A decimal is
+ * kept apart from an Integer.
  */
 function kindOfType(type: string): Kind {
-  if (systemTypeOfName(type) === 'System.Decimal') {
-    return 'Decimal'
-  }
-  return isFhirQuantityType(typeLocalName(type)) ? 'Quantity' : valueKindOfTypeName(type)
+  return systemTypeOfName(type) === 'System.Decimal' ? 'Decimal' : itemKindOfTypeName(type)
 }
 
 /**
@@ -799,7 +800,7 @@ class Compiler {
     if (parts === undefined || types === undefined) {
       throw new Unsupported('ofType() on a value whose type is unknown', node.span)
     }
-    const matches = (type: string): boolean => typeMatches(model, type, parts, 'ofType', noConversion)
+    const matches = (type: string): boolean => typeMatches(model, type, parts, 'ofType')
     const candidates = possible(types)
     const matching = candidates.filter(matches)
     if (matching.length === candidates.length) {
@@ -853,7 +854,7 @@ class Compiler {
         return undefined
       }
       const matching = element.types.filter(choice =>
-        typeMatches(model, canonicalElementType(model, choice), parts, 'ofType', noConversion)
+        typeMatches(model, canonicalElementType(model, choice), parts, 'ofType')
       )
       const found = matching.map(choice => choiceKey(left.name, choice))
       if (keys !== undefined && keys.join() !== found.join()) {
@@ -868,9 +869,6 @@ class Compiler {
     return keys.length === 0 ? { items: '[]' } : { items: this.read(focus, keys, decimal, left, call) }
   }
 }
-
-/* v8 ignore next -- typeMatches() asks about conversions only for 'as' */
-const noConversion = (): boolean => false
 
 /** A System type or a FHIR primitive: a value with no elements to navigate in JSON. */
 function isPrimitiveType(model: ModelProvider, type: string): boolean {

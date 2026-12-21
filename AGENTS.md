@@ -84,6 +84,29 @@ declared-root forms, declared host values, required-column leaves) goes through
 `InputOf`, the one lenient rule: elements optional, codes kept, a code set that
 names resources widened to `string`, the root pinned by `LenientResource`.
 
+An arithmetic result is typed from the kinds of each pair of operand types, as
+the evaluator reads each pair of items. `ARITHMETIC_PAIR_RULES` in
+`src/analyzer/operator-rules.ts` is the one table of results. The kinds come
+from `itemKindOfTypeName` (`SYSTEM_VALUE_KINDS` and `FHIR_QUANTITY_TYPE_NAMES`,
+so `Age` is a Quantity). The precompiler reads that function, the analyzer's
+operator and input checks read it through `commonItemKind`, and
+`checkArithmetic` asks the table (`hasArithmeticResult`), so a check cannot
+disagree with the result rule.
+`valueKindOfTypeName` stays for type compatibility, where `Age` is `Complex`
+until the model says it overlaps `Quantity`. The type layer reads the table,
+the kinds, and `FHIR_PRIMITIVE_TO_SYSTEM` through the generated
+`CompactArithmeticRules`, `CompactValueKinds`, `CompactQuantityTypeName`, and
+`CompactPrimitiveSystems`, so `pnpm generate:type-metadata` is the only way a
+rule changes there. Every rule that asks whether a type is a number or a
+Quantity (`KindOfType`: the arithmetic pairs, unary signs, and the
+number-or-Quantity functions) reads those kinds. One rule stays
+written twice, because a type cannot call `widerKind`: `NumericKindOf` and
+`WiderNumericKind` in `src/typed/parser.ts`. A pair with no entry makes the
+whole result unknown: a type narrower than the evaluator builds gives a false
+`always-empty` or `unknown-element`. The matrix in
+`src/analyzer/analyze.test.ts` runs every operand shape through every operator
+against `evaluateTyped()`; add an operand shape there when a rule changes.
+
 Normalize host declaration names through `src/typed/context-maps.ts`. Per-call
 declarations override engine defaults, matching runtime option merging.
 Infer literal `env` values before applying `envTypes`; explicit declarations
@@ -574,8 +597,9 @@ resolves to the package's `DtoBase`. This keeps an unrelated class's own
 `src/precompile` runs in the build and may import the analyzer and the engine.
 `src/precompiled` is what the bundle runs. It imports only `errors.ts`,
 `api/bundle.ts`, `api/column-shape.ts`, `api/parse-fhir-json.ts`,
-`fhir/element-origin.ts` (for `isTypedValue`), and, for decimals,
-`values/json-numbers.ts` and `values/decimal.ts`; an import of the parser, the
+`fhir/element-origin.ts` (for `isTypedValue`), `values/json-equality.ts` (the
+one rule for `=` between complex values, shared with the evaluator), and, for
+decimals, `values/json-numbers.ts` and `values/decimal.ts`; an import of the parser, the
 evaluator, the analyzer, or a model puts them back into every precompiled
 bundle. `src/precompile/vite.test.ts` builds a project with Vite and fails
 when the engine is in the output.

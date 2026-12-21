@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { r4Model } from '../r4/index.ts'
+import { r4, r4Model } from '../r4/index.ts'
 import { analyzeExpression, analyzeExpressionDetailed, type AnalyzerDiagnostic, analyzeSite } from './analyze.ts'
 import { SOURCE_VARIABLE_DEFAULTS } from './source-options.ts'
 
@@ -102,6 +102,20 @@ describe('type safety and strict evaluation rules', () => {
     expect(messages('Patient.gender = 5')).toEqual([
       'String and Numeric operands can never be equal (FHIRPath strict evaluation)',
     ])
+  })
+
+  it('lets a number meet a Quantity in +, -, comparison, and equality, as the evaluator does', () => {
+    // Integer and Decimal convert implicitly to a Quantity; whether the units agree is a runtime answer.
+    for (const expression of ["5 '%' + 1", "1 - 3 'mg'", "1 'mg' >= 0", "1 '1' = 1", "1 = 1 'mg'", "1 'mg' ~ 1"]) {
+      expect(codes(expression), expression).toEqual([])
+    }
+    const types = (expression: string) => analyzeExpressionDetailed(expression, options).result.types
+    expect(types("1 + 2 '{tablets}'")).toEqual(['System.Quantity'])
+    expect(types("1 'mg' - 1")).toEqual(['System.Quantity'])
+    expect(types('@2014-01-01 + 1 day')).toEqual(['System.Date'])
+    // A string is still no number.
+    expect(codes("1 'mg' + 'a'")).toEqual(['operand-type'])
+    expect(codes("1 'mg' = 'a'")).toEqual(['equality-incompatible'])
   })
 
   it('flags unknown functions and wrong arity', () => {
@@ -660,8 +674,9 @@ describe('type guards', () => {
 
   it('tests a type as the runtime is does, so a FHIR string is not a System String', () => {
     const string = { model: r4Model, inputType: 'string' }
-    expect(codes('iif($this is String, true, ($this + 1) > 0)', string)).toEqual(['operand-type', 'operand-type'])
-    expect(codes('$this is System.String or ($this + 1) > 0', string)).toEqual(['operand-type', 'operand-type'])
+    // The invalid `string + 1` is reported once: its result is unknown, so `> 0` has nothing to check.
+    expect(codes('iif($this is String, true, ($this + 1) > 0)', string)).toEqual(['operand-type'])
+    expect(codes('$this is System.String or ($this + 1) > 0', string)).toEqual(['operand-type'])
     expect(codes('iif($this is String, ($this + 1) > 0, true)', string)).toEqual([])
     expect(codes('$this is string or ($this + 1) > 0', string)).toEqual([])
   })
@@ -705,12 +720,212 @@ describe('lambda result typing', () => {
     expect(codes("coalesce(Patient.name.family.first(), 'unknown').length()")).toEqual([])
   })
 
-  it('as() keeps a FHIR primitive that casts to the System type', () => {
-    expect(codes('Patient.gender.as(System.String).length()')).toEqual([])
-    expect(codes('(Patient.deceased as System.Boolean).not()')).toEqual([])
-    expect(analyzeExpressionDetailed('Patient.active as System.Boolean', options).result.types).toEqual([
-      'FHIR.boolean',
+  it('as() does not match a FHIR primitive to its System twin, as at run time', () => {
+    expect(codes('Patient.gender.as(System.String)')).toEqual(['always-empty'])
+    expect(codes('(Patient.deceased as System.Boolean).not()')).toEqual(['always-empty'])
+    expect(analyzeExpressionDetailed('Patient.active as System.Boolean', options).result.types).toEqual([])
+    expect(codes('Patient.gender.ofType(System.String)')).toEqual(['always-empty'])
+    // The FHIR type and a System value still match.
+    expect(analyzeExpressionDetailed('Patient.gender.as(code)', options).result.types).toEqual(['FHIR.code'])
+    expect(analyzeExpressionDetailed('Patient.gender.toString().as(System.String)', options).result.types).toEqual([
+      'System.String',
     ])
+  })
+
+  // Every operand shape against every other, through every arithmetic operator and the unary
+  // signs. The evaluator reads each pair of items on its own, so a choice element, a Quantity
+  // profile (Age), a path from an untyped root, and a literal each decide their own result.
+  // Whatever the evaluator returns, the analyzer must report no error and no always-empty
+  // warning, its result types must hold the type of each item, and `ofType()` of an item's type
+  // must keep the value.
+  describe('arithmetic result types cover what the evaluator builds', () => {
+    const literals = ['1', '1.5', '5L', "'x'", '1 day', '10 years', "2 'mg'", '@2020-01-01', '@T10:00:00', '{}']
+    const operators = ['+', '-', '*', '/', 'div', 'mod', '<', '>', '<=', '>=']
+    const resources = [
+      {
+        inputType: 'Observation',
+        input: {
+          resourceType: 'Observation',
+          issued: '2020-01-01T10:00:00Z',
+          effectiveDateTime: '2020-01-01T09:00:00Z',
+          valueQuantity: { value: 185, unit: 'kg', system: 'http://unitsofmeasure.org', code: 'kg' },
+          component: [{ valueInteger: 2 }, { valueString: 'abc' }, { valueTime: '10:00:00' }],
+        },
+        paths: [
+          'value',
+          'value.ofType(Quantity)',
+          'value.ofType(Quantity).value',
+          'component[0].value.ofType(integer)',
+          'component[1].value.ofType(string)',
+          'component[2].value.ofType(time)',
+          'issued',
+          'effective.ofType(dateTime)',
+        ],
+      },
+      {
+        inputType: 'Condition',
+        input: {
+          resourceType: 'Condition',
+          onsetAge: { value: 30, unit: 'a', system: 'http://unitsofmeasure.org', code: 'a' },
+          recordedDate: '2020-01-01',
+        },
+        paths: ['onset', 'onset.ofType(Age)', 'recordedDate'],
+      },
+      {
+        inputType: 'Patient',
+        input: {
+          resourceType: 'Patient',
+          birthDate: '1974-12-25',
+          multipleBirthInteger: 2,
+          deceasedDateTime: '2020-01-01',
+          name: [{ given: ['Peter'], family: 'Chalmers' }],
+        },
+        paths: ['birthDate', 'multipleBirth', 'deceased', 'name.family.first()'],
+      },
+    ]
+    // Each resource runs once, whichever test asks first.
+    const runs = new Map<(typeof resources)[number], { problems: string[]; evaluated: number; seen: Set<string> }>()
+    const runMatrix = (resource: (typeof resources)[number]) => {
+      const known = runs.get(resource)
+      if (known !== undefined) {
+        return known
+      }
+      const { inputType, input, paths } = resource
+      const problems: string[] = []
+      const seen = new Set<string>()
+      let evaluated = 0
+      const analyze = (expression: string, typed: boolean) => {
+        const { diagnostics, result } = analyzeExpressionDetailed(expression, {
+          model: r4Model,
+          ...(typed && { inputType }),
+        })
+        for (const diagnostic of diagnostics) {
+          if (diagnostic.severity === 'error' || diagnostic.code === 'always-empty') {
+            problems.push(`${expression}: ${diagnostic.code}`)
+          }
+        }
+        return result.types
+      }
+      const check = (expression: string, typed: boolean) => {
+        let items: { type: string }[]
+        try {
+          items = r4.evaluateTyped(expression, input)
+        } catch {
+          return
+        }
+        if (items.length === 0) {
+          return
+        }
+        evaluated += 1
+        const types = analyze(expression, typed)
+        for (const type of new Set(items.map(item => item.type))) {
+          if (types !== undefined && !types.includes(type)) {
+            problems.push(`${expression}: ${type} is not in ${types.join(' | ')}`)
+          }
+          seen.add(type)
+          const narrowed = `(${expression}).ofType(${type})`
+          analyze(narrowed, typed)
+          if (r4.evaluateTyped(narrowed, input).length === 0) {
+            problems.push(`${narrowed}: the evaluator keeps no value`)
+          }
+        }
+      }
+      // The typed form names the resource, as `Observation.value`; the untyped form leaves the root
+      // unknown, as `value`.
+      const forms = (path: string) => [[`${inputType}.${path}`, true] as const, [path, false] as const]
+      const operands = [...paths.flatMap(forms), ...literals.map(literal => [literal, true] as const)]
+      for (const [left, leftTyped] of operands) {
+        check(`(-${left})`, leftTyped)
+        check(`(+${left})`, leftTyped)
+        for (const [right, rightTyped] of operands) {
+          for (const operator of operators) {
+            check(`(${left} ${operator} ${right})`, leftTyped && rightTyped)
+          }
+        }
+      }
+      const run = { problems, evaluated, seen }
+      runs.set(resource, run)
+      return run
+    }
+
+    it.each(resources)('covers what the evaluator builds from $inputType operands', resource => {
+      const { problems, evaluated } = runMatrix(resource)
+      expect(problems).toEqual([])
+      // A matrix that evaluated little would pass without checking much.
+      expect(evaluated).toBeGreaterThan(100)
+    })
+
+    it('builds every kind of System value the pair rules name', () => {
+      const seen = new Set(resources.flatMap(resource => [...runMatrix(resource).seen]))
+      expect([...seen].sort()).toEqual(
+        expect.arrayContaining([
+          'System.Date',
+          'System.DateTime',
+          'System.Decimal',
+          'System.Integer',
+          'System.Long',
+          'System.Quantity',
+          'System.String',
+        ])
+      )
+    })
+
+    // `Age` and `Duration` are Quantities to the evaluator, so they get a Quantity's diagnostics.
+    const quantityOperands = [
+      'Observation.value.ofType(Quantity)',
+      'Condition.onset.ofType(Age)',
+      'MedicationRequest.dispenseRequest.expectedSupplyDuration',
+    ]
+    it.each([
+      ['$ div 2', ['operand-type']],
+      ['$ mod 2', ['operand-type']],
+      ["$ + 'x'", ['operand-type']],
+      ['$ = true', ['equality-incompatible']],
+      ['$ * 2', []],
+      ['$ - 1', []],
+      ['$ > 10 years', []],
+      ['$ <= 2 days', []],
+      ['$.min()', []],
+    ])('gives a Quantity profile the diagnostics a Quantity gets: %s', (template, expected) => {
+      for (const operand of quantityOperands) {
+        const { diagnostics } = analyzeExpressionDetailed(template.replace('$', operand), { model: r4Model })
+        expect(
+          diagnostics.map(diagnostic => diagnostic.code),
+          operand
+        ).toEqual(expected)
+      }
+    })
+
+    it('leaves a result unknown when an operand pair has no type the checker can name', () => {
+      const types = (expression: string) => analyzeExpressionDetailed(expression, { model: r4Model }).result.types
+      expect(types('Patient.birthDate + 1 day')).toEqual(['System.Date'])
+      expect(types('{} + 1')).toEqual([])
+      // A choice element of mixed kinds, and an operand of unknown type, may each be a Quantity.
+      expect(types('Patient.multipleBirth + 1')).toBeUndefined()
+      expect(types('Observation.value / 2')).toBeUndefined()
+      expect(types('value / 2')).toBeUndefined()
+      // A Quantity profile is a Quantity.
+      expect(types('MedicationRequest.dispenseRequest.expectedSupplyDuration / 2')).toEqual(['System.Quantity'])
+    })
+
+    it('keeps the FHIR type of a unary plus and makes a unary minus a System number', () => {
+      const types = (expression: string) => analyzeExpressionDetailed(expression, { model: r4Model }).result.types
+      expect(types('+Patient.multipleBirth.ofType(integer)')).toEqual(['FHIR.integer'])
+      expect(types('-Patient.multipleBirth.ofType(integer)')).toEqual(['System.Integer'])
+      expect(types("-(2 'mg')")).toEqual(['System.Quantity'])
+    })
+  })
+
+  it('narrows a declared System result to a FHIR primitive, which the value it yields may be', () => {
+    const functions = {
+      statusText: { minArity: 0, maxArity: 0, signature: { result: { types: ['System.String'], single: true } } },
+    }
+    const declared = { ...options, functions }
+    expect(analyzeExpressionDetailed('Patient.statusText().ofType(code)', declared)).toMatchObject({
+      diagnostics: [],
+      result: { types: ['FHIR.code'] },
+    })
+    expect(codes('Patient.statusText().ofType(System.String)', declared)).toEqual([])
   })
 
   it('aggregate() returns the aggregator result or its initializer for empty input', () => {

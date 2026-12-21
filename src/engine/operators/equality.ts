@@ -1,4 +1,5 @@
 import { Temporal } from '../../values/datetime.ts'
+import { isElementKey, jsonEquals, sameSidecars } from '../../values/json-equality.ts'
 import { asNumeric } from '../../values/numeric.ts'
 import {
   coerceQuantityPair,
@@ -57,7 +58,7 @@ export function pairEquals(a: TypedValue, b: TypedValue): boolean | undefined {
     return a.value === b.value
   }
   if (isComplex(a) && isComplex(b)) {
-    return deepEquals(a.value, b.value)
+    return jsonEquals(a.value, b.value)
   }
   return false
 }
@@ -70,7 +71,7 @@ export function pairEquals(a: TypedValue, b: TypedValue): boolean | undefined {
  */
 export function itemEquals(a: TypedValue, b: TypedValue): boolean {
   if (hasComparator(a) || hasComparator(b)) {
-    return isComplex(a) && isComplex(b) && deepEquals(a.value, b.value)
+    return isComplex(a) && isComplex(b) && jsonEquals(a.value, b.value)
   }
   return pairEquals(a, b) === true
 }
@@ -286,31 +287,6 @@ function normalizeString(value: string): string {
   return value.replace(/\s/g, ' ').toLowerCase()
 }
 
-function deepEquals(a: unknown, b: unknown): boolean {
-  if (a === b) {
-    return true
-  }
-  if (Array.isArray(a) || Array.isArray(b)) {
-    return (
-      Array.isArray(a) &&
-      Array.isArray(b) &&
-      a.length === b.length &&
-      a.every((item, index) => deepEquals(item, b[index]))
-    )
-  }
-  if (typeof a === 'object' && a !== null && typeof b === 'object' && b !== null) {
-    // Equality compares every child element, `id` included (spec "= (Equals)"),
-    // but not the `_field` siblings that carry primitive extensions in JSON.
-    const keysA = Object.keys(a).filter(isElementKey)
-    const keysB = Object.keys(b).filter(isElementKey)
-    return (
-      keysA.length === keysB.length &&
-      keysA.every(key => deepEquals((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]))
-    )
-  }
-  return a === b
-}
-
 function deepEquivalent(a: unknown, b: unknown): boolean {
   if (a === b) {
     return true
@@ -327,23 +303,19 @@ function deepEquivalent(a: unknown, b: unknown): boolean {
     )
   }
   if (typeof a === 'object' && a !== null && typeof b === 'object' && b !== null) {
-    // Equivalence also ignores element ids.
+    // Equivalence compares every child element but the ids, primitives' extensions included.
     const keysA = Object.keys(a).filter(isValueKey)
     const keysB = Object.keys(b).filter(isValueKey)
     return (
       keysA.length === keysB.length &&
-      keysA.every(key => deepEquivalent((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]))
+      keysA.every(key => deepEquivalent((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) &&
+      sameSidecars(a as Record<string, unknown>, b as Record<string, unknown>, deepEquivalent)
     )
   }
   return a === b
 }
 
-/** Excludes a complex value's `_field` (primitive extension) siblings from comparison. */
-function isElementKey(key: string): boolean {
-  return !key.startsWith('_')
-}
-
-/** Excludes a complex value's `id` and `_field` siblings from comparison. */
+/** Excludes a complex value's `id` and `_field` siblings; `sameSidecars` compares the siblings. */
 function isValueKey(key: string): boolean {
   return key !== 'id' && isElementKey(key)
 }

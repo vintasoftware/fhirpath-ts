@@ -8,6 +8,7 @@ import type {
 } from './context-maps.ts'
 import type { InferenceSourceStepLimit, InferenceTokenLimit } from './inference-limits.ts'
 import type {
+  CompactArithmeticRules,
   CompactCalendarUnit,
   CompactFastFunctionName,
   CompactFunctionRules,
@@ -17,7 +18,10 @@ import type {
   CompactLambdaArgument2Name,
   CompactOperatorRules,
   CompactPrefixParselets,
+  CompactPrimitiveSystems,
+  CompactQuantityTypeName,
   CompactTypeOperatorRules,
+  CompactValueKinds,
 } from './metadata-compact.ts'
 
 type NameToken = ['name', string]
@@ -717,7 +721,7 @@ type HostValueCarrier<Value> = { readonly __hostValue: Value }
  * group. Every result that computes a new value, arithmetic and string
  * functions included, builds a fresh state without it, which falls back to the
  * string type. Keep that invariant: a rule that passes a state through while
- * changing its values must rebuild the state (see `ArithmeticInput`).
+ * changing its values must rebuild the state (see `ArithmeticState`).
  */
 type LiteralCarrier<Literals extends string> = { readonly __literals: Literals }
 type LiteralsOf<State> = State extends LiteralCarrier<infer Literals extends string> ? Literals : never
@@ -1483,7 +1487,9 @@ type ApplyUnary<Operand extends InferenceState> =
       ? CopyEnvironment<OpaqueState, Operand>
       : IsUnknownState<Operand> extends true
         ? CopyEnvironment<UnknownState, Operand>
-        : [Operand[0]] extends [NumericType | QuantityType]
+        : // The analyzer's `negatedTypes`, member by member: a System.Quantity stays, and every
+          // other member must be a number. Any other type throws or is unknown, as a FHIR Quantity is.
+          [KindOfType<Exclude<Operand[0], 'System.Quantity'>>] extends ['Numeric']
           ? Operand
           : CopyEnvironment<OpaqueState, Operand>
 
@@ -1509,36 +1515,96 @@ type ApplyOperatorRule<Rule, Name extends string, Left extends InferenceState, R
             ? UnionState<Left, Right>
             : OpaqueState
 
-type ArithmeticState<
-  Operator extends string,
-  Left extends InferenceState,
-  Right extends InferenceState,
-> = Operator extends '*' | '/'
-  ? IsQuantityState<Left> extends true
-    ? ['System.Quantity', never]
-    : IsQuantityState<Right> extends true
-      ? ['System.Quantity', never]
-      : Operator extends '/'
-        ? ['System.Decimal', never]
-        : ArithmeticInput<Left, Right>
-  : ArithmeticInput<Left, Right>
+/**
+ * The type of an arithmetic result, as `arithmeticTypes` in the analyzer gives
+ * it. The evaluator reads each pair of items on its own and builds a new System
+ * value, so the state is rebuilt with no literal carrier and no operand FHIR
+ * type: `'a' + 'b'` is a `System.String`, `birthDate + 1 day` a `System.Date`.
+ * `ApplyBinary` puts the environment back.
+ */
+type ArithmeticState<Operator extends string, Left extends InferenceState, Right extends InferenceState> =
+  StateKind<Left> extends 'empty'
+    ? EmptyState
+    : StateKind<Right> extends 'empty'
+      ? EmptyState
+      : StateKind<Left> extends 'known'
+        ? StateKind<Right> extends 'known'
+          ? ArithmeticPairs<ArithmeticPairType<Operator, Left[0], Right[0]>>
+          : UnknownState
+        : UnknownState
+
+/** The union of every pair's type; one pair without a type makes the result unknown. */
+type ArithmeticPairs<Types extends string> = 'unproven' extends Types ? UnknownState : [Types, never]
+
+/** The type of each pair of candidate types, or `unproven` where the evaluator throws or the checker cannot name it. */
+type ArithmeticPairType<Operator extends string, Left extends string, Right extends string> = Left extends Left
+  ? Right extends Right
+    ? ArithmeticKindPair<Operator, Left, Right, KindOfType<Left>, KindOfType<Right>>
+    : never
+  : never
 
 /**
- * The operand whose type an arithmetic result takes. The result is a new
- * value, so the state is rebuilt from its core: `'a' + 'b'` is a string, not
- * `'a'`. `ApplyBinary` puts the environment back.
+ * The type of one pair, from the rule `ARITHMETIC_PAIR_RULES` gives its kinds
+ * and operator (`CompactArithmeticRules`), or `unproven` where it gives none.
  */
-type ArithmeticInput<Left extends InferenceState, Right extends InferenceState> =
-  StateKind<Left> extends 'empty'
-    ? Left
-    : IsUnknownState<Left> extends true
-      ? IsUnknownState<Right> extends true
-        ? UnknownState
-        : CoreOf<Right>
-      : CoreOf<Left>
+type ArithmeticKindPair<
+  Operator extends string,
+  Left extends string,
+  Right extends string,
+  LeftKind extends string,
+  RightKind extends string,
+> = `${LeftKind},${RightKind}` extends infer Pair extends keyof CompactArithmeticRules
+  ? Operator extends keyof CompactArithmeticRules[Pair]
+    ? ArithmeticRuleResult<CompactArithmeticRules[Pair][Operator], Left, Right>
+    : 'unproven'
+  : 'unproven'
 
-type IsQuantityState<State extends InferenceState> =
-  StateKind<State> extends 'empty' ? false : [State[0]] extends [QuantityType] ? true : false
+/** A rule result: a System type, the System type of an operand, or the wider numeric kind of both. */
+type ArithmeticRuleResult<Rule, Left extends string, Right extends string> = Rule extends 'left'
+  ? SystemOf<Left>
+  : Rule extends 'right'
+    ? SystemOf<Right>
+    : Rule extends 'wider' | 'wider-whole'
+      ? WiderNumericResult<Rule, WiderNumericKind<NumericKindOf<Left>, NumericKindOf<Right>>>
+      : Rule extends string
+        ? Rule
+        : 'unproven'
+
+/** `wider-whole` is `div`: a Decimal gives an Integer. */
+type WiderNumericResult<Rule, Kind extends string> = Rule extends 'wider-whole'
+  ? Kind extends 'Decimal'
+    ? 'System.Integer'
+    : `System.${Kind}`
+  : `System.${Kind}`
+
+/**
+ * The behavior kind of one value of a type, as `itemKindOfTypeName` reads it:
+ * a Quantity specialization is a Quantity, and any other type has the kind of
+ * its System twin (`CompactValueKinds`); else `Other`.
+ */
+type KindOfType<Type extends string> = Type extends CompactQuantityTypeName
+  ? 'Quantity'
+  : [SystemOf<Type>] extends [never]
+    ? 'Other'
+    : SystemOf<Type> extends keyof CompactValueKinds
+      ? CompactValueKinds[SystemOf<Type>]
+      : 'Other'
+
+/** The System type a type name behaves as, as `systemTypeOfName` finds it. */
+type SystemOf<Type extends string> = Type extends `System.${string}` ? Type : PrimitiveSystem<Type>
+
+/*
+ * The numeric kinds are the one rule this mirror writes itself: the runtime
+ * computes `widerKind` and `numericKindOf` as values, and a type cannot call them.
+ */
+type NumericKindOf<Type extends string> =
+  SystemOf<Type> extends 'System.Long' ? 'Long' : SystemOf<Type> extends 'System.Decimal' ? 'Decimal' : 'Integer'
+
+type WiderNumericKind<Left extends string, Right extends string> = 'Decimal' extends Left | Right
+  ? 'Decimal'
+  : 'Long' extends Left | Right
+    ? 'Long'
+    : 'Integer'
 
 type ParseTypeOperator<
   Operator extends 'is' | 'as',
@@ -1705,9 +1771,9 @@ type HostDeclarationAccepts<Declaration, Input extends InferenceState> = Declara
 type TypesOverlap<Left extends string, Right extends string> = true extends (
   Left extends Left
     ? Right extends Right
-      ? IsSubtype<LocalTypeName<Left>, LocalTypeName<Right>> extends true
+      ? IsDeclaredSubtype<LocalTypeName<Left>, LocalTypeName<Right>> extends true
         ? true
-        : IsSubtype<LocalTypeName<Right>, LocalTypeName<Left>>
+        : IsDeclaredSubtype<LocalTypeName<Right>, LocalTypeName<Left>>
       : never
     : never
 )
@@ -1817,13 +1883,16 @@ type ApplyResultRule<Rule, Input extends InferenceState, Args extends InferenceS
                 ? CopyEnvironment<UnknownState, Input>
                 : CopyEnvironment<OpaqueState, Input>
 
-// The analyzer's `number-or-quantity` rule: a number gives Type, a Quantity a
-// Quantity, and any other input either one.
-type NumberOrQuantityState<Input extends InferenceState, Type extends string> = [Input[0]] extends [NumericType]
-  ? [Type, never]
-  : [Input[0]] extends [QuantityType]
-    ? ['System.Quantity', never]
-    : [Type | 'System.Quantity', never]
+// The analyzer's `number-or-quantity` rule: a number gives Type, a Quantity
+// (a profile such as Age included) a Quantity, and any other input, an empty
+// one included, either one.
+type NumberOrQuantityState<Input extends InferenceState, Type extends string> = [Input[0]] extends [never]
+  ? [Type | 'System.Quantity', never]
+  : [KindOfType<Input[0]>] extends ['Numeric']
+    ? [Type, never]
+    : [KindOfType<Input[0]>] extends ['Quantity']
+      ? ['System.Quantity', never]
+      : [Type | 'System.Quantity', never]
 
 type ArgumentState<Args extends InferenceState[], Index extends number> = Args[Index] extends InferenceState
   ? Args[Index]
@@ -2267,20 +2336,33 @@ type Narrow<Input extends InferenceState, Target extends string> =
 type NarrowCandidates<Candidates extends string, Target extends string> = Candidates extends Candidates
   ? IsSubtype<Candidates, Target> extends true
     ? Candidates
-    : IsSubtype<Target, Candidates> extends true
+    : IsDeclaredSubtype<Target, Candidates> extends true
       ? Target
       : never
   : never
 
+/** `Type` is `Base` or inherits from it in the model. A FHIR primitive is not its System twin. */
 type IsSubtype<Type extends string, Base extends string, Seen extends string = never> = Type extends Base
   ? true
-  : Base extends `System.${string}`
-    ? [PrimitiveSystem<Type>] extends [never]
-      ? IsModelSubtype<Type, Base, Seen>
-      : PrimitiveSystem<Type> extends Base
-        ? true
-        : IsModelSubtype<Type, Base, Seen>
-    : IsModelSubtype<Type, Base, Seen>
+  : IsModelSubtype<Type, Base, Seen>
+
+/**
+ * `Type` is a subtype of `Base`, or a FHIR primitive of the System type `Base`
+ * names. A declared System type stands for the FHIR primitive a value may be: a
+ * host declaration's input accepts one (as `unsatisfiedInput` does) and a host
+ * result of `System.String` may hold a `code`. The reverse is not so, and
+ * `IsSubtype` does not claim it.
+ */
+type IsDeclaredSubtype<Type extends string, Base extends string> =
+  IsSubtype<Type, Base> extends true
+    ? true
+    : Base extends `System.${string}`
+      ? [PrimitiveSystem<Type>] extends [never]
+        ? false
+        : PrimitiveSystem<Type> extends Base
+          ? true
+          : false
+      : false
 
 type IsModelSubtype<Type extends string, Base extends string, Seen extends string> = Type extends Seen
   ? false
@@ -2290,34 +2372,9 @@ type IsModelSubtype<Type extends string, Base extends string, Seen extends strin
       : false
     : false
 
-type PrimitiveSystem<Type extends string> = Type extends 'boolean'
-  ? 'System.Boolean'
-  : Type extends 'integer' | 'positiveInt' | 'unsignedInt'
-    ? 'System.Integer'
-    : Type extends 'integer64'
-      ? 'System.Long'
-      : Type extends 'decimal'
-        ? 'System.Decimal'
-        : Type extends 'date'
-          ? 'System.Date'
-          : Type extends 'dateTime' | 'instant'
-            ? 'System.DateTime'
-            : Type extends 'time'
-              ? 'System.Time'
-              : Type extends
-                    | 'string'
-                    | 'code'
-                    | 'id'
-                    | 'markdown'
-                    | 'uri'
-                    | 'url'
-                    | 'canonical'
-                    | 'oid'
-                    | 'uuid'
-                    | 'base64Binary'
-                    | 'xhtml'
-                ? 'System.String'
-                : never
+type PrimitiveSystem<Type extends string> = Type extends keyof CompactPrimitiveSystems
+  ? CompactPrimitiveSystems[Type]
+  : never
 
 type UnionState<Left extends InferenceState, Right extends InferenceState> =
   StateKind<Left> extends 'empty'
@@ -2441,17 +2498,6 @@ export type ParseletMetadataAssertions = [
   Assert<InfixParseletMatches<'.', 'punct', 'infix', 'left', 'path', 'dot'>>,
   Assert<InfixParseletMatches<'(', 'punct', 'postfix', 'left', 'arguments', 'call'>>,
 ]
-
-type NumericType =
-  | 'System.Integer'
-  | 'System.Long'
-  | 'System.Decimal'
-  | 'integer'
-  | 'positiveInt'
-  | 'unsignedInt'
-  | 'integer64'
-  | 'decimal'
-type QuantityType = 'System.Quantity' | 'Quantity'
 
 type GreaterThanOrEqual<
   Left extends number,

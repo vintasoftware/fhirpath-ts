@@ -73,4 +73,22 @@ export const ANALYZER_SKIP_MANIFEST: SkipEntry[] = [
     reason:
       "typed defineVariable() bindings surface that %n2.given may hold several items, so '+' gets a singleton diagnostic; the fixture happens to hold one given (strict evaluation)",
   },
+  ...(['htmlTest05', 'htmlTest06', 'htmlTest07'] as const).map(test => ({
+    category: 'quirk' as const,
+    suite: 'r5' as const,
+    group: 'HTMLChecks',
+    test,
+    reason:
+      "Bundle.entry.resource has type FHIR.Resource, which does not define `text`; the analyzer reports `subtype-element` until narrowed with `ofType()`",
+  })),
+  ...(['r4', 'r5'] as const).flatMap(suite =>
+    (['testTypeNames36', 'testTypeNames79'] as const).map(test => ({
+      category: 'quirk' as const,
+      suite,
+      group: 'testTypeNames',
+      test,
+      reason:
+        "the suite evaluates `is` with an unknown type name to false at runtime; statically, naming a type that doesn't exist is exactly what `unknown-type` is for",
+    }))
+  ),
 ]
