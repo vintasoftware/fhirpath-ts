@@ -1564,6 +1564,28 @@
         "inputfile": "patient-example.xml"
       },
       {
+        "name": "testStringLiteralConvertsToIntegerTooSmall",
+        "expression": "'-9999999999'.convertsToInteger()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testStringLiteralConvertsToIntegerMin",
+        "expression": "'-2147483648'.convertsToInteger()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
         "name": "testStringDecimalConvertsToIntegerFalse",
         "expression": "'1.0'.convertsToInteger().not()",
         "outputs": [
@@ -2422,6 +2444,252 @@
           }
         ],
         "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testStringDateTimeConvertsToDate",
+        "expression": "'2015-02-04T14:34'.convertsToDate()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testStringBadDayConvertsToDate",
+        "expression": "'2015-02-30'.convertsToDate()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testStringLeapDayConvertsToDate",
+        "expression": "'2016-02-29'.convertsToDate()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testStringBadMonthConvertsToDate",
+        "expression": "'2015-13'.convertsToDate()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testStringNotADateConvertsToDate",
+        "expression": "'not-a-date'.convertsToDate()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDateTimeLiteralConvertsToDate",
+        "expression": "@2015-02-04T14:34:28Z.convertsToDate()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDateLiteralConvertsToDate",
+        "expression": "@2015-02.convertsToDate()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testIntegerConvertsToDate",
+        "expression": "1.convertsToDate()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDateConvertsToDate",
+        "expression": "Patient.birthDate.convertsToDate()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDateTimeConvertsToDate",
+        "expression": "Patient.birthDate.extension('http://hl7.org/fhir/StructureDefinition/patient-birthTime').value.convertsToDate()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testStringYearToDate",
+        "expression": "'2015'.toDate()",
+        "outputs": [
+          {
+            "type": "date",
+            "value": "@2015"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testStringMonthToDate",
+        "expression": "'2015-02'.toDate()",
+        "outputs": [
+          {
+            "type": "date",
+            "value": "@2015-02"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testStringDayToDate",
+        "expression": "'2015-02-04'.toDate()",
+        "outputs": [
+          {
+            "type": "date",
+            "value": "@2015-02-04"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testStringDayToDateEquals",
+        "expression": "'2015-02-04'.toDate() = @2015-02-04",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testStringDateTimeToDate",
+        "expression": "'2015-02-04T14:34'.toDate()",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testStringBadDayToDate",
+        "expression": "'2015-02-30'.toDate()",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testStringNotADateToDate",
+        "expression": "'not-a-date'.toDate()",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testIntegerToDate",
+        "expression": "1.toDate()",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDateLiteralToDate",
+        "expression": "@2015-02-04.toDate()",
+        "outputs": [
+          {
+            "type": "date",
+            "value": "@2015-02-04"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDateTimeLiteralToDate",
+        "expression": "@2024-01-15T23:30:00-05:00.toDate()",
+        "outputs": [
+          {
+            "type": "date",
+            "value": "@2024-01-15"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPartialDateTimeLiteralToDate",
+        "expression": "@2015-02T.toDate()",
+        "outputs": [
+          {
+            "type": "date",
+            "value": "@2015-02"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testEmptyToDate",
+        "expression": "{}.toDate()",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testCollectionToDate",
+        "expression": "('2015' | '2016').toDate()",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testDateToDate",
+        "expression": "Patient.birthDate.toDate()",
+        "outputs": [
+          {
+            "type": "date",
+            "value": "@1974-12-25"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDateTimeToDate",
+        "expression": "Patient.birthDate.extension('http://hl7.org/fhir/StructureDefinition/patient-birthTime').value.toDate()",
+        "outputs": [
+          {
+            "type": "date",
+            "value": "@1974-12-25"
+          }
+        ],
+        "inputfile": "patient-example.xml"
       }
     ]
   },
@@ -2569,6 +2837,28 @@
           }
         ],
         "inputfile": "explanationofbenefit-example.json"
+      },
+      {
+        "name": "testSubSetOf4",
+        "expression": "'male'.subsetOf(Patient.gender)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSubSetOf5",
+        "expression": "Patient.gender.subsetOf('male' | 'female')",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
       }
     ]
   },
@@ -2589,6 +2879,28 @@
       {
         "name": "testSuperSetOf2",
         "expression": "Patient.name.supersetOf($this.name.first())",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSuperSetOf3",
+        "expression": "('male' | 'female').supersetOf(Patient.gender)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSuperSetOf4",
+        "expression": "Patient.gender.supersetOf('male')",
         "outputs": [
           {
             "type": "boolean",
@@ -3079,6 +3391,47 @@
     ]
   },
   {
+    "name": "testContentReference",
+    "tests": [
+      {
+        "name": "testContentReference1",
+        "expression": "Questionnaire.item.item.where(linkId = '1.1').exists()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "questionnaire-example.xml"
+      },
+      {
+        "name": "testContentReference2",
+        "expression": "Questionnaire.item.item.item.where(linkId = '1.1.1').exists()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "questionnaire-example.xml"
+      },
+      {
+        "name": "testContentReference3",
+        "expression": "linkId = '1.1'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "questionnaire-example.xml",
+        "context": "Questionnaire.item.item.where(linkId = '1.1')",
+        "contextType": "Questionnaire.item.item"
+      }
+    ],
+    "description": "An element reached through a contentReference keeps its own cardinality: Questionnaire.item.item.linkId is a single value, so comparing it is not a possible collection"
+  },
+  {
     "name": "testAggregate",
     "tests": [
       {
@@ -3156,6 +3509,160 @@
         "name": "testIndexer3",
         "expression": "Patient.name[-1]",
         "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testIndexerLeading1",
+        "expression": "name[0].given = 'Peter' | 'James'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testIndexerLeading2",
+        "expression": "name[1].given = 'Jim'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testIndexerLeading3",
+        "expression": "name[0].family = 'Windsor'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testIndexerLeading4",
+        "expression": "name[2].family = 'Windsor'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testIndexerLeading5",
+        "expression": "name[0].exists() and false",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testIndexerLeading6",
+        "expression": "(name[0] | name[1]).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "2"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testIndexerLeading7",
+        "expression": "name[0] = name[0]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testIndexerLeading8",
+        "expression": "name[0] = name[1]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testIndexerLeading9",
+        "expression": "name[0] is HumanName",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testIndexerLeading10",
+        "expression": "name[1].given.count() + 1 = 2",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testIndexerLeading11",
+        "expression": "name[0].family + ', ' + name[0].given.first()",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "Chalmers, Peter"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testIndexerLeading12",
+        "expression": "name[0].given[1] = 'James'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testIndexerLeading13",
+        "expression": "name[0 + 1].given = 'Jim'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testIndexerLeading14",
+        "expression": "Patient.name.where(given[0] = 'Jim').use",
+        "outputs": [
+          {
+            "type": "code",
+            "value": "usual"
+          }
+        ],
         "inputfile": "patient-example.xml"
       }
     ]
@@ -5762,8 +6269,619 @@
           }
         ],
         "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testEqualityNegativeZero1",
+        "expression": "'-0.0'.toDecimal() = 0",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testEqualityNegativeZero2",
+        "expression": "'-0.0'.toDecimal() = 0.0",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testEqualityNegativeZero3",
+        "expression": "'-0.00'.toDecimal() = '0.0'.toDecimal()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testEqualityNegativeZero4",
+        "expression": "'-0.0'.toDecimal() != 0",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testEqualityNegativeZero5",
+        "expression": "'-0'.toInteger() = 0",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testEqualityIntegerLeadingZeros",
+        "expression": "'007'.toInteger() = 7",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
       }
     ]
+  },
+  {
+    "name": "testComplexEquality",
+    "tests": [
+      {
+        "name": "testComplexEquality1",
+        "expression": "Patient.name[0] = Patient.name[1]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality2",
+        "expression": "Patient.name[1] = Patient.name[0]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality3",
+        "expression": "Patient.name[0] != Patient.name[1]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality4",
+        "expression": "Patient.name[1] != Patient.name[0]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality5",
+        "expression": "Patient.name[1] = Patient.name[2]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality6",
+        "expression": "Patient.name[1] != Patient.name[2]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality7",
+        "expression": "Patient.name[1] = Patient.name[5]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality8",
+        "expression": "Patient.name[3] = Patient.name[4]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality9",
+        "expression": "Patient.name[1] = Patient.name[3]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality10",
+        "expression": "Patient.name[3] = Patient.name[1]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality11",
+        "expression": "Patient.name[6] = Patient.name[7]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality12",
+        "expression": "Patient.name[7] = Patient.name[6]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality13",
+        "expression": "Patient.name[1] = Patient.name[6]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality14",
+        "expression": "Patient.name[6] = Patient.name[1]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality15",
+        "expression": "Patient.name[1] = Patient.name[10]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality16",
+        "expression": "Patient.name[10] = Patient.name[1]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality17",
+        "expression": "Patient.name[1] = Patient.name[9]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality18",
+        "expression": "Patient.name[9] = Patient.name[1]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality19",
+        "expression": "Patient.name[1] = Patient.name[8]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality20",
+        "expression": "Patient.name[8] = Patient.name[1]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality21",
+        "expression": "Patient.name[10] = Patient.name[11]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality22",
+        "expression": "Patient.name[1] = Patient.name[12]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality23",
+        "expression": "Patient.contact[0] = Patient.contact[1]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality24",
+        "expression": "Patient.contact[1] = Patient.contact[0]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality25",
+        "expression": "Patient.contact[0] = Patient.contact[0]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality26",
+        "expression": "Patient = %resource",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality27",
+        "expression": "(Patient.name[0] | Patient.name[1]).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "2"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality28",
+        "expression": "(Patient.name[1] | Patient.name[0]).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "2"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality29",
+        "expression": "(Patient.name[1] | Patient.name[2] | Patient.name[5]).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "1"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality30",
+        "expression": "Patient.name.take(8).distinct().count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "6"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality31",
+        "expression": "Patient.name[1].combine(Patient.name[0]).distinct().count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "2"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality32",
+        "expression": "Patient.name[0].combine(Patient.name[1]).distinct().count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "2"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality33",
+        "expression": "Patient.name[1].combine(Patient.name[0]).isDistinct()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality34",
+        "expression": "Patient.name[0].combine(Patient.name[1]).isDistinct()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality35",
+        "expression": "Patient.name[1].combine(Patient.name[2]).isDistinct()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality36",
+        "expression": "Patient.name[0] in Patient.name.skip(1)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality37",
+        "expression": "Patient.name.skip(1) contains Patient.name[0]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality38",
+        "expression": "Patient.name[1] in Patient.name.skip(4)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality39",
+        "expression": "Patient.name.take(2).intersect(Patient.name[1]).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "1"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality40",
+        "expression": "Patient.name.take(2).intersect(Patient.name[0]).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "1"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality41",
+        "expression": "Patient.name.take(2).exclude(Patient.name[0]).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "1"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality42",
+        "expression": "Patient.name.take(2).exclude(Patient.name[1]).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "1"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality43",
+        "expression": "Patient.name[0].subsetOf(Patient.name.skip(1))",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality44",
+        "expression": "Patient.name.skip(1).supersetOf(Patient.name[0])",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality45",
+        "expression": "Patient.name[1] ~ Patient.name[12]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality46",
+        "expression": "Patient.name[0] ~ Patient.name[1]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality47",
+        "expression": "Patient.name[1] ~ Patient.name[0]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality48",
+        "expression": "Patient.name[1] !~ Patient.name[0]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      },
+      {
+        "name": "testComplexEquality49",
+        "expression": "Patient.name[6] ~ Patient.name[7]",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-equality.json"
+      }
+    ],
+    "description": "equality and equivalence of complex values, and the functions that use them (union, distinct, in, intersect, exclude, subsetOf). See patient-equality.json for how the names differ"
   },
   {
     "name": "testNEquality",
@@ -6347,7 +7465,7 @@
         "inputfile": "observation-example.xml"
       },
       {
-        "name": "testEquivalent23",
+        "name": "testEquivalent23a",
         "expression": "(1 | 2 | 3) ~ (3 | 2 | 1)",
         "outputs": [
           {
@@ -7038,12 +8156,7 @@
       {
         "name": "testLessThan33",
         "expression": "Parameters.parameter[0].value < Parameters.parameter[1].value",
-        "outputs": [
-          {
-            "type": "boolean",
-            "value": "true"
-          }
-        ],
+        "outputs": [],
         "inputfile": "parameters-quantity-unit-text.xml"
       }
     ]
@@ -7702,12 +8815,7 @@
       {
         "name": "testLessOrEqual30",
         "expression": "Parameters.parameter[0].value <= Parameters.parameter[1].value",
-        "outputs": [
-          {
-            "type": "boolean",
-            "value": "true"
-          }
-        ],
+        "outputs": [],
         "inputfile": "parameters-quantity-unit-text.xml"
       }
     ]
@@ -8316,12 +9424,7 @@
       {
         "name": "testGreaterThan30",
         "expression": "Parameters.parameter[1].value > Parameters.parameter[0].value",
-        "outputs": [
-          {
-            "type": "boolean",
-            "value": "true"
-          }
-        ],
+        "outputs": [],
         "inputfile": "parameters-quantity-unit-text.xml"
       }
     ]
@@ -9502,7 +10605,7 @@
         "expression": "(1 | 2 | 3) & 'b' = '1,2,3b'",
         "outputs": [],
         "inputfile": "patient-example.xml",
-        "invalid": "execution"
+        "invalid": "semantic"
       }
     ]
   },
@@ -9547,7 +10650,7 @@
         "expression": "'a'-'b' = 'ab'",
         "outputs": [],
         "inputfile": "patient-example.xml",
-        "invalid": "execution"
+        "invalid": "semantic"
       },
       {
         "name": "testMinus5",
@@ -9579,6 +10682,249 @@
         "inputfile": "patient-example.xml"
       }
     ]
+  },
+  {
+    "name": "testPolarityOperand",
+    "tests": [
+      {
+        "name": "testPolarityOperand1",
+        "expression": "5 * -2 = -10",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityOperand2",
+        "expression": "-2 * -3 = 6",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityOperand3",
+        "expression": "1 - -1 = 2",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityOperand4",
+        "expression": "1 + -1 = 0",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityOperand5",
+        "expression": "2 * -3 + 1 = -5",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityOperand6",
+        "expression": "2 - -2 * 3 = 8",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityOperand7",
+        "expression": "6 / -2 = -3",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityOperand8",
+        "expression": "10 div -3 = -3",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityOperand9",
+        "expression": "10 mod -3 = 1",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityOperand10",
+        "expression": "-10 div 3 = -3",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityOperand11",
+        "expression": "-10 mod 3 = -1",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityOperand12",
+        "expression": "3 > -1",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityOperand13",
+        "expression": "(5 * -2).toString()",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "-10"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityOperand14",
+        "expression": "1 + -Patient.name.given.count() = -4",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityOperand15",
+        "expression": "2.5 * -2 = -5.0",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      }
+    ],
+    "description": "a negative operand of another operator: the polarity applies to the operand only"
+  },
+  {
+    "name": "testPolarityLeading",
+    "tests": [
+      {
+        "name": "testPolarityLeading1",
+        "expression": "-1 + 2 = 1",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityLeading2",
+        "expression": "-5 + 10 > 0",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityLeading3",
+        "expression": "-2 + 3 * 4 = 10",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityLeading4",
+        "expression": "-1 + 2 = 1 and true",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityLeading5",
+        "expression": "-Patient.name.given.count() + 5 = 0",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testPolarityLeading6",
+        "expression": "-(1 + 2) = -3",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      }
+    ],
+    "description": "a negative first operand: the polarity applies to that operand only, not to the operators after it"
   },
   {
     "name": "testMultiply",
@@ -9748,6 +11094,122 @@
         "expression": "0 div 0.0",
         "outputs": [],
         "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDiv17",
+        "expression": "(-2147483647 - 1) div -1",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDiv18",
+        "expression": "(-2147483647 - 1) div 1 = -2147483647 - 1",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDiv8",
+        "expression": "5.5 div 0.7 = 7",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDiv9",
+        "expression": "-5.5 div 0.7 = -7",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDiv10",
+        "expression": "5.5 div -0.7 = -7",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDiv11",
+        "expression": "0.75 div 0.5 = 1",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDiv12",
+        "expression": "2.9 div 1 = 2",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDiv13",
+        "expression": "1.0 div 1 = 1",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDiv14",
+        "expression": "14.0 div 1 = 14",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDiv15",
+        "expression": "1.5 div 0.5 = 3",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testDiv16",
+        "expression": "7 div 2.0 = 3",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
       }
     ]
   },
@@ -9820,6 +11282,160 @@
         "name": "testMod8",
         "expression": "0.0 mod 0",
         "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testMod10",
+        "expression": "5.5 mod 0.7 = 0.6",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testMod11",
+        "expression": "-5.5 mod 0.7 = -0.6",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testMod12",
+        "expression": "5.5 mod -0.7 = 0.6",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testMod13",
+        "expression": "0.75 mod 0.5 = 0.25",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testMod14",
+        "expression": "2.9 mod 1 = 0.9",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testMod15",
+        "expression": "2.50 mod 1 = 0.5",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testMod16",
+        "expression": "1.0 mod 1 = 0",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testMod17",
+        "expression": "1.0 mod 1 = 0.0",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testMod18",
+        "expression": "14.0 mod 1 = 0",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testMod19",
+        "expression": "1.5 mod 0.5 = 0",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testMod20",
+        "expression": "-1.0 mod 1 = 0",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testMod21",
+        "expression": "1 mod 1.0 = 0",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testMod22",
+        "expression": "1.0 mod 1 ~ 0",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testMod23",
+        "expression": "(2.00 mod 1 = 0) and (2.5 mod 1 = 0).not()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
         "inputfile": "patient-example.xml"
       }
     ]
@@ -10149,6 +11765,103 @@
         "inputfile": "patient-example.xml"
       }
     ]
+  },
+  {
+    "name": "testMathFocusNotANumber",
+    "tests": [
+      {
+        "name": "testSqrtNotANumber",
+        "expression": "iif(true, 'a', 81).sqrt()",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testAbsNotANumber",
+        "expression": "iif(true, 'a', -5).abs()",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testCeilingNotANumber",
+        "expression": "iif(true, 'a', 1.5).ceiling()",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testFloorNotANumber",
+        "expression": "iif(true, 'a', 1.5).floor()",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testExpNotANumber",
+        "expression": "iif(true, 'a', 0).exp()",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testLnNotANumber",
+        "expression": "iif(true, 'a', 1).ln()",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testLogNotANumber",
+        "expression": "iif(true, 'a', 16).log(2)",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testPowerNotANumber",
+        "expression": "iif(true, 'a', 2).power(3)",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testTruncateNotANumber",
+        "expression": "iif(true, 'a', 1.5).truncate()",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testRoundNotANumber",
+        "expression": "iif(true, 'a', 1.5).round()",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testLowBoundaryNotANumber",
+        "expression": "iif(true, 'a', 1.5).lowBoundary()",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testHighBoundaryNotANumber",
+        "expression": "iif(true, 'a', 1.5).highBoundary()",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testPrecisionNotANumber",
+        "expression": "iif(true, 'a', 1.58700).precision()",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      }
+    ],
+    "description": "the focus is a string when it is evaluated, though the type check allows a number"
   },
   {
     "name": "testPrecedence",
@@ -11020,6 +12733,46 @@
             "value": "@T10:30:00.000"
           }
         ]
+      },
+      {
+        "name": "LowBoundaryDateTimeSecond",
+        "expression": "@2014-01-01T08:05+08:00.lowBoundary(14)",
+        "outputs": [
+          {
+            "type": "dateTime",
+            "value": "@2014-01-01T08:05:00+08:00"
+          }
+        ]
+      },
+      {
+        "name": "LowBoundaryTimeHour",
+        "expression": "@T10:30.lowBoundary(2)",
+        "outputs": [
+          {
+            "type": "time",
+            "value": "@T10"
+          }
+        ]
+      },
+      {
+        "name": "LowBoundaryTimeMinute",
+        "expression": "@T10:30:15.lowBoundary(4)",
+        "outputs": [
+          {
+            "type": "time",
+            "value": "@T10:30"
+          }
+        ]
+      },
+      {
+        "name": "LowBoundaryTimeSecond",
+        "expression": "@T10:30.lowBoundary(6)",
+        "outputs": [
+          {
+            "type": "time",
+            "value": "@T10:30:00"
+          }
+        ]
       }
     ]
   },
@@ -11348,6 +13101,46 @@
           {
             "type": "",
             "value": "@T10:30:59.999"
+          }
+        ]
+      },
+      {
+        "name": "HighBoundaryDateTimeSecond",
+        "expression": "@2014-01-01T08:05-05:00.highBoundary(14)",
+        "outputs": [
+          {
+            "type": "dateTime",
+            "value": "@2014-01-01T08:05:59-05:00"
+          }
+        ]
+      },
+      {
+        "name": "HighBoundaryTimeHour",
+        "expression": "@T10:30.highBoundary(2)",
+        "outputs": [
+          {
+            "type": "time",
+            "value": "@T10"
+          }
+        ]
+      },
+      {
+        "name": "HighBoundaryTimeMinute",
+        "expression": "@T10:30:15.highBoundary(4)",
+        "outputs": [
+          {
+            "type": "time",
+            "value": "@T10:30"
+          }
+        ]
+      },
+      {
+        "name": "HighBoundaryTimeSecond",
+        "expression": "@T10:30.highBoundary(6)",
+        "outputs": [
+          {
+            "type": "time",
+            "value": "@T10:30:59"
           }
         ]
       }
@@ -13469,8 +15262,3589 @@
           }
         ],
         "inputfile": "bundle-document-ips.json"
+      },
+      {
+        "name": "testIsKnown1",
+        "expression": "Bundle.section('http://loinc.org', '11450-4').isKnown()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testIsKnown2",
+        "expression": "Bundle.section('http://loinc.org', '48765-2').isKnown()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testIsKnown3",
+        "expression": "Bundle.section('http://loinc.org', '10160-0').isKnown()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testIsKnown4",
+        "expression": "Bundle.section('http://loinc.org', '46264-8').isKnown()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testIsKnown5",
+        "expression": "Bundle.section('http://loinc.org', '11369-6').isKnown()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testIsKnown6",
+        "expression": "Bundle.section('http://loinc.org', '30954-2').isKnown()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testIsKnown7",
+        "expression": "(Bundle.section('http://loinc.org', '11450-4') | Bundle.section('http://loinc.org', '48765-2')).isKnown()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testIsKnown8",
+        "expression": "(Bundle.section('http://loinc.org', '11450-4') | Bundle.section('http://loinc.org', '10160-0')).isKnown()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testIsKnown9",
+        "expression": "Bundle.section('http://loinc.org', '99999-9').isKnown().empty()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testIsKnown10",
+        "expression": "Bundle.entry.resource.ofType(Condition).isKnown()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testHasData1",
+        "expression": "Bundle.section('http://loinc.org', '11450-4').hasData()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testHasData2",
+        "expression": "Bundle.section('http://loinc.org', '48765-2').hasData()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testHasData3",
+        "expression": "Bundle.section('http://loinc.org', '10160-0').hasData()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testHasData4",
+        "expression": "Bundle.section('http://loinc.org', '46264-8').hasData()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testHasData5",
+        "expression": "(Bundle.section('http://loinc.org', '11450-4') | Bundle.section('http://loinc.org', '48765-2')).hasData()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testHasData6",
+        "expression": "(Bundle.section('http://loinc.org', '11450-4') | Bundle.section('http://loinc.org', '46264-8')).hasData()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testHasData7",
+        "expression": "Bundle.section('http://loinc.org', '99999-9').hasData().empty()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testHasData8",
+        "expression": "Bundle.entry.resource.ofType(Condition).hasData()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testSameSubjectSection1",
+        "expression": "Bundle.section('http://loinc.org', '11450-4').sameSubject()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testSameSubjectSection2",
+        "expression": "Bundle.section('http://loinc.org', '42348-3').sameSubject()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testSameSubjectSection3",
+        "expression": "Bundle.section('http://loinc.org', '18776-5').sameSubject()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testSameSubjectSection4",
+        "expression": "Bundle.section('http://loinc.org', '42348-3').sameSubject(%resource.entry.resource.ofType(Condition))",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testSameSubjectSection5",
+        "expression": "Bundle.section('http://loinc.org', '18776-5').sameSubject(%resource.entry.resource.ofType(Condition))",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testSameSubjectSection6",
+        "expression": "Bundle.section('http://loinc.org', '11450-4').sameSubject(%resource.entry.resource.ofType(Condition))",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testSameSubjectSection7",
+        "expression": "Bundle.section('http://loinc.org', '42348-3').sameSubject(%resource.entry.resource.ofType(Patient)).empty()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testSameSubjectSection8",
+        "expression": "Bundle.section('http://loinc.org', '42348-3').sameSubject({}).empty()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
+      },
+      {
+        "name": "testSameSubjectSection9",
+        "expression": "(Bundle.section('http://loinc.org', '11450-4') | Bundle.section('http://loinc.org', '42348-3')).sameSubject().empty()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "bundle-document-sections.json"
       }
     ],
-    "description": "Functions for FHIR documents: section(), entry(), entryIn(), resources(), resourcesIn(), sameSubject() and hasCoding(). These are not part of FHIRPath, nor of the FHIR specification's additional FHIRPath functions - they are an extension of the HL7 Java reference implementation (org.hl7.fhir.core), so other engines run them only if they choose to implement the functions"
+    "description": "Functions for FHIR documents: section(), entry(), entryIn(), resources(), resourcesIn(), sameSubject(), hasCoding(), isKnown() and hasData(). These are not part of FHIRPath, nor of the FHIR specification's additional FHIRPath functions - they are an extension of the HL7 Java reference implementation (org.hl7.fhir.core), so other engines run them only if they choose to implement the functions"
+  },
+  {
+    "name": "testTypeNames",
+    "tests": [
+      {
+        "name": "testTypeNames1",
+        "expression": "Patient.name.given.first().is(FHIR.string)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames2",
+        "expression": "Patient.name.given.first().is(string)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames3",
+        "expression": "Patient.name.given.first() is string",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames4",
+        "expression": "Patient.name.given.first() is FHIR.string",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames5",
+        "expression": "Patient.name.given.first().is(System.String)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames6",
+        "expression": "Patient.name.given.first().is(String)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames7",
+        "expression": "Patient.name.given.first() is String",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames8",
+        "expression": "Patient.name.given.first() is System.String",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames9",
+        "expression": "Patient.name.given.ofType(FHIR.string).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "5"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames10",
+        "expression": "Patient.name.given.ofType(string).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "5"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames11",
+        "expression": "Patient.name.given.ofType(System.String).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "0"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames12",
+        "expression": "Patient.name.given.ofType(String).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "0"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames13",
+        "expression": "(Patient.name.given.first() as string)",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "Peter"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames14",
+        "expression": "(Patient.name.given.first() as FHIR.string)",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "Peter"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames15",
+        "expression": "(Patient.name.given.first() as String).empty()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames16",
+        "expression": "(Patient.name.given.first() as System.String).empty()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames17",
+        "expression": "Patient.name.given.first().as(string)",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "Peter"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames18",
+        "expression": "Patient.name.given.first().as(FHIR.string)",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "Peter"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames19",
+        "expression": "Patient.name.given.first().as(String).empty()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames20",
+        "expression": "Patient.name.given.first().as(System.String).empty()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames21",
+        "expression": "Patient.active is boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames22",
+        "expression": "Patient.active.is(FHIR.boolean)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames23",
+        "expression": "Patient.active is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames24",
+        "expression": "Patient.active.is(System.Boolean)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames25",
+        "expression": "Patient.active.ofType(Boolean).empty()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames26",
+        "expression": "Patient.active.ofType(boolean).exists()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames27",
+        "expression": "Patient.birthDate is date",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames28",
+        "expression": "Patient.birthDate is Date",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames29",
+        "expression": "Patient.birthDate.is(System.Date)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames30",
+        "expression": "Patient.birthDate.ofType(date).exists()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames31",
+        "expression": "Patient.birthDate.ofType(Date).empty()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames32",
+        "expression": "Patient.gender is code",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames33",
+        "expression": "Patient.gender.is(FHIR.code)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames34",
+        "expression": "Patient.gender is String",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames35",
+        "expression": "Patient.name.given.first().is(FHIR.String)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames36",
+        "expression": "Patient.name.given.first() is FHIR.STRING",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames37",
+        "expression": "Patient.name.given.ofType(FHIR.String)",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testTypeNames38",
+        "expression": "Patient.name.given.first().as(FHIR.String)",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testTypeNames39",
+        "expression": "(Patient.name.given.first() as FHIR.STRING)",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testTypeNames40",
+        "expression": "Patient.name.given.ofType(System.string)",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testTypeNames41",
+        "expression": "'abc' is String",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames42",
+        "expression": "'abc' is System.String",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames43",
+        "expression": "'abc'.is(String)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames44",
+        "expression": "'abc'.is(System.String)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames45",
+        "expression": "'abc' is string",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames46",
+        "expression": "'abc'.is(FHIR.string)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames47",
+        "expression": "'abc'.ofType(String).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "1"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames48",
+        "expression": "'abc'.ofType(string).empty()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames49",
+        "expression": "('abc' as String) = 'abc'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames50",
+        "expression": "('abc' as string).empty()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames51",
+        "expression": "1 is Integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames52",
+        "expression": "1 is integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames53",
+        "expression": "1.0 is Decimal",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames54",
+        "expression": "1.0 is decimal",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames55",
+        "expression": "true is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames56",
+        "expression": "true is boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames57",
+        "expression": "@2015-02-04 is Date",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames58",
+        "expression": "@2015-02-04 is date",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames59",
+        "expression": "@2015-02-04T14:34:28Z is DateTime",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames60",
+        "expression": "@2015-02-04T14:34:28Z is dateTime",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames61",
+        "expression": "@T14:34:28 is Time",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames62",
+        "expression": "@T14:34:28 is time",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames63",
+        "expression": "(4 'mg') is Quantity",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames64",
+        "expression": "(4 'mg') is System.Quantity",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames65",
+        "expression": "(4 'mg').is(Quantity)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames66",
+        "expression": "(4 'mg').is(System.Quantity)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames67",
+        "expression": "(4 'mg').ofType(System.Quantity).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "1"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames68",
+        "expression": "(4 'mg').ofType(Quantity).empty()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames69",
+        "expression": "Observation.value is Quantity",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "observation-example.xml"
+      },
+      {
+        "name": "testTypeNames70",
+        "expression": "Observation.value is FHIR.Quantity",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "observation-example.xml"
+      },
+      {
+        "name": "testTypeNames71",
+        "expression": "Observation.value is System.Quantity",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "observation-example.xml"
+      },
+      {
+        "name": "testTypeNames72",
+        "expression": "Observation.value.ofType(Quantity).exists()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "observation-example.xml"
+      },
+      {
+        "name": "testTypeNames73",
+        "expression": "(Observation.value as Quantity).unit",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "lbs"
+          }
+        ],
+        "inputfile": "observation-example.xml"
+      },
+      {
+        "name": "testTypeNames74",
+        "expression": "(Observation.value as System.Quantity).empty()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "observation-example.xml"
+      },
+      {
+        "name": "testTypeNames75",
+        "expression": "Patient is Patient",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames76",
+        "expression": "Patient is FHIR.Patient",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames77",
+        "expression": "Patient.is(DomainResource)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames78",
+        "expression": "Patient is Resource",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames79",
+        "expression": "Patient is patient",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames80",
+        "expression": "Patient.name.given.first().type().namespace",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "FHIR"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames81",
+        "expression": "Patient.name.given.first().type().name",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "string"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames82",
+        "expression": "'abc'.type().namespace",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "System"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames83",
+        "expression": "'abc'.type().name",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "String"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames84",
+        "expression": "(Patient.name.given.first() | 'x').ofType(String).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "1"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testTypeNames85",
+        "expression": "(Patient.name.given.first() | 'x').ofType(string).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "1"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      }
+    ],
+    "description": "type names in is, as and ofType (operators and functions): a qualified name names its model; an unqualified name is a FHIR type if there is one, else a System type; type names are case sensitive. A FHIR primitive is of a FHIR type (FHIR.string), not a System type (System.String), and a System value (a literal) is not of a FHIR type"
+  },
+  {
+    "name": "testFunctionArgumentContext",
+    "tests": [
+      {
+        "name": "testFunctionArgumentContext1",
+        "expression": "Patient.name.exclude(Patient.name[0]).given",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "Jim"
+          },
+          {
+            "type": "string",
+            "value": "Peter"
+          },
+          {
+            "type": "string",
+            "value": "James"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testFunctionArgumentContext2",
+        "expression": "Patient.name.where(family.exists() and family.startsWith(family.substring(0,1))).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "2"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testFunctionArgumentContext3",
+        "expression": "Patient.name.where(given.first().startsWith(given.last().substring(0,1))).count()",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "1"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testFunctionArgumentContext4",
+        "expression": "Patient.name.given.take(name.count())",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "Peter"
+          },
+          {
+            "type": "string",
+            "value": "James"
+          },
+          {
+            "type": "string",
+            "value": "Jim"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testFunctionArgumentContext5",
+        "expression": "Patient.name.select(given.exclude(given.first()))",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "James"
+          },
+          {
+            "type": "string",
+            "value": "James"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testFunctionArgumentContext6",
+        "expression": "Patient.name.first().family.startsWith(Patient.name.first().family.substring(0,3))",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testFunctionArgumentContext7",
+        "expression": "Patient.name.select(use.union(given))",
+        "outputs": [
+          {
+            "type": "code",
+            "value": "official"
+          },
+          {
+            "type": "string",
+            "value": "Peter"
+          },
+          {
+            "type": "string",
+            "value": "James"
+          },
+          {
+            "type": "code",
+            "value": "usual"
+          },
+          {
+            "type": "string",
+            "value": "Jim"
+          },
+          {
+            "type": "code",
+            "value": "maiden"
+          },
+          {
+            "type": "string",
+            "value": "Peter"
+          },
+          {
+            "type": "string",
+            "value": "James"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testFunctionArgumentContext8",
+        "expression": "Patient.name.first().family.substring(length() - 2)",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testFunctionArgumentContext9",
+        "expression": "Patient.name.given.first().substring(0, length() - 1)",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      }
+    ],
+    "description": "function arguments are evaluated against the context the function is called in ($this), not against the function's input (the focus)"
+  },
+  {
+    "name": "testResultTypes",
+    "tests": [
+      {
+        "name": "testResultTypes1",
+        "expression": "(1 + 2) is Integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes2",
+        "expression": "(1 + 2) is System.Integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes3",
+        "expression": "(1 + 2) is FHIR.integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes4",
+        "expression": "(1 + 2) is integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes5",
+        "expression": "(1 - 2) is Integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes6",
+        "expression": "(2 * 3) is Integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes7",
+        "expression": "(5 div 2) is Integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes8",
+        "expression": "(5 mod 2) is Integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes9",
+        "expression": "(-(1 + 2)) is Integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes10",
+        "expression": "(1 + 2).as(Integer)",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "3"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes11",
+        "expression": "(1 + 2).ofType(Integer)",
+        "outputs": [
+          {
+            "type": "integer",
+            "value": "3"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes12",
+        "expression": "(1 + 2).ofType(FHIR.integer).empty()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes13",
+        "expression": "(1 + 2).type().namespace",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "System"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes14",
+        "expression": "(1 + 2).type().name",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "Integer"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes15",
+        "expression": "(1.5 + 2) is Decimal",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes16",
+        "expression": "(1.5 - 2) is Decimal",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes17",
+        "expression": "(1.5 * 2) is Decimal",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes18",
+        "expression": "(5 / 2) is Decimal",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes19",
+        "expression": "(5.5 div 2) is Integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes20",
+        "expression": "(5.5 mod 2) is Decimal",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes21",
+        "expression": "(1.5 + 2) is FHIR.decimal",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes22",
+        "expression": "(1.5 + 2) is decimal",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes23",
+        "expression": "('a' + 'b') is String",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes24",
+        "expression": "('a' & 'b') is String",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes25",
+        "expression": "('a' + 'b') is FHIR.string",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes26",
+        "expression": "('a' + 'b') is string",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes27",
+        "expression": "('a' + 'b').ofType(String)",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "ab"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes28",
+        "expression": "(Patient.name.given.first() + 'x') is String",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes29",
+        "expression": "(Patient.name.given.first() + 'x') is string",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes30",
+        "expression": "(Patient.name.given.first() & 'x') is String",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes31",
+        "expression": "(1 = 1) is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes32",
+        "expression": "(1 != 2) is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes33",
+        "expression": "(1 ~ 1) is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes34",
+        "expression": "(1 !~ 2) is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes35",
+        "expression": "(1 < 2) is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes36",
+        "expression": "(1 >= 2) is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes37",
+        "expression": "('a' in ('a' | 'b')) is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes38",
+        "expression": "(('a' | 'b') contains 'a') is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes39",
+        "expression": "(true and false) is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes40",
+        "expression": "(true or false) is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes41",
+        "expression": "(true xor true) is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes42",
+        "expression": "(false implies true) is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes43",
+        "expression": "(1 = 1) is boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes44",
+        "expression": "(Patient.active = true) is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes45",
+        "expression": "(Patient.active and true) is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes46",
+        "expression": "(1 is Integer) is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes47",
+        "expression": "(@2015-01-01 + 1 day) is Date",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes48",
+        "expression": "(@2015-01-01 - 1 day) is Date",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes49",
+        "expression": "(@2015-01-01T10:00:00 + 1 hour) is DateTime",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes50",
+        "expression": "(@2015-01-01 + 1 day) is FHIR.date",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes51",
+        "expression": "(Patient.birthDate + 1 day) is Date",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes52",
+        "expression": "(Patient.birthDate + 1 day) is date",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes54",
+        "expression": "(1 'mg' * 2 'mg') is System.Quantity",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes55",
+        "expression": "(1 'mg' * 2 'mg') is FHIR.Quantity",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes56",
+        "expression": "Patient.name.count() is Integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes57",
+        "expression": "'abc'.length() is Integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes58",
+        "expression": "Patient.name.given.first().length() is Integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes59",
+        "expression": "1.toString() is String",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes60",
+        "expression": "Patient.name.given.first().upper() is String",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes61",
+        "expression": "Patient.name.given.first().substring(1) is String",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes62",
+        "expression": "Patient.birthDate.toString() is String",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes63",
+        "expression": "'1'.toInteger() is Integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes64",
+        "expression": "1.toDecimal() is Decimal",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes65",
+        "expression": "Patient.name.exists() is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes66",
+        "expression": "Patient.active.not() is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes67",
+        "expression": "Patient.name.given.first().startsWith('P') is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes68",
+        "expression": "Patient.name.count().is(FHIR.integer)",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes69",
+        "expression": "(Patient.name.count() + 1) is Integer",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes70",
+        "expression": "Patient.name.given.first() is string",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes71",
+        "expression": "Patient.name.given.last() is string",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes72",
+        "expression": "Patient.name.given.where($this = 'Peter').first() is string",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes73",
+        "expression": "Patient.name.given.where($this = 'Peter').first() is String",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes74",
+        "expression": "(Patient.name.given | 'x').where($this = 'x').single() is String",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes75",
+        "expression": "iif(true, Patient.active, false) is boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes76",
+        "expression": "iif(false, Patient.active, false) is Boolean",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes77",
+        "expression": "({} + 1) is Integer",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes78",
+        "expression": "(1 + {}) is Integer",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes79",
+        "expression": "(1 / 0) is Decimal",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes80",
+        "expression": "(1 div 0) is Integer",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes81",
+        "expression": "(2147483647 + 1) is Integer",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testResultTypes82",
+        "expression": "(1 + 'a') is Integer",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testResultTypes83",
+        "expression": "(1 + 'a') is String",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testResultTypes84",
+        "expression": "('a' - 'b') is String",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testResultTypes85",
+        "expression": "('a' * 2) is String",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testResultTypes86",
+        "expression": "(true + 1) is Integer",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testResultTypes87",
+        "expression": "(@2015-01-01 + 1) is Date",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testResultTypes88",
+        "expression": "(1 & 'a') is String",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testResultTypes89",
+        "expression": "(true * 2) is Integer",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testResultTypes90",
+        "expression": "('a' / 2) is Decimal",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testResultTypes91",
+        "expression": "('a' div 2) is Integer",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testResultTypes92",
+        "expression": "(true mod 2) is Integer",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testResultTypes93",
+        "expression": "(Patient.name.given.first() + 1) is String",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testResultTypes94",
+        "expression": "(Patient.active + 1) is Integer",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testResultTypes95",
+        "expression": "(Patient.name + 1) is Integer",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testResultTypes96",
+        "expression": "(Patient.birthDate - Patient.birthDate) is Date",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testResultTypes97",
+        "expression": "((1 | 2) + 1) is Integer",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      }
+    ],
+    "description": "the values the engine makes (the results of operators and functions) are System values, as literals are: (1 + 2) is Integer (System.Integer), not FHIR.integer. FHIR content selected from the input stays FHIR content. An operation that gives nothing makes is give nothing"
+  },
+  {
+    "name": "testQuantityArithmetic",
+    "tests": [
+      {
+        "name": "testQuantityArithmetic1",
+        "expression": "1 'mg' + 2 'mg'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "3 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic2",
+        "expression": "5 'mg' - 2 'mg'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "3 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic3",
+        "expression": "2 'mg' - 5 'mg'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "-3 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic4",
+        "expression": "1.5 'mg' + 2.25 'mg'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "3.75 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic5",
+        "expression": "1 'mg' + 2 'mg' + 3 'mg'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "6 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic6",
+        "expression": "(1 'mg' + 2 'mg') = 3 'mg'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic7",
+        "expression": "(1 'mg' + 2 'mg') is System.Quantity",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic8",
+        "expression": "(1 'mg' + 2 'mg') is FHIR.Quantity",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic9",
+        "expression": "(1 'mg' + 2 'mg') is Quantity",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic10",
+        "expression": "(1 'mg' - 2 'mg').type().namespace",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "System"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic11",
+        "expression": "3 'm' + 3 'cm'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "303 'cm'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic12",
+        "expression": "3 'm' - 3 'cm'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "297 'cm'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic13",
+        "expression": "3 'cm' + 3 'm'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "303 'cm'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic14",
+        "expression": "3 'cm' - 3 'm'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "-297 'cm'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic15",
+        "expression": "1 'mg' + 2 'ug'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "1002 'ug'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic16",
+        "expression": "1 'g' - 1 'mg'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "999 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic17",
+        "expression": "1 'kg' + 1 'g'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "1001 'g'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic18",
+        "expression": "1 'L' + 1 'mL'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "1001 'mL'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic19",
+        "expression": "1 'h' + 30 'min'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "90 'min'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic20",
+        "expression": "1 'g/L' + 1 'mg/dL'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "101 'mg/dL'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic21",
+        "expression": "(3 'm' + 3 'cm') = 3.03 'm'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic22",
+        "expression": "(1 'kg' - 1 'g') ~ 999 'g'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic23",
+        "expression": "(1 day + 2 days) = 3 days",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic24",
+        "expression": "(3 days - 1 day) = 2 days",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic25",
+        "expression": "(1 day + 12 hours) = 36 hours",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic26",
+        "expression": "(1 week + 1 day) = 8 days",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic27",
+        "expression": "(1 day + 12 'h') = 36 'h'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic28",
+        "expression": "(1 hour - 30 minutes) = 30 minutes",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic29",
+        "expression": "(1 year + 1 year) = 2 years",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic30",
+        "expression": "(1 year + 6 months) = 18 months",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic31",
+        "expression": "(2 years - 1 year) = 1 year",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic32",
+        "expression": "1 year = 1 years",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic33",
+        "expression": "(1 day + 2 days) is System.Quantity",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic34",
+        "expression": "1 'mg' + 1",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "2 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic35",
+        "expression": "1 + 1 'mg'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "2 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic36",
+        "expression": "3 'mg' - 1",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "2 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic37",
+        "expression": "1 - 3 'mg'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "-2 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic38",
+        "expression": "1.5 + 1 'mg'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "2.5 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic39",
+        "expression": "1 'mg' + 1 '1'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "2 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic40",
+        "expression": "1 '1' + 1",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "2 '1'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic41",
+        "expression": "1 '1' - 3 '1'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "-2 '1'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic42",
+        "expression": "(1 day + 1) = 2 days",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic43",
+        "expression": "(1 year + 1) = 2 years",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic44",
+        "expression": "(1 'mg' + 1) is System.Quantity",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic45",
+        "expression": "(Observation.value + 1) = 186 '[lb_av]'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "observation-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic46",
+        "expression": "5 '%' + 1",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "105 '%'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic47",
+        "expression": "5 '%' + 1 '1'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "105 '%'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic48",
+        "expression": "50 '%' - 0.25",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "25 '%'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic49",
+        "expression": "1 '10*3' + 1",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "1001 '1'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic50",
+        "expression": "2 '{tablets}' + 1",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "3 '{tablets}'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic51",
+        "expression": "1 + 2 '{tablets}'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "3 '{tablets}'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic52",
+        "expression": "2 '{tablets}' + 1 'mg'",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic53",
+        "expression": "1 'mg' > 0",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic54",
+        "expression": "1 'mg' = 1",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic55",
+        "expression": "1 = 1 'mg'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic56",
+        "expression": "1 'mg' != 1",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic57",
+        "expression": "1 'mg' ~ 1",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic58",
+        "expression": "@2015-01-01 + 1",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testQuantityArithmetic59",
+        "expression": "2 * 3 'mg'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "6 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic60",
+        "expression": "3 'mg' * 2",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "6 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic61",
+        "expression": "1.5 * 2 'mg'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "3.0 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic62",
+        "expression": "6 'mg' / 2",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "3 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic63",
+        "expression": "6 'mg' / 4",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "1.5 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic64",
+        "expression": "(6 'mg' / 3 'mg') = 2 '1'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic65",
+        "expression": "6 'mg' / 0",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic66",
+        "expression": "(2 * 3 'mg') is System.Quantity",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic67",
+        "expression": "1 'mg' div 2",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testQuantityArithmetic68",
+        "expression": "1 'mg' mod 2",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testQuantityArithmetic69",
+        "expression": "1 'mg' & 'a'",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testQuantityArithmetic70",
+        "expression": "1 'mg' + 1 'cm'",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic71",
+        "expression": "1 'mg' - 1 'cm'",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic72",
+        "expression": "1 'm' + 1 'm2'",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic73",
+        "expression": "1 'kg' + 1 'L'",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic74",
+        "expression": "1 year + 1 day",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic75",
+        "expression": "1 month - 1 week",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic76",
+        "expression": "1 year + 1 'a'",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic77",
+        "expression": "1 month + 1 'mo'",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic78",
+        "expression": "1 'mg' + 1 'zz'",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic79",
+        "expression": "{} + 1 'mg'",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic80",
+        "expression": "1 'mg' - {}",
+        "outputs": [],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic81",
+        "expression": "1 'mg' + 'a'",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testQuantityArithmetic82",
+        "expression": "'a' + 1 'mg'",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testQuantityArithmetic83",
+        "expression": "1 'mg' - true",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testQuantityArithmetic84",
+        "expression": "(1 'mg' | 2 'mg') + 1 'mg'",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "execution"
+      },
+      {
+        "name": "testQuantityArithmetic85",
+        "expression": "-(2 'mg')",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "-2 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic86",
+        "expression": "-(-(2 'mg'))",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "2 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic87",
+        "expression": "5 'mg' - -(2 'mg')",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "7 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic88",
+        "expression": "-(2 'mg') + 3 'mg'",
+        "outputs": [
+          {
+            "type": "Quantity",
+            "value": "1 'mg'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic89",
+        "expression": "(Observation.value + 15 '[lb_av]') = 200 '[lb_av]'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "observation-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic90",
+        "expression": "(Observation.value - 185 '[lb_av]') = 0 '[lb_av]'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "observation-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic91",
+        "expression": "(Observation.value + Observation.value) = 370 '[lb_av]'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "observation-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic92",
+        "expression": "(Observation.value + 15 '[lb_av]') is System.Quantity",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "observation-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic93",
+        "expression": "(Observation.value + 15 '[lb_av]') is FHIR.Quantity",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "false"
+          }
+        ],
+        "inputfile": "observation-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic94",
+        "expression": "(Observation.value + 1 'kg') > 187.2 '[lb_av]' and (Observation.value + 1 'kg') < 187.3 '[lb_av]'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "observation-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic95",
+        "expression": "(Observation.value - 1 'kg') > 82.9 'kg' and (Observation.value - 1 'kg') < 83 'kg'",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "observation-example.xml"
+      },
+      {
+        "name": "testQuantityArithmetic96",
+        "expression": "Observation.value + 1 'cm'",
+        "outputs": [],
+        "inputfile": "observation-example.xml"
+      }
+    ],
+    "description": "+ and - on Quantities: the dimensions have to be the same, not the units, and the result is in the more granular unit of the two (3 'm' + 3 'cm' is 303 'cm'). Quantities with different dimensions, or a unit that isn't valid, give empty. Calendar durations from week to millisecond are the UCUM units; year and month only go with each other. A plain number, or a unit of '1', is plastic: it's that many of the other side's unit (1 'mg' + 1 is 2 'mg'), unless the other side has no dimension either (5 '%' + 1 is 105 '%', as UCUM has it); this is for + and - only, not comparisons. The result is a System.Quantity, whatever the inputs are. A Quantity output is compared by its value and unit: an engine that doesn't use decimal arithmetic may differ in the last digits of a converted value"
+  },
+  {
+    "name": "testSystemQuantity",
+    "tests": [
+      {
+        "name": "testSystemQuantity1",
+        "expression": "(3 'mg').value",
+        "outputs": [
+          {
+            "type": "decimal",
+            "value": "3"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity2",
+        "expression": "(3 'mg').unit",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "mg"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity3",
+        "expression": "(3 days).unit",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "days"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity4",
+        "expression": "(1 'g' + 1 'mg').value",
+        "outputs": [
+          {
+            "type": "decimal",
+            "value": "1001"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity5",
+        "expression": "(1 'g' + 1 'mg').unit",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "mg"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity6",
+        "expression": "(2 'kg' - 500 'g').value = 1500",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity7",
+        "expression": "(2 'mg' * 3).unit",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "mg"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity8",
+        "expression": "(1 week + 1 day).value.toString()",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "8"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity9",
+        "expression": "(1 'g' + 1 'mg').value.toString()",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "1001"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity10",
+        "expression": "'3 \\'mg\\''.toQuantity().unit",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "mg"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity11",
+        "expression": "5.toQuantity().unit",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "1"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity12",
+        "expression": "(Observation.value + 1 'kg').unit",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "[lb_av]"
+          }
+        ],
+        "inputfile": "observation-example.xml"
+      },
+      {
+        "name": "testSystemQuantity13",
+        "expression": "(3 'mg').code",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testSystemQuantity14",
+        "expression": "(4 days + 1 day).unit",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "days"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity15",
+        "expression": "(4 days + 1 day).toString()",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "5 days"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity16",
+        "expression": "(4 days + 1 'd').unit",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "d"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity17",
+        "expression": "(1 year + 1 year).unit",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "years"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity18",
+        "expression": "(2 * 3 days).unit",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "days"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity19",
+        "expression": "'1 year'.toQuantity().unit",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "a"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity20",
+        "expression": "'1 year'.toQuantity().toString()",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "1 'a'"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity21",
+        "expression": "'1 year'.toQuantity().toString().toQuantity() = '1 year'.toQuantity()",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity22",
+        "expression": "'1 day'.toQuantity().unit",
+        "outputs": [
+          {
+            "type": "string",
+            "value": "day"
+          }
+        ],
+        "inputfile": "patient-example.xml"
+      },
+      {
+        "name": "testSystemQuantity23",
+        "expression": "(3 'mg').system",
+        "outputs": [],
+        "inputfile": "patient-example.xml",
+        "invalid": "semantic"
+      },
+      {
+        "name": "testQuantityUnitOnly1",
+        "expression": "Parameters.parameter[4].value > 5 'mg'",
+        "outputs": [],
+        "inputfile": "parameters-example-quantities.xml"
+      },
+      {
+        "name": "testQuantityUnitOnly2",
+        "expression": "Parameters.parameter[4].value + 1 'mg'",
+        "outputs": [],
+        "inputfile": "parameters-example-quantities.xml"
+      },
+      {
+        "name": "testQuantityUnitOnly3",
+        "expression": "Parameters.parameter[4].value = 10 'mg'",
+        "outputs": [],
+        "inputfile": "parameters-example-quantities.xml"
+      },
+      {
+        "name": "testQuantityUnitOnly4",
+        "expression": "Parameters.parameter[2].value <= Parameters.parameter[3].value",
+        "outputs": [
+          {
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "inputfile": "parameters-example-quantities.xml"
+      },
+      {
+        "name": "testQuantityUnitOnly5",
+        "expression": "Parameters.parameter[2].value < Parameters.parameter[4].value",
+        "outputs": [],
+        "inputfile": "parameters-example-quantities.xml"
+      }
+    ],
+    "description": "A System.Quantity has a value (a Decimal) and a unit (a String: the UCUM code, or a calendar duration keyword). That's the same whether the Quantity is a literal, or the result of an operator or toQuantity()"
   }
 ]

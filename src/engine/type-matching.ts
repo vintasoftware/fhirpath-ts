@@ -158,7 +158,9 @@ export function isKnownTypeName(context: EvaluationContext, parts: string[]): bo
   if (parts.length === 2) {
     return parts[0] === 'System'
       ? SYSTEM_TYPE_LOCAL_NAMES.has(parts[1] as string)
-      : parts[0] === context.model?.namespace
+      : context.model !== undefined &&
+          parts[0] === context.model.namespace &&
+          context.model.resolveType(parts[1] as string) !== undefined
   }
   const name = parts[0] as string
   if (context.model?.resolveType(name) !== undefined) {

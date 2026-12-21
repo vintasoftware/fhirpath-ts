@@ -42,8 +42,8 @@ The official FHIRPath conformance suites and their fixtures in
 <https://github.com/FHIR/fhir-test-cases>, licensed under the Apache License
 2.0 (also vendored alongside as `test-data/official/LICENSE.txt`). Upstream
 publishes some fixtures only as XML, so these JSON fixtures are hand
-conversions: `r5/fixtures/parameters-example-html.json`, and in both `r4/` and
-`r5/`, `parameters-example-quantities.json`, `parameters-example-decimals.json`,
+conversions: `r5/fixtures/parameters-example-html.json`,
+`r5/fixtures/bundle-html-p-nesting.json`, and in both `r4/` and `r5/`, `parameters-example-quantities.json`, `parameters-example-decimals.json`,
 `parameters-example-large-exponents.json`, and `parameters-quantity-unit-text.json`.
 The FHIR® specification content they embed is offered by HL7
 under CC0 terms.

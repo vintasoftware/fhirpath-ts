@@ -1,0 +1,46 @@
+{
+  "resourceType": "Bundle",
+  "id": "html-p-nesting",
+  "type": "collection",
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Basic",
+        "id": "p-inline",
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Some <b>bold</b> and a <a href=\"http://example.org/\">link</a></p></div>"
+        },
+        "code": {
+          "text": "test"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Basic",
+        "id": "p-nested-p",
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Outer <p>inner</p></p></div>"
+        },
+        "code": {
+          "text": "test"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Basic",
+        "id": "p-table",
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p><table><tr><td>x</td></tr></table></p></div>"
+        },
+        "code": {
+          "text": "test"
+        }
+      }
+    }
+  ]
+}

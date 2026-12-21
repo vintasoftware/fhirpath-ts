@@ -1,5 +1,5 @@
 import { FhirPathRuntimeError } from '../errors.ts'
-import { SYSTEM_BOOLEAN, type TypedValue, typeLocalName } from './typed-value.ts'
+import { SYSTEM_BOOLEAN, systemTypeOf, type TypedValue, typeLocalName } from './typed-value.ts'
 
 /**
  * Singleton evaluation of collections, spec "Singleton Evaluation of Collections":
@@ -36,9 +36,12 @@ export function valuedSingleton(collection: TypedValue[]): TypedValue | undefine
 }
 
 function matchesExpectedType(item: TypedValue, expectedType: string): boolean {
-  // Case-insensitive on the local name so FHIR primitives (`boolean`) satisfy System types (`Boolean`).
+  // Case-insensitive on the local name so FHIR primitives (`boolean`) satisfy System types (`Boolean`),
+  // and FHIR primitive subtypes (`positiveInt`) satisfy their System twin (`System.Integer`).
   return (
-    item.type === expectedType || typeLocalName(item.type).toLowerCase() === typeLocalName(expectedType).toLowerCase()
+    item.type === expectedType ||
+    (expectedType.startsWith('System.') && systemTypeOf(item) === expectedType) ||
+    typeLocalName(item.type).toLowerCase() === typeLocalName(expectedType).toLowerCase()
   )
 }
 

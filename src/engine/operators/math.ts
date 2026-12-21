@@ -7,6 +7,7 @@ import { asNumeric, numericResult, widerKind } from '../../values/numeric.ts'
 import {
   alignQuantities,
   calendarToUcumLoose,
+  calendarWordFor,
   coerceQuantity,
   composeUnits,
   promoteQuantity,
@@ -59,7 +60,7 @@ function temporalArithmetic(operator: ArithmeticOperator, a: TypedValue, b: Type
     throw new FhirPathTypeError(`Operator '${operator}' is not defined for date/time values`)
   }
   const result = addDuration(a.value as Temporal, b.value as QuantityValue, operator === '+' ? 1 : -1)
-  return result === undefined ? [] : [{ type: a.type, value: result }]
+  return result === undefined ? [] : [{ type: systemTypeOf(a) ?? a.type, value: result }]
 }
 
 function quantityArithmetic(operator: ArithmeticOperator, left: QuantityValue, right: QuantityValue): TypedValue[] {
@@ -70,7 +71,8 @@ function quantityArithmetic(operator: ArithmeticOperator, left: QuantityValue, r
       return []
     }
     const value = operator === '+' ? aligned.left.add(aligned.right) : aligned.left.subtract(aligned.right)
-    return [{ type: SYSTEM_QUANTITY, value: { value, unit: aligned.unit, calendar: aligned.calendar } }]
+    const unit = aligned.calendar ? calendarWordFor({ value, unit: aligned.unit, calendar: true }) : aligned.unit
+    return [{ type: SYSTEM_QUANTITY, value: { value, unit, calendar: aligned.calendar } }]
   }
   if (operator === '*' || operator === '/') {
     // UCUM special units (temperatures, logarithmic units) do not scale.

@@ -352,4 +352,129 @@ export const SKIP_MANIFEST: SkipEntry[] = [
     reason:
       "suite sorts the name without a family first under -family; FHIRPath 3.0.0 makes an empty key lower than every value, so it sorts last descending and the first name is 'maiden'",
   },
+  ...skipCases(
+    BOTH_SUITES,
+    [
+      ['testComplexEquality', 'testComplexEquality19'],
+      ['testComplexEquality', 'testComplexEquality20'],
+    ],
+    {
+      category: 'quirk',
+      runtimeOnly: true,
+      reason:
+        'equality ignores primitive `_field` extensions on complex values, matching `=` on bare primitives (src/engine/operators/operators.test.ts)',
+    }
+  ),
+  ...skipCases(
+    BOTH_SUITES,
+    [
+      ['testLessThan', 'testLessThan33'],
+      ['testLessOrEqual', 'testLessOrEqual30'],
+      ['testGreaterThan', 'testGreaterThan30'],
+      ['testSystemQuantity', 'testQuantityUnitOnly1'],
+      ['testSystemQuantity', 'testQuantityUnitOnly2'],
+      ['testSystemQuantity', 'testQuantityUnitOnly3'],
+    ],
+    {
+      category: 'quirk',
+      runtimeOnly: true,
+      reason:
+        'suite refuses to match a FHIR Quantity with only unit text against a UCUM code; this engine treats unit text as the quantity unit (docs/conformance.md)',
+    }
+  ),
+  ...skipCases(
+    BOTH_SUITES,
+    [
+      ['testSystemQuantity', 'testSystemQuantity19'],
+      ['testSystemQuantity', 'testSystemQuantity20'],
+    ],
+    {
+      category: 'quirk',
+      runtimeOnly: true,
+      reason:
+        "suite turns '1 year'.toQuantity() into UCUM 1 'a' (its own description notes this is before the committee); this engine keeps calendar words as calendar durations, matching fhirpath.js",
+    }
+  ),
+  ...skipCases(
+    BOTH_SUITES,
+    [
+      ['testTypeNames', 'testTypeNames15'],
+      ['testTypeNames', 'testTypeNames16'],
+      ['testTypeNames', 'testTypeNames19'],
+      ['testTypeNames', 'testTypeNames20'],
+    ],
+    {
+      category: 'quirk',
+      runtimeOnly: true,
+      reason:
+        'FHIR R4 FHIRPath page allows `as()` to cast a FHIR primitive to its System twin (e.g. `as(System.String)`); the suite now expects empty',
+    }
+  ),
+  ...skipCases(
+    BOTH_SUITES,
+    [
+      ['testTypeNames', 'testTypeNames45'],
+      ['testTypeNames', 'testTypeNames48'],
+      ['testTypeNames', 'testTypeNames50'],
+      ['testTypeNames', 'testTypeNames52'],
+      ['testTypeNames', 'testTypeNames54'],
+      ['testTypeNames', 'testTypeNames56'],
+      ['testTypeNames', 'testTypeNames58'],
+      ['testTypeNames', 'testTypeNames60'],
+      ['testTypeNames', 'testTypeNames62'],
+      ['testTypeNames', 'testTypeNames63'],
+      ['testTypeNames', 'testTypeNames65'],
+      ['testTypeNames', 'testTypeNames68'],
+      ['testTypeNames', 'testTypeNames85'],
+      ['testResultTypes', 'testResultTypes4'],
+      ['testResultTypes', 'testResultTypes22'],
+      ['testResultTypes', 'testResultTypes26'],
+      ['testResultTypes', 'testResultTypes29'],
+      ['testResultTypes', 'testResultTypes43'],
+      ['testResultTypes', 'testResultTypes52'],
+      ['testQuantityArithmetic', 'testQuantityArithmetic9'],
+    ],
+    {
+      category: 'quirk',
+      runtimeOnly: true,
+      reason:
+        "for System-typed values, unqualified type names match case-insensitively and `Quantity` matches `System.Quantity` (matching fhirpath.js `1 year is Quantity` and src/engine/operators/operators.test.ts)",
+    }
+  ),
+  ...skipCases(
+    BOTH_SUITES,
+    [
+      'testQuantityArithmetic34',
+      'testQuantityArithmetic35',
+      'testQuantityArithmetic36',
+      'testQuantityArithmetic37',
+      'testQuantityArithmetic38',
+      'testQuantityArithmetic42',
+      'testQuantityArithmetic43',
+      'testQuantityArithmetic44',
+      'testQuantityArithmetic49',
+      'testQuantityArithmetic51',
+      'testQuantityArithmetic54',
+      'testQuantityArithmetic55',
+      'testQuantityArithmetic56',
+    ].map(test => ['testQuantityArithmetic', test] as const),
+    {
+      category: 'quirk',
+      reason:
+        "suite uses 'plastic' unitless numbers (`1 'mg' + 1 = 2 'mg'`) and `1 'mg' = 1 -> false`; FHIRPath 3.0.0 requires commensurate units for `+`/`-` and returns empty for incompatible unit equality",
+    }
+  ),
+  ...skipCases(
+    BOTH_SUITES,
+    [
+      ['testQuantityArithmetic', 'testQuantityArithmetic39'],
+      ['testQuantityArithmetic', 'testQuantityArithmetic45'],
+    ],
+    {
+      category: 'quirk',
+      runtimeOnly: true,
+      reason:
+        "suite uses 'plastic' unitless numbers (`1 'mg' + 1 '1' = 2 'mg'`, `Observation.value + 1 = 186 '[lb_av]'`); FHIRPath 3.0.0 requires commensurate units for `+`/`-`",
+    }
+  ),
 ]

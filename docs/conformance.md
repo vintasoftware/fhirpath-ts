@@ -12,10 +12,10 @@ repository, converted to JSON offline, and run with Vitest.
 
 | Suite | Passing | Skipped with a reason | Failing |
 | --- | ---: | ---: | ---: |
-| R4 (`tests-fhir-r4.xml`) | 1,054 | 171 | 0 |
-| R5 (`tests-fhir-r5.xml`) | 1,197 | 184 | 0 |
+| R4 (`tests-fhir-r4.xml`) | 1,489 | 247 | 0 |
+| R5 (`tests-fhir-r5.xml`) | 1,639 | 260 | 0 |
 
-Every non-skipped official case passes. Of the skips, 115 in each suite are the
+Every non-skipped official case passes. Of the skips, 142 in each suite are the
 `documentFunctions` group, 24 are in `testLargeExponents`, and 15 are
 static-only cases (see below).
 
@@ -67,6 +67,12 @@ fails when a skip no longer matches a suite case.
 | `testLargeExponents` values | Intentional divergence | Read `1e999999999` and `1e-999999999` exactly. A decimal keeps its text only up to an exponent of ±400 ([Reading FHIR JSON text](api.md#reading-fhir-json-text)), so these read as the JavaScript numbers `Infinity` and `0`. No FHIRPath type holds `Infinity`, so operations on it are type errors |
 | `testHugeRoundPrecision` | Intentional divergence | Expects `1.5.round(2000000000)` to be empty; FHIRPath 3.0.0 sets no maximum precision for `round()`, and the result is `1.5` |
 | `testNegativeRoundPrecision` | Intentional divergence | Expects `1.5.round(-1)` to be empty; FHIRPath 3.0.0 makes a negative precision an error |
+| `testComplexEquality19`, `testComplexEquality20` | Intentional divergence | Expect `_field` primitive extensions on a complex value to make `=` return false; this engine ignores `_field` siblings in `=`, matching `=` on bare primitives |
+| `testLessThan33`, `testLessOrEqual30`, `testGreaterThan30`, `testQuantityUnitOnly1`–`3` | Intentional divergence | Refuse to match a FHIR Quantity with only unit text against a UCUM code; this engine treats unit text as the quantity unit (see [Deviations from the specification](#deviations-from-the-specification)) |
+| `testSystemQuantity19`, `testSystemQuantity20` | Intentional divergence | Turn `'1 year'.toQuantity()` into UCUM `1 'a'` (noted upstream as before the committee); this engine keeps calendar words as calendar durations, matching fhirpath.js |
+| `testTypeNames15`–`20` (`as` System casts) | Intentional divergence | Expect `as(String)` / `as(System.String)` on a FHIR primitive to be empty; the FHIR R4 FHIRPath page allows casting a FHIR primitive to its System twin |
+| `testTypeNames45`–`85`, `testResultTypes4`–`52`, `testQuantityArithmetic9` | Intentional divergence | Treat unqualified names on System values as FHIR-first and case-sensitive (`1 is integer` false, `4 'mg' is Quantity` false); this engine matches System values case-insensitively and accepts `Quantity` for `System.Quantity`, matching fhirpath.js |
+| `testQuantityArithmetic34`–`56` | Intentional divergence | Use "plastic" unitless numbers (`1 'mg' + 1 = 2 'mg'`) and `1 'mg' = 1` as `false`; FHIRPath 3.0.0 requires commensurate units for `+`/`-` and returns empty for incompatible unit equality |
 
 The manifest contains the exact case names and evidence. Entries marked
 `runtimeOnly` dispute an expected value, not a feature. The analyzer pass still
@@ -97,7 +103,7 @@ The package also runs tests from
 
 | Corpus | Passing | Skipped with a reason |
 | --- | ---: | ---: |
-| fhirpath.js cases plus fhirpath-py additions | 1,440 | 245 |
+| fhirpath.js cases plus fhirpath-py additions | 1,443 | 242 |
 
 The corpus's copies of the official suites (`fhir-r4.yaml` and `fhir-r5.yaml`)
 are left out: `official.test.ts` runs those suites directly, with their modes
@@ -108,7 +114,7 @@ Other cases disabled upstream run here. The skips, by category:
   DSTU2, and 57 use the `%factory` API. `%factory` is not in
   [FHIR R4's FHIRPath page](https://hl7.org/fhir/R4/fhirpath.html); FHIR R5 adds
   it in section 2.1.9.3, "Type Factory", as a draft (maturity 0).
-- 153 are intentional differences, including four disabled upstream whose
+- 150 are intentional differences, including four disabled upstream whose
   expected result is wrong.
 
 fhirpath.js's `{ base, expression }` cases run with the input typed by
@@ -155,10 +161,10 @@ converts no other. This engine reads every other FHIR Quantity as a quantity
 too, with the unit rule in [Convert quantities](../README.md#convert-quantities):
 
 - The official R4 and R5 suites need Quantities with only unit text, or no
-  unit, to compare by that text: `testQuantityUnitComparison`, and
-  `testLessThan33`, `testLessOrEqual30`, and `testGreaterThan30`, where unit
-  text `mg/dL` compares with the UCUM code `mg/dL`. None of their cases
-  converts such a unit or has a code from another system.
+  unit, to compare with each other by that text (`testQuantityUnitComparison`).
+  Newer suite updates (`testLessThan33`, `testLessOrEqual30`,
+  `testGreaterThan30`, `testQuantityUnitOnly1`–`3`) refuse to match unit text
+  `mg/dL` or `mg` with a UCUM code, so those are skipped.
 - The engine goes further than the suites: unit text, or a code from another
   system, that UCUM knows converts, as code `min` from another system equals
   `240 's'`. FHIR R4/R5 and fhirpath.js do not convert these, and the FHIR R6

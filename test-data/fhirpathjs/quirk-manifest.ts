@@ -220,12 +220,6 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
     ],
   },
   {
-    name: 'plural-unit-rendering',
-    evidence:
-      'fhirpath.js prints "180 hours"; this engine prints the canonical singular calendar keyword. Both spellings parse back identically.',
-    keys: ['6.6_math.yaml||1 year + 6 months', '6.6_math.yaml||12 hours + 7 days', '6.6_math.yaml||7 days + 12 hours'],
-  },
-  {
     name: 'lenient-invalid-json-unescape',
     evidence:
       "unescape('json') on malformed content passes through in fhirpath.js; it is rejected here (no defined result in the spec).",

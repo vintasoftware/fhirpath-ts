@@ -555,8 +555,8 @@ class Analyzer {
       (inputType === undefined
         ? { types: undefined, single: undefined, ordered: true }
         : singleState(
-            (typeof inputType === 'string' ? [inputType] : [...new Set(inputType)]).map(
-              type => this.model?.resolveType(type) ?? type
+            (typeof inputType === 'string' ? [inputType] : [...new Set(inputType)]).map(type =>
+              resolveInputType(this.model, type)
             )
           ))
     this.customFunctions = new Map(
@@ -2121,4 +2121,33 @@ function boundedEditDistance(a: string, b: string, limit: number): number {
     }
   }
   return Math.min(previous[b.length] as number, limit + 1)
+}
+
+/**
+ * Resolve an analyzer `inputType` entry: a direct model type first, or a
+ * dotted element path through a contentReference (such as
+ * `Questionnaire.item.item` → `FHIR.Questionnaire.item`).
+ */
+function resolveInputType(model: ModelProvider | undefined, raw: string): string {
+  if (model === undefined) {
+    return raw
+  }
+  const direct = model.resolveType(raw)
+  if (direct !== undefined) {
+    return direct
+  }
+  const parts = raw.split('.')
+  if (parts.length < 2) {
+    return raw
+  }
+  let current = model.resolveType(parts[0] as string)
+  for (let i = 1; i < parts.length && current !== undefined; i++) {
+    const element = model.getElement(current, parts[i] as string)
+    if (element === undefined || element.types.length !== 1) {
+      return raw
+    }
+    const next = element.types[0] as string
+    current = model.resolveType(next) ?? next
+  }
+  return current ?? raw
 }

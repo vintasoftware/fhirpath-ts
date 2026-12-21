@@ -111,8 +111,8 @@ describe('cross-unit quantity semantics', () => {
     expect(evaluate("1 'm' + 20 'cm'")).toEqual([{ value: 120, unit: 'cm' }])
     expect(evaluate("20 'cm' + 1 'm'")).toEqual([{ value: 120, unit: 'cm' }])
     expect(evaluate("1 'kg' - 100 'g'")).toEqual([{ value: 900, unit: 'g' }])
-    expect(evaluate('1 year + 6 months')).toEqual([{ value: 18, unit: 'month' }])
-    expect(evaluate('1 week + 1 day')).toEqual([{ value: 8, unit: 'day' }])
+    expect(evaluate('1 year + 6 months')).toEqual([{ value: 18, unit: 'months' }])
+    expect(evaluate('1 week + 1 day')).toEqual([{ value: 8, unit: 'days' }])
     expect(evaluate("1 'mg' + 1 'bananas'")).toEqual([])
     expect(evaluate('1 year + 1 day')).toEqual([])
     // Calendar week-and-below are exact UCUM twins, so mixed addition converts.
