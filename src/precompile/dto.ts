@@ -11,12 +11,13 @@
 import {
   analyzeAstStates,
   type AnalyzeOptions,
+  type AnalyzerDiagnostic,
   type DeclaredFunction,
   type DeclaredVariable,
   type NodeStates,
   type SingleDeclaredFunction,
 } from '../analyzer/analyze.ts'
-import { type DtoExpression, forEachDtoExpression } from '../analyzer/analyze-dto.ts'
+import { checkDtoExpression, type DtoExpression, forEachDtoExpression } from '../analyzer/analyze-dto.ts'
 import { createCachedCompiler, type CustomFunction, type SingleCustomFunction } from '../api/compile.ts'
 import { columnFunctionTable, columnOrigin, type DtoClass, type DtoDefinition, dtoDefinition } from '../api/dto.ts'
 import { envCollection, normalizeEnvKeys } from '../engine/context.ts'
@@ -24,7 +25,6 @@ import type { SourceSpan } from '../errors.ts'
 import { functions as builtInFunctions } from '../functions/registry.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
-import { parse } from '../parser/parser.ts'
 import { canonicalFocusType, unsatisfiedInput } from '../values/type-compat.ts'
 import {
   FHIR_PRIMITIVE_TO_SYSTEM,
@@ -97,23 +97,34 @@ type Analyzed = {
 } & ({ ast: AstNode; states: Map<AstNode, NodeStates> } | { ast?: undefined; refusal: Refusal })
 
 /**
- * Analyzes one member. `reporter` names the analysis in a refusal: the
- * checker's, which `fhirpath-check` repeats, or the compiler's own reading of
- * the types JSON values have at run time.
+ * Analyzes one member with `checkDtoExpression`, the check `analyzeDto` runs.
+ * `reporter` names the analysis in a refusal: the checker's, which
+ * `fhirpath-check` repeats, or the compiler's own reading of the types JSON
+ * values have at run time. That second reading leaves out the declared column
+ * type, which describes the checker's types.
  */
-function analyzeMember(expression: DtoExpression, reporter: string): Analyzed {
-  let ast: AstNode
-  try {
-    ast = parse(expression.expression)
-  } catch (error) {
-    const result = { types: undefined, single: undefined, ordered: undefined }
-    return { expression, result, refusal: { reason: (error as Error).message, span: undefined } }
+function analyzeMember(
+  expression: DtoExpression,
+  reporter: 'the checker' | 'with the types JSON values have, the checker'
+): Analyzed {
+  const { column: _column, ...withoutColumn } = expression
+  const checked = checkDtoExpression(reporter === 'the checker' ? expression : withoutColumn)
+  const error = checked.diagnostics.find(diagnostic => diagnostic.severity === 'error')
+  if (checked.ast === undefined) {
+    // Only a syntax error leaves no tree; its message stands alone, as the parser's.
+    return {
+      expression,
+      result: checked.result,
+      refusal: { reason: (error as AnalyzerDiagnostic).message, span: undefined },
+    }
   }
-  const { diagnostics, result, states } = analyzeAstStates(ast, expression.options)
-  const error = diagnostics.find(diagnostic => diagnostic.severity === 'error')
   return error === undefined
-    ? { expression, result, ast, states }
-    : { expression, result, refusal: { reason: `${reporter} reports: ${error.message}`, span: error.span } }
+    ? { expression, result: checked.result, ast: checked.ast, states: checked.states as Map<AstNode, NodeStates> }
+    : {
+        expression,
+        result: checked.result,
+        refusal: { reason: `${reporter} reports: ${error.message}`, span: error.span },
+      }
 }
 
 /**

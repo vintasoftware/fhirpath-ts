@@ -30,6 +30,7 @@ import { columnSignature, criteriaSignature } from './column-signature.ts'
 import {
   type AnyExpression,
   COLUMN_FUNCTIONS,
+  COLUMN_VARS,
   type ColumnCustomFunction,
   type Compiler,
   type CustomFunction,
@@ -390,18 +391,7 @@ export class DtoBase<
     }
     // `required` is a claim about the input type; the recorded column is a plain one.
     const { required: _required, ...raw } = options as ColumnOptions & { required?: true }
-    const spec: ColumnSpec = {
-      path,
-      ...raw,
-      ...('choices' in raw &&
-        raw.choices !== undefined && {
-          choices: Array.isArray(raw.choices)
-            ? raw.choices.map(row => ({ ...(row as { code: string }) }))
-            : { ...raw.choices },
-        }),
-      ...('enum' in raw && raw.enum !== undefined && { enum: [...raw.enum] }),
-    } as ColumnSpec
-    return mark(this, spec)
+    return mark(this, { path, ...raw } as ColumnSpec)
   }
 
   /**
@@ -1214,6 +1204,7 @@ function columnFunction(
   functions: Record<string, CustomFunction>
 ): ColumnCustomFunction {
   const { fhirType, columnEnv: env } = dto
+  const vars = Object.freeze(Object.keys(dto.vars ?? {}))
   if ('test' in spec) {
     return Object.freeze({
       expression: compile(spec.test),
@@ -1221,6 +1212,7 @@ function columnFunction(
       signature: criteriaSignature(fhirType),
       ...(env !== undefined && { env }),
       [COLUMN_FUNCTIONS]: functions,
+      [COLUMN_VARS]: vars,
     })
   }
   const signature = columnSignature(spec, fhirType)
@@ -1229,6 +1221,7 @@ function columnFunction(
     ...(signature !== undefined && { signature }),
     ...(env !== undefined && { env }),
     [COLUMN_FUNCTIONS]: functions,
+    [COLUMN_VARS]: vars,
   })
 }
 

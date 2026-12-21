@@ -732,7 +732,7 @@ describe('DTO projection', () => {
     void NoTable
   })
 
-  it("snapshots a view's lookup tables when the class is defined", () => {
+  it("copies a view's lookup tables when the class first projects", () => {
     const labels: Record<string, string> = { final: 'Final' }
     const rows: { code: string; label: string }[] = [{ code: 'final', label: 'Final' }]
     const allowed: string[] = ['final']
@@ -747,7 +747,7 @@ describe('DTO projection', () => {
     }
     const expected = { fromRecord: 'Final', fromTable: 'Final', listed: 'final', text: 'Weight' }
     expect(Looked.from(weighed)).toEqual(expected)
-    // Mutating the caller's tables after the view is collected does not change later projections.
+    // Changing the caller's tables after the first projection does not change later ones.
     rows.length = 0
     allowed.length = 0
     delete labels['final']
@@ -1610,6 +1610,28 @@ describe('analyzeDto', () => {
         'prefixed()',
       ],
     ])
+  })
+
+  it('reports a call to a column that reads a callerEnv name the calling class does not declare', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class Region extends engine.defineDto('Patient', { callerEnv: { region: { type: 'string' } } }) {
+      region = this.column('%region', { type: 'string' })
+    }
+    const withRegion = engine.register(Region)
+    class Undeclared extends withRegion.defineView('Patient') {
+      where = this.column('region()')
+    }
+    class Declared extends withRegion.defineView('Patient', { callerEnv: { region: { type: 'string' } } }) {
+      where = this.column('region()')
+    }
+    expect(analyzeDto(Undeclared).map(f => [f.member, f.code, f.message])).toEqual([
+      [
+        'where',
+        'unknown-variable',
+        "Column 'region()' reads %region from its caller's env, which does not declare it; declare 'region' in the calling class's callerEnv",
+      ],
+    ])
+    expect(analyzeDto(Declared)).toEqual([])
   })
 
   it('leaves a column alone when the analyzer cannot see the result type', () => {

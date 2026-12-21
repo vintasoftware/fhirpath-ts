@@ -3,15 +3,20 @@ import { createCachedCompiler } from '../api/compile.ts'
 import { columnFunctionTable, type ColumnSpec, type DtoClass, type DtoDefinition, dtoDefinition } from '../api/dto.ts'
 import { bareEnvironmentName } from '../engine/context.ts'
 import type { ModelProvider } from '../model/provider.ts'
+import type { AstNode } from '../parser/ast.ts'
+import { parse } from '../parser/parser.ts'
 import type { FhirpathTypeDeclarations } from '../typed/infer.ts'
 import { valueKindOfTypeName } from '../values/type-compat.ts'
 import {
+  analyzeAstStates,
   analyzeExpressionDetailed,
   type AnalyzeOptions,
   type AnalyzerDiagnostic,
   type DeclaredFunction,
   type DeclaredVariable,
   type EvaluationValueOption,
+  type NodeStates,
+  type StaticState,
   withoutEvaluationValues,
 } from './analyze.ts'
 import {
@@ -112,26 +117,47 @@ export function analyzeEngineDtos(
  */
 export function analyzeDto(dto: DtoClass, options?: AnalyzeDtoOptions): DtoDiagnostic[] {
   const diagnostics: DtoDiagnostic[] = []
-  forEachDtoExpression(dto, options, ({ member, expression, column, options: perExpression }) => {
-    const { diagnostics: found, result } = analyzeExpressionDetailed(expression, perExpression)
+  forEachDtoExpression(dto, options, dtoExpression => {
+    const { diagnostics: found, result } = checkDtoExpression(dtoExpression)
     for (const diagnostic of found) {
-      diagnostics.push({ member, expression, ...diagnostic })
-    }
-    const mismatch = column === undefined ? undefined : declaredTypeMismatch(column, result.types, perExpression)
-    if (mismatch !== undefined) {
-      // The conflicting field declaration is outside the expression, so mark the whole expression.
-      diagnostics.push({
-        member,
-        expression,
-        severity: 'error',
-        code: 'column-type',
-        message: mismatch,
-        span: { start: 0, end: expression.length, line: 1, column: 1 },
-      })
+      diagnostics.push({ member: dtoExpression.member, expression: dtoExpression.expression, ...diagnostic })
     }
     return result
   })
   return diagnostics
+}
+
+/**
+ * What `analyzeDto` finds in one expression of a DTO: the analyzer's
+ * diagnostics, and a declared column type the result contradicts. The
+ * precompiler refuses a member on these same findings, so a build refuses
+ * what `fhirpath-check` reports. The node states come with an expression
+ * that parses.
+ */
+export function checkDtoExpression({ expression, column, options }: DtoExpression): {
+  diagnostics: AnalyzerDiagnostic[]
+  result: StaticState
+  ast?: AstNode
+  states?: Map<AstNode, NodeStates>
+} {
+  let ast: AstNode
+  try {
+    ast = parse(expression)
+  } catch {
+    return analyzeExpressionDetailed(expression, options)
+  }
+  const { diagnostics, result, states } = analyzeAstStates(ast, options)
+  const mismatch = column === undefined ? undefined : declaredTypeMismatch(column, result.types, options)
+  if (mismatch !== undefined) {
+    // The conflicting field declaration is outside the expression, so mark the whole expression.
+    diagnostics.push({
+      severity: 'error',
+      code: 'column-type',
+      message: mismatch,
+      span: { start: 0, end: expression.length, line: 1, column: 1 },
+    })
+  }
+  return { diagnostics, result, ast, states }
 }
 
 /** One expression of a DTO, with everything `analyzeDto` analyzes it with. */

@@ -253,7 +253,10 @@ DTO `vars` remain projection-only. A variable is evaluated against a row; a
 registered function call has a focus but no row.
 
 A called DTO column starts with no variables (`ownVariables`, set where a
-column carries its function table). Variables resolve before env, so a
+column carries its function table). The analyzer reports a name the column
+reads that the call does not bind, at the call; `COLUMN_VARS` lists the
+column's class vars so the message can tell a DTO var from a `callerEnv`
+name the caller must declare. Variables resolve before env, so a
 caller's `vars` or `defineVariable()` would otherwise hide the DTO's own env
 value that the column's type was inferred from, and give one declaration two
 answers. Engine-level expression functions keep seeing the caller's variables.
@@ -661,8 +664,9 @@ engine is in the output.
   gives (`System.String`, `System.Boolean`, `System.Integer`, and
   `System.Integer | System.Decimal` for a caller decimal), and a called DTO
   column yields what its body yields, not its `{ type }` or `{ enum }`. A
-  member the checker refuses keeps the checker's refusal, so the build refuses
-  what `fhirpath-check` reports. Datatype `callerEnv` declarations and
+  member the checker refuses keeps the checker's refusal: both run
+  `checkDtoExpression` in `src/analyzer/analyze-dto.ts`, so the build refuses
+  what `fhirpath-check` reports, a contradicted column type included. Datatype `callerEnv` declarations and
   mismatched owned `env` declarations stay refused. A native function's
   declared result stays a documented difference.
 - An empty focus runs the first declaration of a name, whatever the static
@@ -746,9 +750,10 @@ Each cache rests on one rule:
   (including a per-call expression function's `env`) are converted afresh on
   every call. `engine defaults` in `src/api/engine.test.ts` pins this.
 - `planFixedColumns` in `src/api/project.ts` plans every column of a DTO once
-  and reuses it across projections; `DtoBase.column()` copies `choices` and
-  `enum` when collecting the class, at its first use, which is when the
-  precompiled runtime plans it too.
+  and reuses it across projections. `columnShaper` in `src/api/column-shape.ts`
+  copies `choices` and `enum` when it plans a column, so both runtimes copy
+  them at a class's first projection; registering a class or naming it as a
+  `base` collects it without planning it.
 - `dtoEnv` in `src/api/dto.ts` reuses `envOverlay(columnEnv)` (which already
   layers the DTO's own env over the engine's) and layers any free per-call `env`
   keys under it, so projected rows and registered function calls always read the

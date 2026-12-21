@@ -995,7 +995,7 @@ describe('expressions the compiler refuses', () => {
     expect(decimalHelpers('Observation', 'value.ofType(Quantity).value.anything()')).toEqual(['decimals', 'numbers'])
   })
 
-  // The compiler's analysis is the checker's, so the refusal repeats what `analyzeDto` reports.
+  // The compiler refuses on the check `analyzeDto` runs (`checkDtoExpression`), so the refusal repeats what it reports.
   it.each(['%unbound', 'name.nope', "extension('http://example.org/a').valueString"])(
     'an error the checker reports: %s',
     expression => {
@@ -1007,6 +1007,30 @@ describe('expressions the compiler refuses', () => {
       )
     }
   )
+
+  it('a declared column type the checker reports as contradicted', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class Row extends engine.defineView('Patient') {
+      flag = this.column('gender', { type: 'boolean' })
+    }
+    const error = analyzeDto(Row).find(found => found.severity === 'error')
+    expect(error?.code).toBe('column-type')
+    expect(new DtoCompiler().compile(Row).unsupported.map(found => found.reason)).toEqual([
+      `the checker reports: ${error?.message}`,
+    ])
+  })
+
+  // A caller env `code` reaches a column as the System.String `toTypedValue` gives it, with no `id`.
+  it('an error only the types JSON values have show', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class Row extends engine.defineView('Patient', { callerEnv: { c: { type: 'code' } } }) {
+      value = this.column('%c.id', { collection: true })
+    }
+    expect(analyzeDto(Row)).toEqual([])
+    expect(new DtoCompiler().compile(Row).unsupported.map(found => found.reason)).toEqual([
+      "with the types JSON values have, the checker reports: Element 'id' is not defined on System.String",
+    ])
+  })
 
   it('names the class, the member, and the expression', () => {
     const { Row } = single('Patient', 'today()')(ENGINE)
@@ -2246,6 +2270,58 @@ describe('the precompiled runtime', () => {
     }
     expect(outcome(pair.precompiled.Row, weight)).toEqual({ known: false, site: 'engine', mark: 'before' })
     expect(outcome(pair.precompiled.Row, weight)).toEqual(outcome(pair.engine.Row, weight))
+  })
+
+  // A table is copied when a class plans its columns, at its first projection, on either runtime;
+  // registering the class or naming it as a base does not plan it.
+  it('copies choices and enum tables when a class first projects, as the engine does', () => {
+    interface Tables {
+      labels: Record<string, string>
+      rows: { code: string; label: string }[]
+      allowed: string[]
+    }
+    const given: { tables: Tables; register: () => void }[] = []
+    const pair = both(lib => {
+      const tables: Tables = {
+        labels: { final: 'Final' },
+        rows: [{ code: 'final', label: 'Final' }],
+        allowed: ['final'],
+      }
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model })
+      class Looked extends fp.defineView('Observation') {
+        fromRecord = this.column('status', { choices: tables.labels, default: 'none' })
+        fromTable = this.column('status', { choices: tables.rows, pick: 'label', default: 'none' })
+        listed = this.column('status', { enum: tables.allowed, default: 'none' })
+      }
+      class Sub extends fp.defineView('Observation', { base: Looked }) {
+        text = this.column('code.coding.display')
+      }
+      class Status extends fp.defineDto('Observation') {
+        status = this.column('status', { enum: tables.allowed, default: 'none' })
+      }
+      given.push({ tables, register: () => void fp.register(Status) })
+      return { Looked, Sub, Status }
+    })
+    const before = { fromRecord: 'Final', fromTable: 'Final', listed: 'final' }
+    for (const classes of [pair.engine, pair.precompiled]) {
+      expect(outcome(classes.Looked, weight)).toEqual(before)
+    }
+    for (const { tables, register } of given) {
+      register()
+      tables.labels['final'] = 'Changed'
+      ;(tables.rows[0] as { label: string }).label = 'Changed'
+      tables.allowed.length = 0
+    }
+    for (const classes of [pair.engine, pair.precompiled]) {
+      expect(outcome(classes.Looked, weight)).toEqual(before)
+      expect(outcome(classes.Sub, weight)).toEqual({
+        fromRecord: 'Changed',
+        fromTable: 'Changed',
+        listed: 'none',
+        text: 'Body weight',
+      })
+      expect(outcome(classes.Status, weight)).toEqual({ status: 'none' })
+    }
   })
 
   it('throws loudly on unsupported from() options and reserved env overrides', () => {

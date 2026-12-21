@@ -1334,9 +1334,11 @@ row, also when another column or var of the same DTO calls the column. A called
 column does not see its caller's variables either: a view's `vars` and the
 `defineVariable()` names of the calling expression cannot hide a name the
 column reads. `analyzeDto()` and `fhirpath-check` report a call to a column that
-reads a DTO var. A DTO's `env` is copied when the class is defined, as an
-engine's is, and its `choices` and `enum` tables when its columns are first
-read, at the class's first use.
+reads a DTO var. A column that reads a `callerEnv` name reads it from its
+caller's env, so a class that calls the column declares that name in its own
+`callerEnv` (or binds it in its `env`); the checker reports the call otherwise.
+A DTO's `env` is copied when the class is defined, as an engine's is, and its
+`choices` and `enum` tables when the class first projects.
 
 ### Inheritance and shared columns
 
