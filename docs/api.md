@@ -15,7 +15,6 @@ common behavior that affects application code.
 | `fhirpath-ts/sdc` | SDC `%questionnaire`, `%qitem`, and item contexts |
 | `fhirpath-ts/medplum` | Terminology provider and reference resolver over a Medplum client |
 | `fhirpath-ts/vite` | Build plugin that compiles DTO columns to JavaScript; see [Precompiled DTOs](precompiled-dtos.md) |
-| `fhirpath-ts/precompiled` | The runtime compiled DTO modules import; the plugin adds the import |
 
 Use the bound R4 engine for most application code:
 
@@ -26,7 +25,10 @@ r4.evaluate('Patient.name.given', patient)
 r4.first('Patient.name.family', patient)
 ```
 
-Create an engine when the application needs its own defaults:
+Create an engine when the application needs its own defaults. Defaults (`env`,
+`vars`, `functions`, and their signatures) are snapshotted and frozen when the
+engine is constructed, so mutating the passed-in objects later has no effect;
+pass per-call options or build a new engine for dynamic values:
 
 ```ts
 import { FhirPathEngine } from 'fhirpath-ts'
@@ -1329,7 +1331,9 @@ not travel with a registered function call, which has a focus but no projection
 row, also when another column or var of the same DTO calls the column. A called
 column does not see its caller's variables either: a view's `vars` and the
 `defineVariable()` names of the calling expression cannot hide a name the
-column reads.
+column reads. `analyzeDto()` and `fhirpath-check` report a call to a column that
+reads a DTO var. A DTO's `env`, `choices`, and `enum` tables are snapshotted
+when the class is defined.
 
 ### Inheritance and shared columns
 

@@ -42,9 +42,9 @@ export class MedicationRequestDTO extends withConcepts.defineDto('MedicationRequ
   )
 
   // combine() is outside TypeScript inference, so the column declares its type.
+  // prettier-ignore
   doseText = this.column(
-    'dosageInstruction.first().doseAndRate.first().dose.ofType(Quantity)' +
-      ".select(value.toString().combine((unit | code).first()).join(' '))",
+    "dosageInstruction.first().doseAndRate.first().dose.ofType(Quantity).select(value.toString().combine((unit | code).first()).join(' '))",
     { type: 'string' }
   )
 
@@ -80,8 +80,8 @@ const INTERPRETATION_CHOICES: ({ code: string } & LabBadge)[] = [
 ]
 
 /**
- * Fallback badge per report workflow status when there's no interpretation. Carries
- * flagged: false so reportBadge() can return a row from either table as-is.
+ * Fallback badge per report workflow status when there's no interpretation,
+ * plus the two order-only states for orders without a report yet.
  */
 const REPORT_STATUS_CHOICES: ({ code: string } & LabBadge)[] = [
   { code: 'registered', label: 'Ordered', tone: 'info', flagged: false },
@@ -93,13 +93,17 @@ const REPORT_STATUS_CHOICES: ({ code: string } & LabBadge)[] = [
   { code: 'appended', label: 'Amended', tone: 'neutral', flagged: false },
 ]
 
-// The badge tables belong to this DTO: its columns read them, projected or
-// called, and no other expression on the engine can see them.
+const LAB_BADGE_CHOICES: ({ code: string } & LabBadge)[] = [
+  ...INTERPRETATION_CHOICES,
+  ...REPORT_STATUS_CHOICES,
+  { code: 'waiting', label: 'Waiting', tone: 'warning', flagged: false },
+  { code: 'cancelled', label: 'Cancelled', tone: 'neutral', flagged: false },
+]
+
 export class DiagnosticReportDTO extends base.defineDto('DiagnosticReport', {
   env: {
     hgInterpretation: HG_INTERPRETATION,
-    interpretationChoices: INTERPRETATION_CHOICES,
-    reportStatusChoices: REPORT_STATUS_CHOICES,
+    interpretationCodes: INTERPRETATION_CHOICES.map(row => row.code),
   },
 }) {
   interpretation = this.column(
@@ -107,17 +111,10 @@ export class DiagnosticReportDTO extends base.defineDto('DiagnosticReport', {
   )
 
   /**
-   * The report's badge row: the interpretation row when the Health Gorilla
-   * extension carries one (only those can flag), else the workflow-status row.
-   * Inside `where()` the focus is the table row being scanned, so the body first
-   * saves its own input as %r to keep the report reachable by name. The row
-   * objects stay `unknown` to TypeScript, since the body calls a column of this
-   * same class; the lab rows read their fields through `%badge`.
+   * The report's badge code: a known Health Gorilla interpretation code (only
+   * those can flag), else the workflow status.
    */
-  reportBadge = this.column(
-    "defineVariable('r')" +
-      '.select((%interpretationChoices.where(code = %r.interpretation()) | %reportStatusChoices.where(code = %r.status)).first())'
-  )
+  badgeCode = this.column('(interpretation().where($this in %interpretationCodes) | status).first()')
 }
 
 // One engine for every mapper, module-level so its parse cache warms once per bundle.
@@ -155,22 +152,17 @@ function keyedRow<const Root extends FhirTypeName, const Options extends DtoOpti
   return KeyedRow
 }
 
-/** The badge columns every lab row renders, reading the per-row %badge binding. */
+/** The badge columns every lab row renders, decoding the per-row %badgeCode binding. */
 function badgedRow<const Root extends FhirTypeName, const Options extends DtoOptions = DtoOptions>(
   fhirType: Root,
   options?: Options
 ): BadgedRowClass<Root, Options> {
   class BadgedRow extends keyedRow(fhirType, options) {
-    statusLabel = this.column('%badge.label', { type: 'string', default: 'Result' })
+    statusLabel = this.column('%badgeCode', { choices: LAB_BADGE_CHOICES, pick: 'label', default: 'Result' })
 
-    // The badge tables only hold StatusTone values; `enum` types the column as
-    // that union and drops anything else, so `default` catches the unexpected.
-    tone = this.column('%badge.tone', {
-      enum: ['info', 'success', 'warning', 'danger', 'neutral'],
-      default: 'neutral',
-    })
+    tone = this.column('%badgeCode', { choices: LAB_BADGE_CHOICES, pick: 'tone', default: 'neutral' })
 
-    flagged = this.column('%badge.flagged', { type: 'boolean', default: false })
+    flagged = this.column('%badgeCode', { choices: LAB_BADGE_CHOICES, pick: 'flagged', default: false })
   }
   return BadgedRow
 }
@@ -224,10 +216,9 @@ export class HeightRow extends ObservationRow {
 export class MedicationRow extends keyedRow('MedicationRequest') {
   name = this.column('medicationName()', { default: 'Medication' })
 
+  // prettier-ignore
   group = this.column(
-    'iif(dosageInstruction.first()' +
-      '.select(asNeeded.ofType(boolean) = true or asNeeded.ofType(CodeableConcept).exists())' +
-      ", 'asNeeded', 'continuous')",
+    "iif(dosageInstruction.first().select(asNeeded.ofType(boolean) = true or asNeeded.ofType(CodeableConcept).exists()), 'asNeeded', 'continuous')",
     { enum: ['asNeeded', 'continuous'], default: 'continuous' }
   )
 }
@@ -322,32 +313,23 @@ export class ProblemRow extends keyedRow('Condition') {
 }
 
 /** The Lab History view-model row; the report itself carries the badge. */
-export class LabRow extends badgedRow('DiagnosticReport', { vars: { badge: 'reportBadge()' } }) {
+export class LabRow extends badgedRow('DiagnosticReport', { vars: { badgeCode: 'badgeCode()' } }) {
   name = this.column('code.displayText()', { default: 'Lab result' })
 
   date = this.column('(effective.ofType(dateTime) | issued).first().toString()', { default: '' })
 }
 
 /**
- * The Lab Results view-model row, one per order. `%report` joins the
- * order→report table passed per call (a linear where() scan, fine at portal
- * list sizes). `%badge` is the report's badge when one exists, else the order's
- * own state — a revoked order will never produce results, so it is cancelled
- * rather than waiting.
+ * The Lab Results view-model row, one per order. `%report` is the matching
+ * DiagnosticReport passed per call, typed so every path through it is checked.
+ * `%badgeCode` comes from the report when one exists, else the order's own
+ * state — a revoked order will never produce results, so it is cancelled rather
+ * than waiting.
  */
 export class LabResultRow extends badgedRow('ServiceRequest', {
-  // Badges for a lab order no table row can describe, because there is no report to read.
-  env: {
-    waitingBadge: { label: 'Waiting', tone: 'warning', flagged: false } satisfies LabBadge,
-    cancelledBadge: { label: 'Cancelled', tone: 'neutral', flagged: false } satisfies LabBadge,
-  },
-  // mapLabResults passes the order→report table per call, so the DTO declares
-  // the name rather than owning the data.
-  callerEnv: ['reports'],
+  callerEnv: { report: { type: 'DiagnosticReport' } },
   vars: {
-    report: '%reports.where(orderId = %context.id).report',
-    badge:
-      "iif(%report.exists(), %report.reportBadge(), iif(%context.status = 'revoked', %cancelledBadge, %waitingBadge))",
+    badgeCode: "iif(%report.exists(), %report.badgeCode(), iif(status = 'revoked', 'cancelled', 'waiting'))",
   },
 }) {
   // The ordered test names joined with commas; a blank join is dropped so the
@@ -358,8 +340,6 @@ export class LabResultRow extends badgedRow('ServiceRequest', {
   )
 
   // An order with no report shows its order date instead of a result date.
-  // One literal (not a `+` concatenation): TypeScript types concatenation as
-  // plain `string`, which would put the expression outside the inference subset.
   date = this.column(
     '(%report.effective.ofType(dateTime) | %report.issued | authoredOn | occurrence.ofType(dateTime)).first().toString()',
     { default: null }
@@ -367,5 +347,5 @@ export class LabResultRow extends badgedRow('ServiceRequest', {
 
   orderedBy = this.column('requester.display', { default: null })
 
-  reportId = this.column('%report.where(presentedForm.exists()).id', { type: 'string', default: null })
+  reportId = this.column('%report.where(presentedForm.exists()).id', { default: null })
 }

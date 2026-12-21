@@ -51,6 +51,14 @@ describe('static analysis', () => {
     expect(output, output).toMatch(/analyzed 13 DTO\(s\) from 1 module\(s\)/)
     expect(result.status, output).toBe(0)
   })
+
+  it('every DTO and view in dogfood compiles with the precompile plugin', async () => {
+    const root = fileURLToPath(new URL('..', import.meta.url))
+    const { precompileDtoModules } = await import('../src/precompile/modules.ts')
+    const compiled = await precompileDtoModules(['dogfood/patient-view.dto.ts'], root)
+    expect(compiled.unsupported).toEqual([])
+    expect(compiled.classes).toHaveLength(13)
+  })
 })
 
 describe('mapVitals', () => {

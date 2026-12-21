@@ -572,13 +572,16 @@ resolves to the package's `DtoBase`. This keeps an unrelated class's own
 ## Precompiled DTOs
 
 `src/precompile` runs in the build and may import the analyzer and the engine.
-`src/precompiled` is what the bundle runs. It imports only `errors.ts`,
-`api/bundle.ts`, `api/column-shape.ts`, `api/parse-fhir-json.ts`,
-`fhir/element-origin.ts` (for `isTypedValue`), and, for decimals,
-`values/json-numbers.ts` and `values/decimal.ts`; an import of the parser, the
-evaluator, the analyzer, or a model puts them back into every precompiled
-bundle. `src/precompile/vite.test.ts` builds a project with Vite and fails
-when the engine is in the output.
+`src/precompiled` is what the bundle runs. It is resolved internally by
+`fhirpath-ts/vite` via `virtual:fhirpath-ts/precompiled` (never exported as a
+public package subpath). It imports only `errors.ts`, `api/bundle.ts`,
+`api/column-shape.ts`, `api/parse-fhir-json.ts`, `fhir/element-origin.ts` (for
+`isTypedValue`), and, tree-shaken into their own helpers, `values/json-numbers.ts`,
+`values/decimal.ts`, `values/quantity.ts`, `values/ucum.ts`, `values/numeric.ts`,
+and `values/typed-value.ts`; an import of the parser, the evaluator, the
+analyzer, or a model puts them back into every precompiled bundle.
+`src/precompile/vite.test.ts` builds a project with Vite and fails when the
+engine is in the output.
 
 - The compiler emits JavaScript only for what the analyzer's per-node states
   (`analyzeAstStates`) prove equal to the engine on JSON input. Anything else
@@ -592,8 +595,9 @@ when the engine is in the output.
   Age, Duration, and SimpleQuantity are `Complex` to `valueKindOfTypeName`,
   and compared as JSON they would differ from the engine.
   Passing the text through is equal to the engine only while the engine
-  returns a temporal as its text was written: `Temporal.zeroOffset` keeps a
-  `+00:00` or `-00:00` offset, which would otherwise print as `Z`.
+  returns a temporal as its text was written: `zeroOffsets` in
+  `src/values/datetime.ts` keeps a `+00:00` or `-00:00` offset out of
+  `Temporal`'s public API, preserved via `rebuildTemporal`.
 - A decimal element is read as the engine reads it (`decimals` in
   `src/precompiled/helpers.ts`): the `Decimal` of the text `parseFhirJson()`
   kept, or else the JavaScript number, which equals the engine's `Decimal` of
@@ -644,16 +648,15 @@ when the engine is in the output.
   body only because of this check. A native function has no compiled body and
   keeps the engine's check alone.
 - The checker types some values from a declaration that the engine never
-  applies to JSON. A column's `type` or `enum` types a call to the column, but
-  the engine returns what the column's expression yields. `envTypes` and a
-  `callerEnv` declaration type an env name, but the engine types the value
-  itself (`toTypedValue`). So the compiler checks each declared type where it
-  enters. `host()` compiles a call to a column only when the declared type
-  covers what the expression yields. `external()` compiles an env name whose
-  value the class holds only when the value's type is within the declared
-  types; for a caller's env name it has the declaration alone, which must be a
-  resource type or a type in `JSON_SYSTEM_TYPES`. A native function's declared
-  result stays a documented difference.
+  applies to JSON. `analyzeForCodegen` in `src/precompile/dto.ts` maps
+  `callerEnv` and `envTypes` FHIR primitive declarations to their actual JSON
+  runtime types (`System.String`, `System.Boolean`, `System.Integer`, and
+  `System.Integer | System.Decimal` for caller decimals) and substitutes each
+  registered DTO column's actual analyzed body result types for its declared
+  `{ type }` / `{ enum }`, so `{ type: 'string' }` works naturally while keeping
+  soundness on `ofType()`. Datatype `callerEnv` declarations and mismatched
+  owned `env` declarations stay refused. A native function's declared result
+  stays a documented difference.
 - An empty focus runs the first declaration of a name, whatever the static
   types select, so `host()` also compiles a call only when the call's types
   cover what that declaration yields.
@@ -713,45 +716,26 @@ when the engine is in the output.
 
 ## Evaluation caches
 
-Evaluation keeps work across calls, keyed by object identity. Keep only what
-is derived from something that cannot change: a record the engine or a DTO
-definition built, an expression's text, or a primitive value. Read what a
-caller still owns when it is used, so a change to it takes effect on the next
-call. Each cache rests on one rule:
+Evaluation keeps work across calls, keyed by object identity of snapshotted
+records. Engine defaults and DTO definitions are snapshotted and frozen once at
+construction/definition time (`snapshotEnv`, `snapshotFunctions`,
+`snapshotRecord` in `src/api/compile.ts`), while per-call options are never
+cached and are read afresh on every call. Each cache rests on one rule:
 
-- `fixRecord` in `src/api/compile.ts` freezes the `functions` and `vars`
-  records the engine builds (its defaults and each DTO's tables), and context
-  factories keep the tables and var plans derived from them. Those tables hold
-  the parsed body and input types of a function declared with an `expression`,
-  and the members of an overload set, so `fixFunctions` replaces each one in
-  the engine's defaults with a frozen copy, its `signature` copied and frozen
-  with it. The analyzer reads that same copy through `engine.defaults`, so the
-  two agree on its body and input types. A table keyed by the caller's
-  declaration reads an engine's copy through `declarationOf`, as `columnOrigin`
-  does for a registered DTO's columns. The record an `env` names stays the
-  caller's and is the one exception to reading it when used: it is converted
-  the first time any evaluation uses that record, on any engine or call
-  (`envOverlay` keys the table by the record), and that table is kept, while
-  strict evaluation analyzes the body against the record as it is at that
-  call.
-  A native function stays the caller's object: `declaredInputTypes` and the
-  call read its input types and its `fn` every time, so a replaced `fn`, such
-  as a test spy, runs. A record a caller passes per call is read afresh on
+- `FhirPathEngine` snapshots and freezes its `defaults` (`env`, `vars`,
+  `functions`, plus each custom function's `signature`, local `env`, and
+  `overloads`; internal DTO `columnFunction`s are already frozen and keep their
+  identity for `columnOrigin`). `ContextFactory` caches derived `env`,
+  `functions`, and `vars` tables only for records marked fixed; per-call records
+  (including a per-call expression function's `env`) are converted afresh on
   every call. `engine defaults` in `src/api/engine.test.ts` pins this.
-- `planFixedColumns` in `src/api/project.ts` keeps the plan of a DTO column,
-  except a column with a `choices` table or an `enum` list. Planning indexes
-  that table and checks `pick` against it, and the caller owns the table, so
-  such a column is planned on every call. "reads a view's lookup tables on
-  every call" in `src/api/dto.test.ts` pins this.
-- `dtoEnv` in `src/api/dto.ts` lays a DTO's env over the engine's and the
-  call's without merging records, and gives the names and values that
-  `dtoCallOptions` and the engine's merge give. It converts the definition's
-  record once and reads the engine's and the call's records on every call. A
-  definition value that is an object is converted again on every projection.
-  `FhirPathEngine.dtoOptions` takes the merge itself for call `functions` or
-  `vars`, strict evaluation, and `%%` keys. `src/api/dto-env.test.ts` pins
-  this. A column called as a function is the `env` exception above: it reads
-  the record as `envOverlay` converted it the first time.
+- `planFixedColumns` in `src/api/project.ts` plans every column of a DTO once
+  and reuses it across projections; `DtoBase.column()` snapshots `choices` and
+  `enum` when collecting the class.
+- `dtoEnv` in `src/api/dto.ts` reuses `envOverlay(columnEnv)` (which already
+  layers the DTO's own env over the engine's) and layers any free per-call `env`
+  keys under it, so projected rows and registered function calls always read the
+  exact same table. `src/api/dto-env.test.ts` pins this.
 - `scopeFor` in `src/engine/context.ts` gives an operand or argument its own
   defineVariable() scope only when `definesVariables` finds a
   `defineVariable()` call under it. A function that writes `context.variables`

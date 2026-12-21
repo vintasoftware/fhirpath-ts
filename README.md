@@ -109,20 +109,23 @@ Views can live anywhere; each imports that engine and extends its `defineView()`
 DTO against its engine. See [Engines and file layout](docs/api.md#engines-and-file-layout)
 and [DTO discovery](docs/static-checking.md#dto-discovery).
 
-For a browser bundle, the `fhirpath-ts/vite` plugin compiles those modules'
+For a browser bundle, the `fhirpath-ts/vite` plugin compiles DTO and view
 columns to JavaScript at build time. The bundle then carries a runtime of about
-3 KiB compressed and leaves out the engine and the R4 model, about 84 KiB, and
-rows project several times faster:
+3 KiB compressed (plus ~4–5 KiB if a column uses UCUM `toQuantity()`) and leaves
+out the engine and the R4 model, about 84 KiB, while projecting rows several
+times faster:
 
 ```ts
 import { precompileDtos } from 'fhirpath-ts/vite'
 
 export default defineConfig({
-  plugins: [precompileDtos({ dtos: 'src/**/*.dto.ts' })],
+  plugins: [precompileDtos()],
 })
 ```
 
-See [Precompiled DTOs](docs/precompiled-dtos.md) for what compiles and how a
+By default `precompileDtos()` matches `**/*.dto.ts`, like `fhirpath-check`; pass
+`dtos` when views or the engine live in other modules. See
+[Precompiled DTOs](docs/precompiled-dtos.md) for what compiles and how a
 compiled column differs from the engine.
 
 ## Usage recipes

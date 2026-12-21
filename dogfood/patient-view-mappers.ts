@@ -190,6 +190,9 @@ export function mapLabResults(
   orders: ServiceRequest[],
   reportsByOrderId: Map<string, DiagnosticReport>
 ): LabResultView[] {
-  const reports = [...reportsByOrderId].map(([orderId, report]) => ({ orderId, report }))
-  return fp.project(orders.filter(isTopLevelOrder), LabResultRow, { env: { reports } })
+  return orders.filter(isTopLevelOrder).map(order =>
+    fp.project(order, LabResultRow, {
+      env: { report: order.id !== undefined ? reportsByOrderId.get(order.id) : undefined },
+    })
+  )
 }
