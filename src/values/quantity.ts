@@ -304,12 +304,27 @@ export function quantitiesEquivalent(a: QuantityValue, b: QuantityValue): boolea
     return false
   }
   const factorOrder = canonicalA.factor.compare(canonicalB.factor)
-  // On equal granularity (e.g. K vs Cel), convert into the offset unit so its
-  // fractional offset (.15) does not add artificial precision to the other value.
-  const aIsCoarser = factorOrder > 0 || (factorOrder === 0 && canonicalA.offset !== undefined)
-  const [valueA, valueB] = aIsCoarser
-    ? [ucumA.value, fromBase(toBase(ucumB.value, canonicalB), canonicalA)]
-    : [fromBase(toBase(ucumA.value, canonicalA), canonicalB), ucumB.value]
+  if (factorOrder === 0) {
+    if (canonicalA.offset === undefined && canonicalB.offset === undefined) {
+      return ucumA.value.equivalent(ucumB.value)
+    }
+    const scaleA = ucumA.value.trimTrailingZeros().scale
+    const scaleB = ucumB.value.trimTrailingZeros().scale
+    const scale = Math.min(scaleA, scaleB)
+    // Both units have the same step size; convert the higher-precision operand
+    // into the lower-precision operand's unit so the less-precise value keeps
+    // its original rounding bin without offset drift (.15 / .67), and break
+    // equal-precision ties symmetrically by converting into the offset unit.
+    const keepA = scaleA < scaleB || (scaleA === scaleB && canonicalA.offset !== undefined)
+    const [valueA, valueB] = keepA
+      ? [ucumA.value, fromBase(toBase(ucumB.value, canonicalB), canonicalA)]
+      : [fromBase(toBase(ucumA.value, canonicalA), canonicalB), ucumB.value]
+    return valueA.round(scale).equals(valueB.round(scale))
+  }
+  const [valueA, valueB] =
+    factorOrder > 0
+      ? [ucumA.value, fromBase(toBase(ucumB.value, canonicalB), canonicalA)]
+      : [fromBase(toBase(ucumA.value, canonicalA), canonicalB), ucumB.value]
   return valueA.equivalent(valueB)
 }
 

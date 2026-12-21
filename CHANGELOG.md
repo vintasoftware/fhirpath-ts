@@ -137,8 +137,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   any item pair is `false`, even after an empty pair (FHIRPath 3.0.0 `= (Equals)`).
 - Decimal equivalence (`~`, `!~`) ignores trailing zeroes in determining
   precision (including numbers inside complex values), and quantity equivalence
-  converts to the least granular unit before comparing (with symmetric `K`/`Cel`
-  tie-breaking).
+  converts to the least granular unit before comparing (converting into the
+  less precise operand's unit on equal-granularity offset pairs such as
+  `K`/`Cel` and `[degR]`/`[degF]`).
 - `round()` with an empty precision argument (`1.5.round({})`) defaults to 0
   decimal places instead of throwing a type error.
 - UCUM units `Hz` (prefixable) and `[degR]` are recognized in quantity

@@ -1,15 +1,14 @@
 /**
  * Checks upstream release and specification drift for the weekly drift-watch
  * workflow. Reads pinned/targeted versions from test-data/upstream.json and
- * package.json / pnpm-lock.yaml, writes a markdown summary to stdout and
- * $GITHUB_STEP_SUMMARY (when set), and exits non-zero when a newer release
- * requires attention.
+ * pnpm-lock.yaml, writes a markdown summary to stdout and $GITHUB_STEP_SUMMARY
+ * (when set), and exits non-zero when a newer release requires attention.
  *
  * Usage:
  *   node scripts/check-upstream-drift.ts fhirpathjs-release
  *   node scripts/check-upstream-drift.ts fhirpath-spec
  */
-import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import { compareSemver, fetchJson, parseSemver, readUpstreamManifest, REPO_ROOT } from './test-corpus-utils.ts'
@@ -24,22 +23,13 @@ function reportSummary(lines: string[]): void {
 }
 
 function readTestedFhirpathJsVersion(): string {
-  const installedPkg = resolve(REPO_ROOT, 'node_modules/fhirpath/package.json')
-  if (existsSync(installedPkg)) {
-    const pkg = JSON.parse(readFileSync(installedPkg, 'utf8')) as { version?: string }
-    if (pkg.version !== undefined) {
-      return pkg.version
-    }
-  }
   const lockfilePath = resolve(REPO_ROOT, 'pnpm-lock.yaml')
-  if (existsSync(lockfilePath)) {
-    const lockfile = readFileSync(lockfilePath, 'utf8')
-    const match = /^\s+fhirpath:\s*\n\s+specifier:[^\n]*\n\s+version:\s*([^\s(]+)/m.exec(lockfile)
-    if (match?.[1] !== undefined) {
-      return match[1]
-    }
+  const lockfile = readFileSync(lockfilePath, 'utf8')
+  const match = /^\s+fhirpath:\s*\r?\n\s+specifier:[^\r\n]*\r?\n\s+version:\s*([^\s(]+)/m.exec(lockfile)
+  if (match?.[1] === undefined) {
+    throw new Error(`Could not find locked fhirpath version in ${lockfilePath}`)
   }
-  return readUpstreamManifest().fhirpathJs.tag
+  return match[1]
 }
 
 async function checkFhirpathJsRelease(): Promise<void> {
@@ -59,7 +49,7 @@ async function checkFhirpathJsRelease(): Promise<void> {
 
   if (diff > 0) {
     lines.push(
-      `Newer \`fhirpath\` release available on npm (\`${testedVersion}\` -> \`${latestVersion}\`). Bump the \`fhirpath\` devDependency, re-vendor \`test-data/fhirpathjs/\` with \`node scripts/convert-fhirpathjs-tests.ts\`, and triage differences.`
+      `Newer \`fhirpath\` release available on npm (\`${testedVersion}\` -> \`${latestVersion}\`). Bump the \`fhirpath\` devDependency, update \`test-data/upstream.json\`, re-vendor \`test-data/fhirpathjs/\` with \`node scripts/convert-fhirpathjs-tests.ts\`, and triage differences.`
     )
     reportSummary(lines)
     process.exitCode = 1
@@ -87,6 +77,10 @@ const NON_PUBLISHED_STATUSES = new Set(['ci-build', 'ballot', 'draft', 'preview'
 async function checkFhirpathSpec(): Promise<void> {
   const { spec } = readUpstreamManifest()
   const packageList = await fetchJson<PackageList>(spec.packageListUrl)
+
+  if (!Array.isArray(packageList.list)) {
+    throw new Error(`Unexpected package-list.json format from ${spec.packageListUrl}`)
+  }
 
   const newerPublished: PackageListEntry[] = []
   const newerBallots: PackageListEntry[] = []
@@ -118,11 +112,15 @@ async function checkFhirpathSpec(): Promise<void> {
     }
   }
 
+  if (latestPublished === undefined) {
+    throw new Error(`No published FHIRPath specification release found in ${spec.packageListUrl}`)
+  }
+
   const lines = [
     '## FHIRPath specification release check',
     '',
     `- **Targeted spec version:** \`${spec.version}\` (${spec.releasePath})`,
-    `- **Latest published version:** ${latestPublished === undefined ? 'none found' : `\`${latestPublished.version}\` (${latestPublished.status ?? 'published'}, ${latestPublished.date ?? 'n/a'})`}`,
+    `- **Latest published version:** \`${latestPublished.version}\` (${latestPublished.status ?? 'published'}, ${latestPublished.date ?? 'n/a'})`,
     '',
   ]
 
