@@ -63,6 +63,12 @@ export interface HostExpressionFunction {
    */
   functions?: NameTable<HostFunction>
   /**
+   * Start the body with no variables, where it would otherwise see the
+   * caller's. A DTO column sets it: its type was inferred from its DTO's own
+   * bindings, which a caller's `vars` or `defineVariable()` would hide.
+   */
+  ownVariables?: boolean
+  /**
    * Apply the criteria rule to the body's result, so the function always returns
    * exactly one Boolean. That rule is `criteriaBoolean`: singleton
    * evaluation, with an empty result read as false. It is what makes a DTO
@@ -527,21 +533,22 @@ function topAncestor(value: TypedValue): TypedValue {
 /**
  * The context an expression function's body runs in: `$this` bound to the
  * call's input, its own environment and functions laid over the caller's, and
- * a defineVariable() scope of its own. Existing variables still take priority
- * over the environment, because variable lookup happens first.
+ * a defineVariable() scope of its own. The scope sees the caller's variables,
+ * which take priority over the environment because variable lookup happens
+ * first, unless the function starts with no variables (`ownVariables`).
  */
 export function bodyContext(
   context: EvaluationContext,
   input: TypedValue[],
-  env: NameTable<TypedValue[]> | undefined,
-  functions: NameTable<HostFunction> | undefined
+  host: HostExpressionFunction
 ): EvaluationContext {
+  const { env, functions } = host
   return {
     ...context,
     env: env === undefined ? context.env : overlaid(context.env, env),
     functions: functions === undefined ? context.functions : overlaid(context.functions, functions),
     frame: { parent: context.frame, thisValue: input, index: undefined, total: undefined },
-    variables: new VariableScope(context.variables),
+    variables: host.ownVariables === true ? new VariableScope() : new VariableScope(context.variables),
   }
 }
 

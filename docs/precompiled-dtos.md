@@ -1,0 +1,265 @@
+# Precompiled DTOs
+
+A DTO or view column is a FHIRPath expression, so a browser bundle that
+projects DTOs carries the parser, the evaluator, and the R4 model: about 84 KiB
+compressed. The `fhirpath-ts/vite` plugin removes that cost from a production
+build. It compiles every column to JavaScript while the bundle is built, and
+points the DTO modules at a runtime of about 3 KiB compressed. The classes, the
+`from()` calls, and the projected rows stay the same.
+
+Compiled columns also run faster. A column navigates plain JSON directly, with
+the types the analyzer inferred, so projecting a row takes a fraction of the
+engine's time.
+
+## Setup
+
+Add the plugin to the Vite config, with the modules that construct the engine
+and declare the DTO and view classes:
+
+```ts
+import { precompileDtos } from 'fhirpath-ts/vite'
+import { defineConfig } from 'vite'
+
+export default defineConfig({
+  plugins: [precompileDtos({ dtos: 'src/**/*.dto.ts' })],
+})
+```
+
+The patterns must match:
+
+- the module that calls `new FhirPathEngine()`, or that imports `r4`;
+- every module that declares a DTO or view class the application projects, and
+  the bases and registered DTOs those classes use;
+- the module of a factory function that returns such classes.
+
+Every matched module reads the runtime in place of the engine, whether or not
+it declares a class.
+
+Each class must be exported from a matched module where it has a name at the
+top level: a class declaration or a variable. A class that a factory function
+returns is compiled under the variable the module assigns it to. A module that
+assigns an imported class to a variable of its own, as in
+`export const LegacyRow = PatientRow`, carries a second copy of that class's
+compiled columns; re-export the class with `export { PatientRow as LegacyRow }
+from` to avoid the copy.
+
+The plugin follows the Rollup plugin interface, so Rolldown and Rollup accept
+it too.
+
+The plugin imports the matched modules once per build, in a separate Node
+process, as the [`fhirpath-check` DTO scan](static-checking.md#dto-discovery)
+does. The same requirements apply: Node must be able to import the modules, and
+the project needs `typescript` installed.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `dtos` | required | Glob pattern or patterns of the DTO modules, relative to `cwd`. |
+| `cwd` | the build's working directory | The directory the patterns are relative to. |
+| `onUnsupported` | `'error'` | `'error'` fails the build and names each column that cannot be compiled. `'interpret'` warns and leaves every DTO module on the engine. |
+| `tests` | `false` | Also compile under Vitest, so a test suite runs the columns a production build ships. |
+
+The development server keeps the engine. Tests keep it too unless `tests` is
+set; a CI run with `tests: true` checks the compiled columns against the
+project's own DTO tests.
+
+## What a compiled module can use
+
+In a matched module, the imports from `fhirpath-ts` and `fhirpath-ts/r4` are
+read from `fhirpath-ts/precompiled`. That runtime has what DTO modules use:
+
+- `new FhirPathEngine(options)`, `r4`, and `r4Model`;
+- `engine.register()`, `engine.defineDto()`, and `engine.defineView()`;
+- a class's `from()`, with the `env` and `onRowError` options;
+- `engine.project(input, Class, options)` for a DTO or view class;
+- [`parseFhirJson()`](api.md#reading-fhir-json-text). A compiled column reads
+  the number text it keeps, as the engine does: a decimal written as `1.50`
+  prints as `1.50`, and digits a JavaScript number does not hold count in a
+  comparison.
+
+Every other engine method, such as `evaluate()` or `first()`, throws a
+`FhirPathTypeError` that names the method. Keep code that evaluates expressions
+directly in a module the patterns do not match, with its own engine import.
+That module then carries the engine into the bundle, so the saving applies to
+an application whose browser code reaches FHIRPath only through DTOs.
+
+## What compiles
+
+The compiler translates an expression only when the analyzer's types prove the
+JavaScript gives the engine's result. It covers:
+
+- navigation, choice elements, `ofType()`, indexers with an Integer literal,
+  and `extension(url)`;
+- `where`, `select`, `exists`, `all`, `empty`, `count`, `first`, `last`, `tail`,
+  `skip`, `take`, `single`, `distinct`, `combine`, `union`, `not`, `iif`, and
+  `defineVariable`;
+- `=`, `!=`, `and`, `or`, `xor`, `implies`, `|`, `in`, `contains`, `&`, string
+  `+`, and `<`, `>`, `<=`, `>=` between strings or between numbers;
+- `lower`, `upper`, `trim`, `length`, `startsWith`, `endsWith`, `contains`,
+  `substring`, `join`, and `toString()` of a string, Boolean, or number;
+- `$this`, `$index`, `%context`, `%resource`, `%rootResource`, `%rowIndex`,
+  `%rowTotal`, `%ucum`, `%sct`, `%loinc`, the `vs-` and `ext-` names, and the
+  class's `env`, `vars`, and `callerEnv`;
+- native host functions of the engine, and columns of registered DTOs. A
+  function that declares an input type, as every registered column does,
+  compiles on a focus that can hold only that type; narrow a choice element
+  with `ofType()` first, as in `value.ofType(Quantity).text()`. A column
+  compiles on its DTO's root type and the types FHIR derives from it;
+- every column option: `collection`, `default`, `as`, `type`, `enum`,
+  `choices`, and `required`.
+
+A date, dateTime, time, or Quantity passes through navigation, filters, host
+functions, and results as its JSON value. So do the types FHIR derives from
+Quantity, such as Age, Duration, and SimpleQuantity. The compiler refuses what
+would have to read one: comparison, arithmetic, `toString()`, `distinct()`,
+and a union of those values, and date, time, and quantity literals. A union
+that `first()` reads, as in `(a | b).first()`, compares nothing and compiles. It also refuses arithmetic on
+numbers, a decimal where FHIRPath takes an Integer, such as the count of
+`take()`, `is`, `as`, regular expression functions, and any other function not
+listed above.
+
+A type stands for its subtypes too. A column of a DTO rooted at `Element` is
+called on strings, dates, decimals, and Quantities, and only the data says
+which. The compiler refuses what would read how such a value is held: `id`,
+`extension`, and `extension(url)`, which a primitive keeps in its `_name`
+sibling, and comparison, `distinct()`, a union, and `toString()`. Root the DTO
+at the type its callers hold, such as `Quantity` or `HumanName`, and these
+compile. `ofType(string)` and `ofType(integer)` compile on a choice element,
+whose JSON key names the type. On another `string` or `integer` value they are
+refused: the engine does not keep a `code` or a `positiveInt` there.
+
+The engine also runs a column on another type of the same kind: a column of a
+`string` DTO on a `uri`, one of an `integer` DTO on a decimal, and either on
+what a function computes, which is a System value. So is a resource's `id`. A
+compiled column is built for the DTO's root type, so a build refuses those
+calls. Root the DTO at the type the call holds.
+
+A declaration tells the checker what a value is, and the engine does not apply
+it to JSON. A column's `type` or `enum` types a call to the column, while the
+engine returns what the column's expression yields. So a build refuses a call
+to a column whose declared type does not cover its expression, such as
+`{ type: 'string' }` on `status.upper()`, which yields a `System.String`. Drop
+the option, or declare a type that covers the expression: `{ type: 'string' }`
+on `gender` compiles, because a code is a string. `envTypes` and a `callerEnv`
+declaration type an env name, while the engine types the value itself: a
+string, a Boolean, and a whole number as `System.String`, `System.Boolean`, and
+`System.Integer`, an object with a `resourceType` as that resource, and any
+other object as no type. An env value the class holds compiles when it has the
+type its declaration names, as `1` declared `System.Integer` does. A build sees
+only the declaration of a caller's env name. It compiles one declared as a
+resource type, `System.String`, `System.Boolean`, or `System.Integer`, and
+refuses one declared as a datatype, a FHIR primitive such as `string`, or
+`System.Decimal`, which a whole number does not match.
+
+When two registered DTOs have a column of the same name, the focus type picks
+the one a call runs, and an empty focus runs the first one registered. A build
+refuses the call when that first column yields a type the picked one does not.
+
+The engine runs a called column with the caller's `%context`, `%resource`,
+`%rootResource`, and env, and a compiled column is built for its own class's.
+So a build refuses a call to another class's column, directly or through the
+columns it calls, that:
+
+- reads `%context`, `%resource`, or `%rootResource`, or a `callerEnv` name,
+  where the caller may give it a type outside the column's, such as a
+  `Patient` DTO's `%resource.id` called from an `Observation` view;
+- reads a `callerEnv` name that the calling class does not also take from its
+  caller;
+- binds a name with `defineVariable()` that the calling class's `env` binds,
+  which the engine refuses.
+
+A call from a class with the column's root, or a root FHIR derives from it,
+compiles: a `Resource` DTO's `%resource.id` runs on a `Patient` view.
+
+The engine keeps the names of the functions that are running and throws at a
+call to one of them. So a build refuses a call to a column named `label` that
+calls `label()` again, directly or through other columns: a column that calls
+itself, even where a base case would end the recursion, and a `Patient` DTO's
+`label` that calls a `HumanName` DTO's `label`. Projected, that `Patient`
+column is not a running function, and it compiles.
+
+A called column starts with no variables, so a build refuses a call to a column
+that reads its DTO's `vars`, also from the DTO's own columns and vars: the
+engine reports the variable as undefined there.
+
+A refused column fails the build with its class, field, and the reason:
+
+```text
+fhirpath-ts precompile: 1 expression(s) cannot be compiled:
+  PatientRow.age (src/patient.dto.ts): the compiler does not translate today()
+Rewrite them, or set onUnsupported: 'interpret' to keep the engine in the bundle.
+```
+
+Move that logic to a getter or a native host function, or set
+`onUnsupported: 'interpret'`. DTO classes share engines, so the modules compile
+together or not at all: one refused column leaves every module on the engine.
+
+## Differences from the engine
+
+A compiled column gives the engine's result for data that follows the model's
+types. These cases differ:
+
+- A build fails on an expression the strict checker rejects, such as an
+  unknown element. The engine reports those only under `strict: true`.
+- A typed `env` value, such as an `evaluateTyped()` result, is refused with
+  a `FhirPathTypeError` that names the variable. Pass JSON.
+- A value whose JSON type does not match its element's type, such as the text
+  `"2"` in an integer element, is read as it is. The engine types it from the
+  model first, so its result for such data can differ.
+- A number that an array holds directly is read as the JavaScript number,
+  where the array is an `env` value or what a native host function returns.
+  The engine reads the text that `parseFhirJson()` kept for it. A number in an
+  object of such an array reads the same on both.
+- A decimal too large for a JavaScript number, such as `1e999`, parses to
+  `Infinity`. The engine gives that value no type: its `toString()` is empty
+  and it equals nothing. A compiled column reads it as the number.
+- A datatype DTO's own `from()` reads its subject without the model on the
+  engine: the subject has no type there and its elements are System values. So
+  `$this.ofType(HumanName)` is empty and `family.ofType(System.String)` keeps
+  the name, where a compiled column reads the model's types and answers the
+  other way. A whole number in a decimal element is an Integer there, and `-0`
+  stays `-0`; a compiled column reads the element as the model's decimal, which
+  has no negative zero, and gives `0`. A view, and a call to the DTO's column,
+  give the model's answers on both.
+- An element that has only its `_name` sibling, with no value, is absent. The
+  engine reads it as a valueless primitive that carries extensions.
+- A view on an abstract type such as `Resource` projects a subject whose
+  `resourceType` the model does not define. The engine refuses that subject.
+- A native host function must return what its `signature.result` declares,
+  because the compiler reads the declared type.
+- `from()` reads `env` and `onRowError` only. The other evaluation options,
+  such as `strict`, `now`, and `trace`, have no effect.
+- A per-call `env` cannot replace `%context`, `%resource`, or `%rootResource`.
+
+## How it works
+
+For each exported class, the plugin's worker analyzes every `vars` expression
+and column with the options `analyzeDto()` gives it, compiles it, and returns
+the source to append to each module that binds the class. For a view with the
+column
+`family = this.column("name.where(use = 'official').first().family")`:
+
+```js
+import { defineCompiled as $fp_defineCompiled, equalTo as $fp_equalTo, nav as $fp_nav } from 'fhirpath-ts/precompiled'
+
+$fp_defineCompiled(PatientRow, $ => {
+  const E = $.e, F = $.f
+  return {
+    root: { resource: true, only: [] },
+    columns: {
+      family: (a, c) =>
+        $fp_nav(
+          $fp_nav(a, 'name')
+            .filter(x1 => $fp_equalTo($fp_nav([x1], 'use'), 'official') === true)
+            .slice(0, 1),
+          'family'
+        ),
+    },
+  }
+})
+```
+
+`a` is the subject as a collection, and `c` holds the row's variables. `E` and
+`F` are the engine's `env` values and functions, read when the class first
+projects. A bundler drops the helpers no column imports; a column that reads a
+decimal element imports the engine's `Decimal` class, about 1 KiB compressed. A
+class with a `base` holds only the columns that differ from the base's.

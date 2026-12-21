@@ -202,6 +202,34 @@ describe('FhirPathEngine.evaluate', () => {
     expect(r4.evaluate('Patient.name.given.plain()', masked, { functions: { plain } })).toEqual([2])
   })
 
+  it('returns a zero UTC offset as the data writes it', () => {
+    const timed: Observation = {
+      ...observation,
+      effectiveDateTime: '2026-01-15T12:00:00+00:00',
+      issued: '2026-01-15T12:00:00.120-00:00',
+      meta: { lastUpdated: '2026-01-15T12:00:00.000Z' },
+    }
+    expect(r4.evaluate('Observation.effective', timed)).toEqual(['2026-01-15T12:00:00+00:00'])
+    expect(r4.evaluate('Observation.issued', timed)).toEqual(['2026-01-15T12:00:00.120-00:00'])
+    expect(r4.evaluate('Observation.meta.lastUpdated', timed)).toEqual(['2026-01-15T12:00:00.000Z'])
+    expect(r4.evaluate('Observation.issued.toString()', timed)).toEqual(['2026-01-15T12:00:00.120-00:00'])
+    // The spelling is text only: the three name the same instant.
+    expect(r4.evaluate('Observation.effective = @2026-01-15T12:00:00Z', timed)).toEqual([true])
+    expect(r4.evaluate('(Observation.issued | @2026-01-15T12:00:00.120Z).count()', timed)).toEqual([1])
+    // A value computed from one keeps its offset as written, as any other offset is kept.
+    expect(r4.evaluate('Observation.effective + 1 day', timed)).toEqual(['2026-01-16T12:00:00+00:00'])
+    expect(r4.evaluate('Observation.effective.lowBoundary()', timed)).toEqual(['2026-01-15T12:00:00.000+00:00'])
+
+    class TimedRow extends r4.defineView('Observation') {
+      effective = this.column('effective.ofType(dateTime)')
+      issued = this.column('issued')
+    }
+    expect({ ...TimedRow.from(timed) }).toEqual({
+      effective: '2026-01-15T12:00:00+00:00',
+      issued: '2026-01-15T12:00:00.120-00:00',
+    })
+  })
+
   it('keeps engine-only options out of the bound per-call defaults', () => {
     const engine = new FhirPathEngine({ model: r4Model, cacheSize: 10 })
     expect(engine.defaults).toEqual({ model: r4Model })

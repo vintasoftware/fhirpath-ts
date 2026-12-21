@@ -483,11 +483,27 @@ export function fixFunctions(functions: Record<string, CustomFunction>): Record<
   return fixRecord(functions)
 }
 
+/** The caller's declaration each engine-owned copy was made from (see `ownedFunction`). */
+const declarations = new WeakMap<object, object>()
+
+/**
+ * The declaration a function of an engine's `functions` was copied from, or the
+ * function itself when the engine keeps the caller's object. A table keyed by
+ * the caller's declaration, such as the one that records a DTO column's class,
+ * reads the engine's copy through this.
+ */
+export function declarationOf(fn: object): object {
+  return declarations.get(fn) ?? fn
+}
+
 function ownedFunction(fn: SingleCustomFunction): SingleCustomFunction {
-  if (!('expression' in fn)) {
+  // A copy is already frozen, so an engine derived from another keeps it.
+  if (!('expression' in fn) || declarations.has(fn)) {
     return fn
   }
-  return Object.freeze(fn.signature === undefined ? { ...fn } : { ...fn, signature: frozenCopy(fn.signature) })
+  const copy = Object.freeze(fn.signature === undefined ? { ...fn } : { ...fn, signature: frozenCopy(fn.signature) })
+  declarations.set(copy, fn)
+  return copy
 }
 
 /** A frozen deep copy of declaration data: plain objects, arrays, and primitives. */
@@ -656,7 +672,8 @@ function hostExpressionFunction(custom: ColumnCustomFunction): HostExpressionFun
     ast: typeof expression === 'string' ? parse(expression) : expression.ast,
     ...(inputTypes !== undefined && { inputTypes }),
     ...(custom.env !== undefined && { env: envOverlay(custom.env) }),
-    ...(functions !== undefined && { functions: functionsOverlay(functions) }),
+    // Only a DTO column carries its function table.
+    ...(functions !== undefined && { functions: functionsOverlay(functions), ownVariables: true }),
     ...(custom.criteria === true && { criteria: true }),
   }
 }

@@ -1176,7 +1176,7 @@ export type BuiltinExpDegradation = Assert<Equal<FhirpathResultIn<'Patient.name.
 export type BuiltinExpComposition = Assert<Equal<FhirpathResultIn<'(2.exp()).count()', 'opaque'>, number[]>>
 export type BuiltinExtensionFastSlowParity = Assert<FastSlowInferenceParity<"Patient.name.extension('x')", 'opaque'>>
 export type BuiltinExtensionPositive = Assert<
-  Equal<FhirpathResultIn<"Patient.name.extension('x')", 'opaque'>, unknown[]>
+  Equal<FhirpathResultIn<"Patient.name.extension('x')", 'opaque'>, R4TypeOf['Extension'][]>
 >
 export type BuiltinExtensionDegradation = Assert<
   Equal<FhirpathResultIn<'Patient.name.unknownFn()', 'opaque'>, unknown[]>

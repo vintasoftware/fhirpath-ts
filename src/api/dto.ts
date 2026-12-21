@@ -9,6 +9,7 @@ import {
   normalizedEntries,
   normalizeEnvKeys,
   overlaid,
+  RESERVED_VARIABLE_NAMES,
 } from '../engine/context.ts'
 import { FhirPathTypeError } from '../errors.ts'
 import { functions as builtinFunctions } from '../functions/registry.ts'
@@ -32,6 +33,7 @@ import {
   type ColumnCustomFunction,
   type Compiler,
   type CustomFunction,
+  declarationOf,
   envOverlay,
   type EvaluateOptions,
   type SingleCustomFunction,
@@ -725,12 +727,11 @@ export interface DtoDefinition {
   readonly callerEnvNames: readonly string[]
   /** Static types for the caller environment, when declared. */
   readonly callerEnvTypes: FhirpathTypeDeclarations | undefined
-}
-
-type DtoBaseDefinition = Omit<DtoDefinition, 'columns' | 'columnRoots' | 'collected'> & {
   /** The `base` option, whose definition supplies the inherited columns' roots. */
   readonly base: DtoClass | undefined
 }
+
+type DtoBaseDefinition = Omit<DtoDefinition, 'columns' | 'columnRoots' | 'collected'>
 
 /** The normalized options a `defineDto()` base was created with. */
 const bases = new WeakMap<object, DtoBaseDefinition>()
@@ -852,6 +853,21 @@ function baseDefinition(
   if (engineOwned !== undefined) {
     throw new FhirPathTypeError(
       `${call}: callerEnv names '${engineOwned}', which the engine's env binds; a column always reads the engine's value`
+    )
+  }
+  // A row's env holds these names, and the engine refuses a var that overrides one on every row.
+  const rowEnvNames = new Set([
+    ...Object.keys(engineEnv),
+    ...Object.keys(normalizedEnv ?? {}),
+    ...callerEnvNames,
+    ...RESERVED_VARIABLE_NAMES,
+    'rowIndex',
+    'rowTotal',
+  ])
+  const overriding = Object.keys(normalizeEnvKeys({ ...inherited?.vars, ...vars })).find(name => rowEnvNames.has(name))
+  if (overriding !== undefined) {
+    throw new FhirPathTypeError(
+      `${call}: vars names '${overriding}', an environment variable of every row; the engine refuses a var that overrides one`
     )
   }
   const { model } = engine.defaults
@@ -1049,6 +1065,19 @@ interface ColumnFunctionSet {
 /** Function sets already built, one per definition. */
 const functionSets = new WeakMap<DtoDefinition, ColumnFunctionSet>()
 
+/** The class and column each column function was made from. */
+const columnOrigins = new WeakMap<object, { dto: DtoClass; column: string }>()
+
+/**
+ * Which DTO column a function-table entry is, or undefined for a function the
+ * host supplied. The column compiler reads it to call the column's compiled
+ * form. An engine that registers the DTO holds a frozen copy of the column
+ * (`declarationOf`), which is the same column.
+ */
+export function columnOrigin(fn: object): { dto: DtoClass; column: string } | undefined {
+  return columnOrigins.get(declarationOf(fn))
+}
+
 /**
  * The functions a DTO's column bodies call: its defining engine's, with a
  * registered DTO's own columns added the way `register()` adds them. Fixed with
@@ -1066,7 +1095,9 @@ function columnFunctionSet(dto: DtoClass, compile: Compiler): ColumnFunctionSet 
   const own: Record<string, ColumnCustomFunction> = {}
   if (definition.kind === 'dto') {
     for (const [name, spec] of Object.entries(definition.columns)) {
-      own[name] = columnFunction(spec, compile, definition, table)
+      const column = columnFunction(spec, compile, definition, table)
+      columnOrigins.set(column, { dto, column: name })
+      own[name] = column
     }
     addColumns(table, dto, own, definition.engine.defaults.model)
   }

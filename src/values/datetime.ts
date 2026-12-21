@@ -19,6 +19,8 @@ export class Temporal {
   readonly fraction: string | undefined
   /** Offset in minutes; 0 for `Z`; undefined when the literal has no timezone. */
   readonly timezoneOffsetMinutes: number | undefined
+  /** A zero offset as written, `+00:00` or `-00:00`; undefined for `Z`, which is also how a computed zero offset prints. */
+  readonly zeroOffset: string | undefined
 
   private constructor(fields: {
     kind: TemporalKind
@@ -30,6 +32,7 @@ export class Temporal {
     second?: number | undefined
     fraction?: string | undefined
     timezoneOffsetMinutes?: number | undefined
+    zeroOffset?: string | undefined
   }) {
     this.kind = fields.kind
     this.year = fields.year
@@ -40,6 +43,7 @@ export class Temporal {
     this.second = fields.second
     this.fraction = fields.fraction
     this.timezoneOffsetMinutes = fields.timezoneOffsetMinutes
+    this.zeroOffset = fields.timezoneOffsetMinutes === 0 ? fields.zeroOffset : undefined
   }
 
   /** Parse the text of a date literal (`2014-01`) or FHIR date value. */
@@ -64,12 +68,17 @@ export class Temporal {
     }
     let end = text.length
     let timezoneOffsetMinutes: number | undefined
+    let zeroOffset: string | undefined
     if (end > timeSeparator + 1 && text.charCodeAt(end - 1) === Z) {
       timezoneOffsetMinutes = 0
       end -= 1
     } else if (end - (timeSeparator + 1) >= 6 && isOffset(text, end - 6)) {
       const sign = text.charCodeAt(end - 6) === MINUS ? -1 : 1
       timezoneOffsetMinutes = sign * ((digits(text, end - 5, 2) as number) * 60 + (digits(text, end - 2, 2) as number))
+      // Only a zero offset has more than one spelling; the text keeps the one the data holds.
+      if (timezoneOffsetMinutes === 0) {
+        zeroOffset = text.slice(end - 6, end)
+      }
       end -= 6
     }
     let time: ScannedTime | undefined
@@ -89,6 +98,7 @@ export class Temporal {
       second: time?.second,
       fraction: time?.fraction,
       timezoneOffsetMinutes,
+      zeroOffset,
     })
   }
 
@@ -119,6 +129,7 @@ export class Temporal {
       second?: number | undefined
       fraction?: string | undefined
       timezoneOffsetMinutes?: number | undefined
+      zeroOffset?: string | undefined
     }
   ): Temporal | undefined {
     return Temporal.build(kind, fields)
@@ -135,6 +146,7 @@ export class Temporal {
       second?: number | undefined
       fraction?: string | undefined
       timezoneOffsetMinutes?: number | undefined
+      zeroOffset?: string | undefined
     }
   ): Temporal | undefined {
     return Temporal.checked({ kind, ...fields })
@@ -151,6 +163,7 @@ export class Temporal {
     second?: number | undefined
     fraction?: string | undefined
     timezoneOffsetMinutes?: number | undefined
+    zeroOffset?: string | undefined
   }): Temporal | undefined {
     if (!(
       inRange(fields.month, 1, 12) &&
@@ -209,6 +222,7 @@ export class Temporal {
       second: this.second,
       fraction: this.fraction,
       timezoneOffsetMinutes: this.timezoneOffsetMinutes,
+      zeroOffset: this.zeroOffset,
     })
   }
 
@@ -238,7 +252,7 @@ export class Temporal {
         }
       }
       if (this.timezoneOffsetMinutes !== undefined) {
-        text += formatTimezone(this.timezoneOffsetMinutes)
+        text += this.zeroOffset ?? formatTimezone(this.timezoneOffsetMinutes)
       }
     }
     return text

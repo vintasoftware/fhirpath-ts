@@ -68,8 +68,8 @@ function evaluateHostFunction(
     try {
       // The body sees the input as $this, its own environment and functions,
       // and a variable scope of its own, so its defineVariable() bindings stay
-      // local to the body.
-      const result = evaluateNode(host.ast, bodyContext(context, input, host.env, host.functions), input)
+      // local to the body. A DTO column's scope starts empty (`ownVariables`).
+      const result = evaluateNode(host.ast, bodyContext(context, input, host), input)
       // Inside the try, so a body that returns several items still removes its
       // name from activeExpressionFunctions on the way out.
       return host.criteria === true ? wrapBoolean(criteriaBoolean(result)) : result

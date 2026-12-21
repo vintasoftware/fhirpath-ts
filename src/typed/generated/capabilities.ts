@@ -1707,7 +1707,7 @@ export const RESOLVED_INFERENCE_CAPABILITIES = {
     degradation: 'Patient.name.unknownFn()',
     composition: "(Patient.name.extension('x')).count()",
     analyzer: {
-      types: undefined,
+      types: ['FHIR.Extension'],
       single: undefined,
     },
     runtime: false,
