@@ -399,6 +399,9 @@ const PATIENT_EXPRESSIONS = [
   'multipleBirth',
   'deceased',
   'telecom.rank',
+  // Arithmetic builds a System value, so a System type name selects it and the operand's FHIR type does not
+  "(name.family.first() + 'x').ofType(String)",
+  "(name.family.first() + 'x').ofType(string)",
   // Literals
   '{}',
   'true',

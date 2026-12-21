@@ -1,5 +1,7 @@
 import type { BinaryOperator } from '../parser/ast.ts'
+import { type NumericKind, widerKind } from '../values/numeric.ts'
 import { commonValueKind } from '../values/type-compat.ts'
+import { systemTypeOfName } from '../values/typed-value.ts'
 import { sequentialOrder, type StaticStateLike, unionStates, withOrder, withSingle } from './signatures.ts'
 
 export type OperatorResultRule =
@@ -51,21 +53,8 @@ export function applyOperatorResultRule(
   switch (rule.kind) {
     case 'fixed':
       return { types: [...rule.types], single: rule.single, ordered: true }
-    case 'arithmetic': {
-      const leftKind = commonValueKind(left.types)
-      const rightKind = commonValueKind(right.types)
-      const quantity =
-        operator === '*' || operator === '/'
-          ? leftKind === 'Quantity' || rightKind === 'Quantity'
-          : // A number meets a Quantity as a Quantity; a date or time plus a duration stays the date or time.
-            (operator === '+' || operator === '-') &&
-            (leftKind === 'Quantity' || (leftKind === 'Numeric' && rightKind === 'Quantity'))
-      return {
-        types: quantity ? ['System.Quantity'] : operator === '/' ? ['System.Decimal'] : (left.types ?? right.types),
-        single: true,
-        ordered: true,
-      }
-    }
+    case 'arithmetic':
+      return { types: arithmeticTypes(operator, left.types, right.types), single: true, ordered: true }
     case 'union':
       if (left.types?.length === 0) {
         return right
@@ -75,6 +64,85 @@ export function applyOperatorResultRule(
       }
       return withOrder(withSingle(unionStates([left, right]), false), sequentialOrder(left.ordered, right.ordered))
   }
+}
+
+/**
+ * The types an arithmetic result has. The evaluator builds a new System value
+ * (`src/engine/operators/math.ts`), so an operand's FHIR type never carries
+ * over: `birthDate + 1 day` is a `System.Date`, `'a' + 'b'` a `System.String`,
+ * and an Integer meeting a Decimal gives a Decimal. Operands that do not share
+ * one kind give an unknown result.
+ */
+function arithmeticTypes(
+  operator: BinaryOperator,
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined
+): string[] | undefined {
+  const leftKind = commonValueKind(left)
+  const rightKind = commonValueKind(right)
+  // A date or time plus or minus a duration is a date or time; addition commutes, so `1 day + date` is one too.
+  if (leftKind === 'Temporal') {
+    return systemTypes(left)
+  }
+  if (operator === '+' && leftKind === 'Quantity' && rightKind === 'Temporal') {
+    return systemTypes(right)
+  }
+  const quantity =
+    operator === '*' || operator === '/'
+      ? leftKind === 'Quantity' || rightKind === 'Quantity'
+      : // A number meets a Quantity as a Quantity.
+        (operator === '+' || operator === '-') &&
+        (leftKind === 'Quantity' || (leftKind === 'Numeric' && rightKind === 'Quantity'))
+  if (quantity) {
+    return ['System.Quantity']
+  }
+  if (operator === '/') {
+    return ['System.Decimal']
+  }
+  if (left?.length === 0 || right?.length === 0) {
+    return []
+  }
+  if (leftKind === 'String' && rightKind === 'String') {
+    return ['System.String']
+  }
+  if (left !== undefined && right !== undefined && leftKind === 'Numeric' && rightKind === 'Numeric') {
+    return numericTypes(operator, left, right)
+  }
+  return undefined
+}
+
+/** Types the way a result of unary `-` has them: a number is a new System number. */
+export function negatedTypes(types: string[] | undefined): string[] | undefined {
+  return commonValueKind(types) === 'Numeric' ? systemTypes(types) : types
+}
+
+/** The System type of each FHIR primitive or System type: `FHIR.date` becomes `System.Date`. */
+function systemTypes(types: readonly string[] | undefined): string[] | undefined {
+  return types && [...new Set(types.map(type => systemTypeOfName(type) ?? type))]
+}
+
+/** The numeric kind a type name has, as the evaluator reads it (`asNumeric`). */
+function numericKindOf(type: string): NumericKind {
+  switch (systemTypeOfName(type)) {
+    case 'System.Long':
+      return 'Long'
+    case 'System.Decimal':
+      return 'Decimal'
+    default:
+      return 'Integer'
+  }
+}
+
+/** The wider kind of each operand pair, as `numericArithmetic` computes it; `div` of a Decimal is an Integer. */
+function numericTypes(operator: BinaryOperator, left: readonly string[], right: readonly string[]): string[] {
+  const kinds = new Set<NumericKind>()
+  for (const leftType of left) {
+    for (const rightType of right) {
+      const kind = widerKind(numericKindOf(leftType), numericKindOf(rightType))
+      kinds.add(operator === 'div' && kind === 'Decimal' ? 'Integer' : kind)
+    }
+  }
+  return [...kinds].map(kind => `System.${kind}`)
 }
 
 /** Interpret a type-operator rule after the analyzer has validated its operand and target. */

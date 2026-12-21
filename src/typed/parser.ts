@@ -717,7 +717,7 @@ type HostValueCarrier<Value> = { readonly __hostValue: Value }
  * group. Every result that computes a new value, arithmetic and string
  * functions included, builds a fresh state without it, which falls back to the
  * string type. Keep that invariant: a rule that passes a state through while
- * changing its values must rebuild the state (see `ArithmeticInput`).
+ * changing its values must rebuild the state (see `ArithmeticState`).
  */
 type LiteralCarrier<Literals extends string> = { readonly __literals: Literals }
 type LiteralsOf<State> = State extends LiteralCarrier<infer Literals extends string> ? Literals : never
@@ -1509,48 +1509,106 @@ type ApplyOperatorRule<Rule, Name extends string, Left extends InferenceState, R
             ? UnionState<Left, Right>
             : OpaqueState
 
+/**
+ * The type of an arithmetic result, as `arithmeticTypes` in the analyzer gives
+ * it. The evaluator builds a new System value, so the state is rebuilt with no
+ * literal carrier and no operand FHIR type: `'a' + 'b'` is a `System.String`,
+ * `birthDate + 1 day` a `System.Date`. `ApplyBinary` puts the environment back.
+ */
 type ArithmeticState<
   Operator extends string,
   Left extends InferenceState,
   Right extends InferenceState,
-> = Operator extends '*' | '/'
-  ? IsQuantityState<Left> extends true
-    ? ['System.Quantity', never]
-    : IsQuantityState<Right> extends true
+> = ArithmeticResult<Operator, Left, Right, OperandKind<Left>, OperandKind<Right>>
+
+type ArithmeticResult<
+  Operator extends string,
+  Left extends InferenceState,
+  Right extends InferenceState,
+  LeftKind extends string,
+  RightKind extends string,
+> = LeftKind extends 'Temporal'
+  ? [SystemOf<Left[0]>, never]
+  : [Operator, LeftKind, RightKind] extends ['+', 'Quantity', 'Temporal']
+    ? [SystemOf<Right[0]>, never]
+    : ArithmeticQuantity<Operator, LeftKind, RightKind> extends true
       ? ['System.Quantity', never]
       : Operator extends '/'
         ? ['System.Decimal', never]
-        : ArithmeticInput<Left, Right>
+        : LeftKind extends 'empty'
+          ? EmptyState
+          : RightKind extends 'empty'
+            ? EmptyState
+            : [LeftKind, RightKind] extends ['String', 'String']
+              ? ['System.String', never]
+              : [LeftKind, RightKind] extends ['Numeric', 'Numeric']
+                ? [NumericResult<Operator, Left[0], Right[0]>, never]
+                : UnknownState
+
+/** A number meets a Quantity as a Quantity; `div` and `mod` have no Quantity result. */
+type ArithmeticQuantity<Operator extends string, LeftKind extends string, RightKind extends string> = Operator extends
+  '*' | '/'
+  ? 'Quantity' extends LeftKind | RightKind
+    ? true
+    : false
   : Operator extends '+' | '-'
-    ? // A number meets a Quantity as a Quantity; a date or time plus a duration stays the date or time.
-      IsQuantityState<Left> extends true
-      ? ['System.Quantity', never]
-      : IsQuantityState<Right> extends true
-        ? IsNumberState<Left> extends true
-          ? ['System.Quantity', never]
-          : ArithmeticInput<Left, Right>
-        : ArithmeticInput<Left, Right>
-    : ArithmeticInput<Left, Right>
+    ? LeftKind extends 'Quantity'
+      ? true
+      : [LeftKind, RightKind] extends ['Numeric', 'Quantity']
+        ? true
+        : false
+    : false
 
-/**
- * The operand whose type an arithmetic result takes. The result is a new
- * value, so the state is rebuilt from its core: `'a' + 'b'` is a string, not
- * `'a'`. `ApplyBinary` puts the environment back.
- */
-type ArithmeticInput<Left extends InferenceState, Right extends InferenceState> =
-  StateKind<Left> extends 'empty'
-    ? Left
-    : IsUnknownState<Left> extends true
-      ? IsUnknownState<Right> extends true
-        ? UnknownState
-        : CoreOf<Right>
-      : CoreOf<Left>
+/** The behavior kind every candidate of a state shares, as `commonValueKind` finds it; else `Other`. */
+type OperandKind<State extends InferenceState> =
+  StateKind<State> extends 'known' ? CommonKind<KindOfType<State[0]>> : StateKind<State>
 
-type IsQuantityState<State extends InferenceState> =
-  StateKind<State> extends 'empty' ? false : [State[0]] extends [QuantityType] ? true : false
+type CommonKind<Kinds extends string> = [Kinds] extends ['Quantity']
+  ? 'Quantity'
+  : [Kinds] extends ['Numeric']
+    ? 'Numeric'
+    : [Kinds] extends ['String']
+      ? 'String'
+      : [Kinds] extends ['Temporal']
+        ? 'Temporal'
+        : 'Other'
 
-type IsNumberState<State extends InferenceState> =
-  StateKind<State> extends 'empty' ? false : [State[0]] extends [NumericType] ? true : false
+type KindOfType<Type extends string> = Type extends QuantityType
+  ? 'Quantity'
+  : [SystemOf<Type>] extends [never]
+    ? 'Other'
+    : SystemOf<Type> extends 'System.String'
+      ? 'String'
+      : SystemOf<Type> extends 'System.Integer' | 'System.Long' | 'System.Decimal'
+        ? 'Numeric'
+        : SystemOf<Type> extends 'System.Date' | 'System.DateTime' | 'System.Time'
+          ? 'Temporal'
+          : 'Other'
+
+/** The System type a type name behaves as, as `systemTypeOfName` finds it. */
+type SystemOf<Type extends string> = Type extends `System.${string}` ? Type : PrimitiveSystem<Type>
+
+/** The wider kind of each operand pair, as `numericArithmetic` computes it; `div` of a Decimal is an Integer. */
+type NumericResult<Operator extends string, Left extends string, Right extends string> = Left extends Left
+  ? Right extends Right
+    ? WiderNumericKind<NumericKindOf<Left>, NumericKindOf<Right>> extends infer Kind extends string
+      ? Operator extends 'div'
+        ? Kind extends 'Decimal'
+          ? 'System.Integer'
+          : `System.${Kind}`
+        : `System.${Kind}`
+      : never
+    : never
+  : never
+
+type NumericKindOf<Type extends string> =
+  SystemOf<Type> extends 'System.Long' ? 'Long' : SystemOf<Type> extends 'System.Decimal' ? 'Decimal' : 'Integer'
+
+type WiderNumericKind<Left extends string, Right extends string> = 'Decimal' extends Left | Right
+  ? 'Decimal'
+  : 'Long' extends Left | Right
+    ? 'Long'
+    : 'Integer'
 
 type ParseTypeOperator<
   Operator extends 'is' | 'as',

@@ -77,6 +77,27 @@ describe('type-level operators', () => {
     expectTypeOf<FhirpathResult<"3 - 2 'mg'">>().toEqualTypeOf<SystemQuantity[]>()
   })
 
+  it('types an arithmetic result as the System value the evaluator builds', () => {
+    // The result is a System value, so `as()` and `ofType()` on it match the System type
+    // and not the FHIR type of the operand it came from.
+    expectTypeOf<FhirpathResult<'Patient.birthDate + 1 day'>>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<'(Patient.birthDate + 1 day).as(Date)'>>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<'(1 day + Patient.birthDate).as(Date)'>>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<"(Patient.name.family.first() + 'x').ofType(String)">>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<'(1 + 1.5).as(Decimal)'>>().toEqualTypeOf<number[]>()
+    expectTypeOf<FhirpathResult<'(1 + 1.5).as(Integer)'>>().toEqualTypeOf<unknown[]>()
+    // A FHIR integer element plus an Integer is a System.Integer, which `ofType(Integer)` keeps.
+    expectTypeOf<FhirpathResult<'(Patient.multipleBirth.ofType(integer) + 1).ofType(Integer)'>>().toEqualTypeOf<
+      number[]
+    >()
+  })
+
+  it('leaves an arithmetic result unknown when an operand is', () => {
+    // An unknown operand is not guessed from the other one: it may be a Quantity or a date.
+    expectTypeOf<FhirpathResult<'Patient.multipleBirth + 1'>>().toEqualTypeOf<unknown[]>()
+    expectTypeOf<FhirpathResult<'1 + Patient.multipleBirth'>>().toEqualTypeOf<unknown[]>()
+  })
+
   it('infers string, collection, comparison, equality, membership, and Boolean results', () => {
     expectTypeOf<FhirpathResult<"'a' & 'b'">>().toEqualTypeOf<string[]>()
     expectTypeOf<FhirpathResult<'1 | true'>>().toEqualTypeOf<(number | boolean)[]>()

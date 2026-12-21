@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { r4Model } from '../r4/index.ts'
+import { r4, r4Model } from '../r4/index.ts'
 import { analyzeExpression, analyzeExpressionDetailed, type AnalyzerDiagnostic, analyzeSite } from './analyze.ts'
 import { SOURCE_VARIABLE_DEFAULTS } from './source-options.ts'
 
@@ -674,8 +674,9 @@ describe('type guards', () => {
 
   it('tests a type as the runtime is does, so a FHIR string is not a System String', () => {
     const string = { model: r4Model, inputType: 'string' }
-    expect(codes('iif($this is String, true, ($this + 1) > 0)', string)).toEqual(['operand-type', 'operand-type'])
-    expect(codes('$this is System.String or ($this + 1) > 0', string)).toEqual(['operand-type', 'operand-type'])
+    // The invalid `string + 1` is reported once: its result is unknown, so `> 0` has nothing to check.
+    expect(codes('iif($this is String, true, ($this + 1) > 0)', string)).toEqual(['operand-type'])
+    expect(codes('$this is System.String or ($this + 1) > 0', string)).toEqual(['operand-type'])
     expect(codes('iif($this is String, ($this + 1) > 0, true)', string)).toEqual([])
     expect(codes('$this is string or ($this + 1) > 0', string)).toEqual([])
   })
@@ -729,6 +730,64 @@ describe('lambda result typing', () => {
     expect(analyzeExpressionDetailed('Patient.gender.toString().as(System.String)', options).result.types).toEqual([
       'System.String',
     ])
+  })
+
+  describe('arithmetic result types cover what the evaluator builds', () => {
+    const patient = {
+      resourceType: 'Patient',
+      birthDate: '1974-12-25',
+      multipleBirthInteger: 2,
+      name: [{ given: ['Peter'], family: 'Chalmers' }],
+    }
+    const observation = { resourceType: 'Observation', valueQuantity: { value: 185, unit: 'lbs' } }
+    const cases: [string, string, unknown][] = [
+      ...[
+        '(Patient.birthDate + 1 day).as(Date)',
+        '(1 day + Patient.birthDate).as(Date)',
+        '(Patient.birthDate - 1 day).as(Date)',
+        "(Patient.name.given.first() + 'x').ofType(String)",
+        '(1 + 1.5).as(Decimal)',
+        '(2 * 1.5).as(Decimal)',
+        '(1 + 1).as(Integer)',
+        '(5 div 2).as(Integer)',
+        '(5.5 div 2).as(Integer)',
+        '(5.5 mod 2).as(Decimal)',
+        '(5 mod 2).as(Integer)',
+        '(4 / 2).as(Decimal)',
+        '(5L + 1).as(Long)',
+        '(Patient.multipleBirth.ofType(integer) + 1).as(Integer)',
+        '(-Patient.multipleBirth.ofType(integer)).as(Integer)',
+        '(+Patient.multipleBirth.ofType(integer)).as(integer)',
+        '(-1.5).as(Decimal)',
+      ].map((expression): [string, string, unknown] => [expression, 'Patient', patient]),
+      ...[
+        '(Observation.value.ofType(Quantity).value * 2).as(Decimal)',
+        '(Observation.value.ofType(Quantity).value - 1).as(Decimal)',
+        '(Observation.value.ofType(Quantity).value + 1).ofType(Decimal)',
+      ].map((expression): [string, string, unknown] => [expression, 'Observation', observation]),
+    ]
+
+    it.each(cases)('%s', (expression, inputType, input) => {
+      const { diagnostics, result } = analyzeExpressionDetailed(expression, { model: r4Model, inputType })
+      const items = r4.evaluateTyped(expression, input)
+      // A case that returned nothing would pass without checking a type.
+      expect(items.length, 'the evaluator returns a value').toBeGreaterThan(0)
+      expect(diagnostics).toEqual([])
+      for (const item of items) {
+        expect(result.types === undefined || result.types.includes(item.type), item.type).toBe(true)
+      }
+    })
+
+    it('names the System types, and leaves operands of different kinds unknown', () => {
+      const types = (expression: string) => analyzeExpressionDetailed(expression, options).result.types
+      expect(types('Patient.birthDate + 1 day')).toEqual(['System.Date'])
+      expect(types("Patient.name.given.first() + 'x'")).toEqual(['System.String'])
+      expect(types('1 + 1.5')).toEqual(['System.Decimal'])
+      expect(types('-Patient.multipleBirth.ofType(integer)')).toEqual(['System.Integer'])
+      expect(types('+Patient.multipleBirth.ofType(integer)')).toEqual(['FHIR.integer'])
+      expect(types('{} + 1')).toEqual([])
+      expect(types('Patient.multipleBirth + 1')).toBeUndefined()
+    })
   })
 
   it('narrows a declared System result to a FHIR primitive, which the value it yields may be', () => {

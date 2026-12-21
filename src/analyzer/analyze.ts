@@ -47,7 +47,7 @@ import {
   type VarBinding,
 } from './declarations.ts'
 import type { AnalyzerCheckCode } from './diagnostic-codes.ts'
-import { applyOperatorResultRule, applyTypeOperatorResultRule } from './operator-rules.ts'
+import { applyOperatorResultRule, applyTypeOperatorResultRule, negatedTypes } from './operator-rules.ts'
 import { hasNestedUnboundedQuantifier } from './regex-safety.ts'
 import {
   applyResultRule,
@@ -662,7 +662,10 @@ class Analyzer {
       case 'unary': {
         const operand = this.walk(node.operand, input, scope)
         this.requireKind(operand, 'Numeric', node.operand.span, `unary '${node.operator}' expects a single number`)
-        return operand
+        // Unary `+` returns its item; `-` builds a new System number.
+        return node.operator === '-'
+          ? { types: negatedTypes(operand.types), single: operand.single, ordered: operand.ordered }
+          : operand
       }
       case 'binary':
         return this.walkBinary(node, input, scope)
@@ -1830,6 +1833,8 @@ class Analyzer {
       (operator === '+' && leftKind === 'String' && rightKind === 'String') ||
       ((operator === '+' || operator === '-') &&
         ((isScalar(leftKind) && isScalar(rightKind)) || (leftKind === 'Temporal' && rightKind === 'Quantity'))) ||
+      // Addition commutes for a date or time: `1 day + @2020-01-01`.
+      (operator === '+' && leftKind === 'Quantity' && rightKind === 'Temporal') ||
       ((operator === '*' || operator === '/') && isScalar(leftKind) && isScalar(rightKind)) ||
       ((operator === 'div' || operator === 'mod') && leftKind === 'Numeric' && rightKind === 'Numeric')
     if (!valid) {
