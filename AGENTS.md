@@ -574,8 +574,9 @@ resolves to the package's `DtoBase`. This keeps an unrelated class's own
 `src/precompile` runs in the build and may import the analyzer and the engine.
 `src/precompiled` is what the bundle runs. It imports only `errors.ts`,
 `api/bundle.ts`, `api/column-shape.ts`, `api/parse-fhir-json.ts`,
-`fhir/element-origin.ts` (for `isTypedValue`), and, for decimals,
-`values/json-numbers.ts` and `values/decimal.ts`; an import of the parser, the
+`fhir/element-origin.ts` (for `isTypedValue`), `values/json-equality.ts` (the
+one rule for `=` between complex values, shared with the evaluator), and, for
+decimals, `values/json-numbers.ts` and `values/decimal.ts`; an import of the parser, the
 evaluator, the analyzer, or a model puts them back into every precompiled
 bundle. `src/precompile/vite.test.ts` builds a project with Vite and fails
 when the engine is in the output.

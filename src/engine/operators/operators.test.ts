@@ -110,27 +110,75 @@ describe('equality (=, !=)', () => {
     expect(evaluate('name = name', patient)).toEqual([true])
   })
 
-  it('ignores primitive extensions on nested complex values, same as bare primitives', () => {
+  describe('the extension of a primitive inside a complex value', () => {
+    // A primitive's `id` and `extension` are its child elements, so complex equality compares them.
+    const mode = (code: string) => ({ extension: [{ url: 'http://example.org/mode', valueCode: code }] })
     const patient = {
       resourceType: 'Patient',
       communication: [
-        {
-          preferred: true,
-          _preferred: { extension: [{ url: 'http://example.org/mode', valueCode: 'in-writing' }] },
-        },
-        {
-          preferred: true,
-          _preferred: { extension: [{ url: 'http://example.org/mode', valueCode: 'oral' }] },
-        },
+        { preferred: true, _preferred: mode('in-writing') },
+        { preferred: true, _preferred: mode('oral') },
+        { preferred: true, _preferred: mode('oral') },
+        { preferred: true },
       ],
     }
     const options = { model: r4Model }
-    expect(evaluate('communication.first().preferred = communication.last().preferred', patient, options)).toEqual([
-      true,
-    ])
-    expect(evaluate('communication.first() = communication.last()', patient, options)).toEqual([true])
-    expect(evaluate('communication.distinct().count()', patient, options)).toEqual([1])
-    expect(evaluate('communication.isDistinct()', patient, options)).toEqual([false])
+    const run = (expression: string) => evaluate(expression, patient, options)
+
+    it('makes `=` and `!=` tell the values apart; a bare primitive still compares by its value', () => {
+      expect(run('communication[0].preferred = communication[1].preferred')).toEqual([true])
+      expect(run('communication[0] = communication[1]')).toEqual([false])
+      expect(run('communication[0] != communication[1]')).toEqual([true])
+      expect(run('communication[1] = communication[2]')).toEqual([true])
+      expect(run('communication[3] = communication[0]')).toEqual([false])
+    })
+
+    it('makes every function that compares items by `=` tell the values apart', () => {
+      expect(run('communication.distinct().count()')).toEqual([3])
+      expect(run('communication.isDistinct()')).toEqual([false])
+      expect(run('communication.take(2).isDistinct()')).toEqual([true])
+      expect(run('(communication[0] | communication[1]).count()')).toEqual([2])
+      expect(run('communication[0].union(communication[1]).count()')).toEqual([2])
+      expect(run('communication[0] in communication.skip(1)')).toEqual([false])
+      expect(run('communication.skip(1) contains communication[1]')).toEqual([true])
+      expect(run('communication[0].intersect(communication[1]).count()')).toEqual([0])
+      expect(run('communication[1].intersect(communication[2]).count()')).toEqual([1])
+      expect(run('communication.take(2).exclude(communication[1]).count()')).toEqual([1])
+      expect(run('communication[0].subsetOf(communication.skip(1))')).toEqual([false])
+      expect(run('communication.skip(1).supersetOf(communication[0])')).toEqual([false])
+      expect(run('communication[1].subsetOf(communication.skip(1))')).toEqual([true])
+      expect(run('communication.repeat($this).count()')).toEqual([3])
+    })
+
+    it('makes `~` tell them apart too, while it keeps ignoring ids', () => {
+      expect(run('communication[0] ~ communication[1]')).toEqual([false])
+      expect(run('communication[1] ~ communication[2]')).toEqual([true])
+      expect(run('communication[1] !~ communication[3]')).toEqual([true])
+      const withId = { resourceType: 'Patient', communication: [{ preferred: true, _preferred: { id: 'a' } }] }
+      expect(evaluate('communication.first() ~ communication.first()', withId, options)).toEqual([true])
+      const ids = { a: { preferred: true, _preferred: { id: 'a' } }, b: { preferred: true } }
+      expect(evaluate('a = b', ids)).toEqual([false])
+      expect(evaluate('a ~ b', ids)).toEqual([true])
+    })
+
+    it('reads a repeating primitive item by item, and an absent or null sibling as no extension', () => {
+      const names = {
+        resourceType: 'Patient',
+        name: [
+          { given: ['A', 'B'], _given: [null, mode('x')] },
+          { given: ['A', 'B'] },
+          { given: ['A', 'B'], _given: [null, null] },
+          { given: ['A', 'B'], _given: [mode('x'), null] },
+          { given: ['A', 'B'], _given: [null, mode('x')] },
+        ],
+      }
+      const runNames = (expression: string) => evaluate(expression, names, options)
+      expect(runNames('name[0] = name[1]')).toEqual([false])
+      expect(runNames('name[1] = name[2]')).toEqual([true])
+      expect(runNames('name[0] = name[3]')).toEqual([false])
+      expect(runNames('name[0] = name[4]')).toEqual([true])
+      expect(runNames('name.distinct().count()')).toEqual([3])
+    })
   })
 
   it('compares element ids, which ~ ignores (#131)', () => {

@@ -761,6 +761,32 @@ describe('precompiled columns give the engine result', () => {
     expect(outcome(precompiled.Row, parseFhirJson(MEASURED))).toEqual({ value: kept })
   })
 
+  // A primitive's id and extension are child elements, in its `_field` sibling: both sides compare them.
+  it.each([
+    ['address[0] = address[1]', [false]],
+    ['address[0] = address[2]', [true]],
+    ['address[1] in address.take(1)', [false]],
+    ['address[2] in address.take(1)', [true]],
+    ['address.distinct().count()', [2]],
+    ['(address[0] | address[1]).count()', [2]],
+  ])('complex values differ by the extension of a primitive: %s', (expression, expected) => {
+    const patient = {
+      resourceType: 'Patient',
+      address: [
+        { city: 'Recife', line: ['1 Main St', 'Apt 2'] },
+        {
+          city: 'Recife',
+          line: ['1 Main St', 'Apt 2'],
+          _line: [null, { extension: [{ url: TAG_URL, valueCode: 'x' }] }],
+        },
+        { city: 'Recife', line: ['1 Main St', 'Apt 2'], _line: [null, null] },
+      ],
+    }
+    const { engine, precompiled } = both(single('Patient', expression))
+    expect(outcome(engine.Row, patient)).toEqual({ value: expected })
+    expect(outcome(precompiled.Row, patient)).toEqual({ value: expected })
+  })
+
   it.each([
     'active',
     'name.exists()',

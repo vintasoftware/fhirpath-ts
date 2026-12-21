@@ -355,19 +355,6 @@ export const SKIP_MANIFEST: SkipEntry[] = [
   ...skipCases(
     BOTH_SUITES,
     [
-      ['testComplexEquality', 'testComplexEquality19'],
-      ['testComplexEquality', 'testComplexEquality20'],
-    ],
-    {
-      category: 'quirk',
-      runtimeOnly: true,
-      reason:
-        'equality ignores primitive `_field` extensions on complex values, as it does for `=` on bare primitives (src/engine/operators/operators.test.ts); fhirpath.js agrees with the suite',
-    }
-  ),
-  ...skipCases(
-    BOTH_SUITES,
-    [
       ['testLessThan', 'testLessThan33'],
       ['testLessOrEqual', 'testLessOrEqual30'],
       ['testGreaterThan', 'testGreaterThan30'],
@@ -379,7 +366,7 @@ export const SKIP_MANIFEST: SkipEntry[] = [
       category: 'quirk',
       runtimeOnly: true,
       reason:
-        'suite refuses to match a FHIR Quantity with only unit text against a UCUM code; this engine treats unit text as the quantity unit (docs/conformance.md); fhirpath.js agrees with the suite',
+        'suite refuses to match a FHIR Quantity with only unit text against a UCUM code; this engine treats unit text as the quantity unit (docs/conformance.md); fhirpath.js also refuses to read unit text as a UCUM unit, but throws on most of these cases and returns false for one',
     }
   ),
   ...skipCases(
@@ -407,7 +394,7 @@ export const SKIP_MANIFEST: SkipEntry[] = [
       category: 'quirk',
       runtimeOnly: true,
       reason:
-        'FHIR R4 FHIRPath page allows `as()` to cast a FHIR primitive to its System twin (e.g. `as(System.String)`), and fhirpath.js casts; the suite expects empty',
+        'FHIR R4 FHIRPath page allows `as()` to cast a FHIR primitive to its System twin (e.g. `as(System.String)`), but the suite and fhirpath.js give empty, and the R5 page moves that note to `ofType()`',
     }
   ),
   ...skipCases(
@@ -428,7 +415,7 @@ export const SKIP_MANIFEST: SkipEntry[] = [
       category: 'quirk',
       runtimeOnly: true,
       reason:
-        "suite adds a plain number or `1 '1'` to a quantity with another unit (`1 'mg' + 1 = 2 'mg'`); FHIRPath 3.0.0 adds quantities only when their units are comparable, and fhirpath.js returns empty too",
+        "suite adds a plain number or `1 '1'` to a quantity with another unit (`1 'mg' + 1 = 2 'mg'`); FHIRPath 3.0.0 \"Addition\" gives empty when the units are not commensurable (a plain number is a Quantity with unit '1'), and fhirpath.js returns empty too",
     }
   ),
   ...skipCases(
@@ -442,7 +429,7 @@ export const SKIP_MANIFEST: SkipEntry[] = [
       category: 'quirk',
       runtimeOnly: true,
       reason:
-        "suite expects `1 'mg' = 1` to be false; units that cannot be compared give empty here, as for `1 'm' = 1 's'` (src/values/quantity-ucum.test.ts), while fhirpath.js returns false",
+        "suite expects `1 'mg' = 1` to be false; FHIRPath 3.0.0 \"Quantity Equality\" gives empty when the units are not commensurable (`1 'cm' = 1 's'` is empty), and `1 'mg' = 1` compares `1 'mg'` with `1 '1'`; fhirpath.js returns false",
     }
   ),
 ]

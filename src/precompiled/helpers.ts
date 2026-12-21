@@ -19,6 +19,7 @@
  */
 import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
 import { Decimal } from '../values/decimal.ts'
+import { jsonEquals } from '../values/json-equality.ts'
 import { jsonValue } from '../values/json-numbers.ts'
 
 type Items = readonly unknown[]
@@ -89,7 +90,7 @@ function decimalOf(value: unknown): Decimal | undefined {
  */
 export function sameDecimal(a: unknown, b: unknown): boolean {
   if (!(a instanceof Decimal) && !(b instanceof Decimal)) {
-    return deepEqual(a, b)
+    return jsonEquals(a, b)
   }
   const left = decimalOf(a)
   const right = decimalOf(b)
@@ -269,36 +270,12 @@ export function equalTo(items: Items, value: unknown, same: Same = identical): T
   return items.length === 1 && same(items[0], value)
 }
 
-function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) {
-    return true
-  }
-  if (Array.isArray(a) || Array.isArray(b)) {
-    return (
-      Array.isArray(a) &&
-      Array.isArray(b) &&
-      a.length === b.length &&
-      a.every((item, index) => deepEqual(item, b[index]))
-    )
-  }
-  if (typeof a === 'object' && a !== null && typeof b === 'object' && b !== null) {
-    // Every child element counts, but not the `_field` siblings of primitives.
-    const keysA = Object.keys(a).filter(key => !key.startsWith('_'))
-    const keysB = Object.keys(b).filter(key => !key.startsWith('_'))
-    return (
-      keysA.length === keysB.length &&
-      keysA.every(key => deepEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]))
-    )
-  }
-  return false
-}
-
 /** `=` between collections that may hold complex values. */
 export function deepEqualAll(left: Items, right: Items): Tri {
   if (left.length === 0 || right.length === 0) {
     return undefined
   }
-  return left.length === right.length && left.every((item, index) => deepEqual(item, right[index]))
+  return left.length === right.length && left.every((item, index) => jsonEquals(item, right[index]))
 }
 
 /** Duplicate elimination with `=` semantics, for strings, booleans, numbers, and complex values. */
@@ -316,7 +293,7 @@ export function distinct(items: Items, same?: Same): unknown[] {
   const objects: unknown[] = []
   for (const item of items) {
     if (typeof item === 'object') {
-      if (objects.some(other => deepEqual(other, item))) {
+      if (objects.some(other => jsonEquals(other, item))) {
         continue
       }
       objects.push(item)
@@ -341,7 +318,7 @@ export function firstOf(left: Items, right: Items): unknown[] {
 }
 
 /** `in`: whether the single left item is among the right items. */
-export function isIn(left: Items, right: Items, same: Same = deepEqual): Tri {
+export function isIn(left: Items, right: Items, same: Same = jsonEquals): Tri {
   if (left.length === 0) {
     return undefined
   }

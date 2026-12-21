@@ -12,8 +12,8 @@ repository, converted to JSON offline, and run with Vitest.
 
 | Suite | Passing | Skipped with a reason | Failing |
 | --- | ---: | ---: | ---: |
-| R4 (`tests-fhir-r4.xml`) | 1,511 | 225 | 0 |
-| R5 (`tests-fhir-r5.xml`) | 1,661 | 238 | 0 |
+| R4 (`tests-fhir-r4.xml`) | 1,513 | 223 | 0 |
+| R5 (`tests-fhir-r5.xml`) | 1,663 | 236 | 0 |
 
 Every non-skipped official case passes. Of the skips, 142 in each suite are the
 `documentFunctions` group, 24 are in `testLargeExponents`, and 15 are
@@ -67,12 +67,11 @@ fails when a skip no longer matches a suite case.
 | `testLargeExponents` values | Intentional divergence | Read `1e999999999` and `1e-999999999` exactly. A decimal keeps its text only up to an exponent of ±400 ([Reading FHIR JSON text](api.md#reading-fhir-json-text)), so these read as the JavaScript numbers `Infinity` and `0`. No FHIRPath type holds `Infinity`, so operations on it are type errors |
 | `testHugeRoundPrecision` | Intentional divergence | Expects `1.5.round(2000000000)` to be empty; FHIRPath 3.0.0 sets no maximum precision for `round()`, and the result is `1.5` |
 | `testNegativeRoundPrecision` | Intentional divergence | Expects `1.5.round(-1)` to be empty; FHIRPath 3.0.0 makes a negative precision an error |
-| `testComplexEquality19`, `testComplexEquality20` | Intentional divergence | Expect a `_field` primitive extension on a complex value to make `=` return false; this engine ignores `_field` siblings in `=`, as it does for `=` on bare primitives. fhirpath.js agrees with the suite |
-| `testLessThan33`, `testLessOrEqual30`, `testGreaterThan30`, `testQuantityUnitOnly1`–`3` | Intentional divergence | Refuse to match a FHIR Quantity with only unit text against a UCUM code; this engine treats unit text as the quantity unit (see [Deviations from the specification](#deviations-from-the-specification)). fhirpath.js agrees with the suite |
+| `testLessThan33`, `testLessOrEqual30`, `testGreaterThan30`, `testQuantityUnitOnly1`–`3` | Intentional divergence | Refuse to match a FHIR Quantity with only unit text against a UCUM code; this engine treats unit text as the quantity unit (see [Deviations from the specification](#deviations-from-the-specification)). fhirpath.js also refuses to read unit text as a UCUM unit, but it throws on most of these cases and returns false for one |
 | `testSystemQuantity19`, `testSystemQuantity20` | Intentional divergence | Turn `'1 year'.toQuantity()` into UCUM `1 'a'` (noted upstream as before the committee); this engine keeps calendar words as calendar durations, as fhirpath.js does |
-| `testTypeNames15`, `16`, `19`, `20` (`as` System casts) | Intentional divergence | Expect `as(String)` and `as(System.String)` on a FHIR primitive to be empty; the FHIR R4 FHIRPath page allows casting a FHIR primitive to its System twin, and fhirpath.js casts |
-| `testQuantityArithmetic34`–`39`, `42`–`45` | Intentional divergence | Add a plain number or `1 '1'` to a quantity with another unit (`1 'mg' + 1 = 2 'mg'`); FHIRPath 3.0.0 adds quantities only when their units are comparable, and fhirpath.js returns empty too |
-| `testQuantityArithmetic54`–`56` | Intentional divergence | Expect `1 'mg' = 1` to be false; units that cannot be compared give empty here, as for `1 'm' = 1 's'`, while fhirpath.js returns false |
+| `testTypeNames15`, `16`, `19`, `20` (`as` System casts) | Intentional divergence | Expect `as(String)` and `as(System.String)` on a FHIR primitive to be empty; the FHIR R4 FHIRPath page allows casting a FHIR primitive to its System twin, but the suite and fhirpath.js give empty, and the R5 page moves that note to `ofType()` |
+| `testQuantityArithmetic34`–`39`, `42`–`45` | Intentional divergence | Add a plain number or `1 '1'` to a quantity with another unit (`1 'mg' + 1 = 2 'mg'`); FHIRPath 3.0.0 "Addition" gives empty when the units are not commensurable, and a plain number is a Quantity with unit `'1'`. fhirpath.js returns empty too |
+| `testQuantityArithmetic54`–`56` | Intentional divergence | Expect `1 'mg' = 1` to be false; FHIRPath 3.0.0 "Quantity Equality" gives empty when the units are not commensurable (`1 'cm' = 1 's'` is empty), and `1 'mg' = 1` compares `1 'mg'` with `1 '1'`. fhirpath.js returns false |
 
 The manifest contains the exact case names and evidence. Entries marked
 `runtimeOnly` dispute an expected value, not a feature. The analyzer pass still
@@ -103,7 +102,7 @@ The package also runs tests from
 
 | Corpus | Passing | Skipped with a reason |
 | --- | ---: | ---: |
-| fhirpath.js cases plus fhirpath-py additions | 1,443 | 242 |
+| fhirpath.js cases plus fhirpath-py additions | 1,444 | 241 |
 
 The corpus's copies of the official suites (`fhir-r4.yaml` and `fhir-r5.yaml`)
 are left out: `official.test.ts` runs those suites directly, with their modes
@@ -114,7 +113,7 @@ Other cases disabled upstream run here. The skips, by category:
   DSTU2, and 57 use the `%factory` API. `%factory` is not in
   [FHIR R4's FHIRPath page](https://hl7.org/fhir/R4/fhirpath.html); FHIR R5 adds
   it in section 2.1.9.3, "Type Factory", as a draft (maturity 0).
-- 150 are intentional differences, including four disabled upstream whose
+- 149 are intentional differences, including four disabled upstream whose
   expected result is wrong.
 
 fhirpath.js's `{ base, expression }` cases run with the input typed by
@@ -154,6 +153,21 @@ expressions that rely on that order.
 `key desc` does. FHIRPath 3.0.0 describes only the `asc` and `desc`
 qualifiers; the official R4 and R5 suites use the `-key` form. With a qualifier, a leading minus is plain negation:
 `sort(-$this desc)` sorts numbers ascending.
+
+`=` and `~` on complex values compare the `id` and `extension` of the
+primitives inside them, which JSON keeps in a `_field` sibling. FHIRPath 3.0.0
+says that equality, and equivalence, compare all child elements recursively,
+and a primitive's `id` and `extension` are its child elements. Two names that
+differ only by an extension on `family` are different names, and `distinct()`,
+`isDistinct()`, `|`, `union()`, `intersect()`, `exclude()`, `in`, `contains`,
+`subsetOf()`, `supersetOf()`, `repeat()`, and `descendants()` keep them apart (the official
+`testComplexEquality19` and `20`). Two differences from fhirpath.js remain:
+
+- A bare primitive compares by its value, as FHIRPath 3.0.0 says for each
+  primitive type: `name[0].family = name[1].family` is true when only an
+  extension differs. fhirpath.js returns false.
+- `~` ignores element ids, while `=` compares them. fhirpath.js compares them
+  in both.
 
 FHIR's FHIRPath page ("Use of FHIR Quantity", R4 and R5) maps a FHIR Quantity
 to a System.Quantity only when it has a UCUM system and code, and fhirpath.js

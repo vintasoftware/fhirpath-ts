@@ -67,14 +67,24 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - **Breaking:** the result of date or time arithmetic is a System type:
   `(Patient.birthDate + 1 day) is Date` is true, and `is date` is false. It
   kept the operand's FHIR type.
-- **Breaking:** with a model, the `as` operator refuses a model-qualified name
-  the model does not define, such as `active as FHIR.Boolean`. It returned
-  empty, where `as()` and `ofType()` already threw.
+- **Breaking:** with a model, `ofType()`, `as()`, and the `as` operator throw on
+  a type name that neither the model nor System defines. `ofType()` and `as()`
+  returned empty for an unknown `FHIR.` name such as `FHIR.Boolean`, and the
+  `as` operator returned empty for any unknown name, such as `active as Bogus`.
 - **Breaking:** a calendar duration computed from other values takes the
   calendar word for its new value: `1 day + 1 day` has unit `days`, and
   `1 year + 6 months` has unit `months`. This holds for `+`, `-`,
-  multiplication and division by a number, `sum()`, `avg()`, `round()`, and
-  `lowBoundary()`/`highBoundary()`. They kept an operand's word.
+  multiplication and division by a number, `sum()`, `avg()`, `round()`,
+  `floor()`, `ceiling()`, `truncate()`, and `lowBoundary()`/`highBoundary()`.
+  They kept an operand's word.
+- **Breaking:** `=` and `~` on complex values compare the `id` and `extension`
+  of the primitives inside them, which JSON keeps in a `_field` sibling, as
+  FHIRPath's rule that equality compares all child elements says. Two names
+  that differ only by an extension on `family` are no longer equal, and
+  `distinct()`, `isDistinct()`, `|`, `union()`, `intersect()`, `exclude()`,
+  `in`, `contains`, `subsetOf()`, `supersetOf()`, `repeat()`, `descendants()`,
+  and precompiled DTO columns keep them apart. A bare primitive still compares
+  by its value, and `~` still ignores element ids.
 
 ### Fixed
 
