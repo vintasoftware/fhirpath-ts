@@ -1204,11 +1204,17 @@ function columnFunction(
   functions: Record<string, CustomFunction>
 ): ColumnCustomFunction {
   const { fhirType, columnEnv: env } = dto
+  const { vars: engineVars, varTypes: engineVarTypes } = dto.engine.defaults
   const names = Object.freeze({
-    // The engine's vars bind on the class's rows too, and a call binds neither.
-    vars: Object.freeze(
-      [...Object.keys(dto.engine.defaults.vars ?? {}), ...Object.keys(dto.vars ?? {})].map(bareEnvironmentName)
-    ),
+    // The names the analyzer declares as vars on the class's rows (`contextOf` and
+    // `forEachDtoExpression`): the engine's `vars` and `varTypes`, and the DTO's `vars`. A call binds none.
+    vars: Object.freeze([
+      ...new Set(
+        [engineVars, engineVarTypes, dto.vars].flatMap((record: Readonly<Record<string, unknown>> | undefined) =>
+          Object.keys(normalizeEnvKeys(record))
+        )
+      ),
+    ]),
     callerEnv: dto.callerEnvNames,
   })
   if ('test' in spec) {

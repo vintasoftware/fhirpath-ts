@@ -54,6 +54,7 @@ import {
   runtimeAnalyzerEnvironmentVariables,
   VAR_DECLARATION,
   type VarBinding,
+  varDeclaration,
 } from './declarations.ts'
 import type { AnalyzerCheckCode } from './diagnostic-codes.ts'
 import { applyOperatorResultRule, applyTypeOperatorResultRule } from './operator-rules.ts'
@@ -402,11 +403,11 @@ function sourceSiteVariables(
   }
   const end = plan?.before === undefined ? valueNames.length : valueNames.indexOf(plan.before)
   for (const name of valueNames.slice(0, end < 0 ? valueNames.length : end)) {
-    variables[name] = declarations[name] ?? {}
+    variables[name] = varDeclaration(declarations[name] ?? {})
   }
   if (plan?.before === undefined) {
     for (const [name, declaration] of Object.entries(declarations)) {
-      variables[name] ??= declaration
+      variables[name] ??= varDeclaration(declaration)
     }
   }
   return variables
@@ -1084,7 +1085,9 @@ class Analyzer {
    * body's diagnostics, whose spans index the body's source. In a DTO
    * column's body, an undefined name that a row of the column's class binds is
    * reported once, at the call, when the focus chose this declaration
-   * (`reportsUnbound`; see `reportUnboundColumnName`).
+   * (`reportsUnbound`; see `reportUnboundColumnName`). That includes a name
+   * read by an expression function the body calls, which runs with the
+   * column's variables.
    */
   private walkExpressionFunction(
     node: AstNode & { kind: 'call' },
@@ -1133,6 +1136,9 @@ class Analyzer {
         const dropped = this.diagnostics.splice(diagnosticCount)
         if (reportsUnbound && ownVariables) {
           this.reportUnboundColumnName(node, declaration.columnNames, dropped)
+        } else if (!ownVariables && inColumnBody) {
+          // A function a column body calls runs with the column's variables, so the column reports its reads.
+          this.diagnostics.push(...dropped.filter(diagnostic => diagnostic.code === 'unknown-variable'))
         }
       }
       this.frames.pop()

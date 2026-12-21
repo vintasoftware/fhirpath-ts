@@ -1703,6 +1703,30 @@ describe('analyzeDto', () => {
     expect(() => Row.from(weighed)).toThrow('Undefined environment variable %ev')
   })
 
+  it("reports a call to a column that reads a var through the engine's varTypes or a function it calls", () => {
+    const engine = new FhirPathEngine({
+      model: r4Model,
+      varTypes: { pv: { type: 'string' } },
+      functions: { g: { expression: '%dv' } },
+    })
+    // An engine expression function runs with its caller's variables; inside a called column, there are none.
+    class Inner extends engine.defineDto('Observation', { vars: { dv: 'status' } }) {
+      declared = this.column('%pv')
+      viaFunction = this.column('g()')
+    }
+    class Row extends engine.register(Inner).defineView('Observation') {
+      declared = this.column('declared()')
+      viaFunction = this.column('viaFunction()')
+    }
+    expect(analyzeDto(Inner)).toEqual([])
+    expect(analyzeDto(Row).map(f => [f.member, f.message])).toEqual([
+      ['declared', "Column 'declared()' reads %pv, which is undefined where the column runs as a function"],
+      ['viaFunction', "Column 'viaFunction()' reads %dv, which is undefined where the column runs as a function"],
+    ])
+    expect(Inner.from(weighed, { vars: { pv: "'x'" } })).toMatchObject({ declared: 'x', viaFunction: 'final' })
+    expect(() => Row.from(weighed, { vars: { pv: "'x'" } })).toThrow('Undefined environment variable %pv')
+  })
+
   it('leaves a column alone when the analyzer cannot see the result type', () => {
     class Opaque extends r4.defineView('Observation') {
       // resolve() lands in an unknown region: nothing to contradict.

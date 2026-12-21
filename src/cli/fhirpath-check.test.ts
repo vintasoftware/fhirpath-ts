@@ -374,6 +374,43 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
     expect(result.output).not.toContain('Undefined environment variable %known')
   })
 
+  // A called column binds no variable: neither the engine's vars nor the call's own hide its read.
+  it('reports a source call to a column that reads a var, whatever vars the engine or the call declare', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-called-var-'))
+    mkdirSync(join(directory, 'node_modules'), { recursive: true })
+    symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
+    writeFileSync(
+      join(directory, 'status.dto.ts'),
+      [
+        "import { FhirPathEngine } from 'fhirpath-ts'",
+        "import { r4Model } from 'fhirpath-ts/r4'",
+        "const base = new FhirPathEngine({ model: r4Model, vars: { ev: 'status' } })",
+        "export class StatusDto extends base.defineDto('Observation') {",
+        "  status = this.column('%ev')",
+        '}',
+        'export const fp = base.register(StatusDto)',
+      ].join('\n')
+    )
+    writeFileSync(
+      join(directory, 'use.ts'),
+      [
+        "import { fp } from './status.dto.ts'",
+        "const obs = { resourceType: 'Observation', status: 'final', code: { text: 'w' } } as const",
+        "fp.evaluate('status()', obs)",
+        "fp.evaluate('status()', obs, { vars: { ev: 'status' } })",
+        "fp.evaluate('%ev', obs)",
+      ].join('\n')
+    )
+
+    const result = run(['use.ts'], directory)
+    expect(result.status).toBe(1)
+    const reports = result.output.match(
+      /Column 'status\(\)' reads %ev, which is undefined where the column runs as a function/g
+    )
+    expect(reports).toHaveLength(2)
+    expect(result.output).not.toContain('Undefined environment variable %ev')
+  })
+
   it('keeps loaded default vars ordered when per-call vars replace their declarations', () => {
     const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-source-var-order-'))
     mkdirSync(join(directory, 'node_modules'), { recursive: true })

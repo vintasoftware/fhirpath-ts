@@ -87,9 +87,10 @@ export const COLUMN_FUNCTIONS: unique symbol = Symbol('fhirpath-ts.columnFunctio
 
 /**
  * Symbol marking a DTO column's expression function with its class's bare
- * `vars` and `callerEnv` names (`ColumnNames`). A call to the column binds no
- * var, and its caller supplies each `callerEnv` name; the analyzer reads them
- * to report such a name at the call.
+ * var names (its own `vars`, its engine's `vars` and `varTypes`) and
+ * `callerEnv` names (`ColumnNames`). A call to the column binds no var, and its
+ * caller supplies each `callerEnv` name; the analyzer reads them to report
+ * such a name at the call.
  */
 export const COLUMN_NAMES: unique symbol = Symbol('fhirpath-ts.columnNames')
 

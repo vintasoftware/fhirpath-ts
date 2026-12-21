@@ -260,8 +260,12 @@ caller must supply, or `%rowIndex`/`%rowTotal` (`PROJECT_ROW_VARIABLES`),
 which a call outside a projection must pass in its env. Every var declaration
 (`VAR_DECLARATION` in `src/analyzer/declarations.ts`: a DTO's, the engine's,
 or a call's `vars`/`varTypes`) is hidden inside a called column's body, as the
-runtime hides it. `COLUMN_NAMES` carries the class's bare var (its own and its
-engine's) and `callerEnv` names for the message. Any other unbound name is
+runtime hides it; the CLI's source pass marks the engine's and the call's
+`vars`/`varTypes` the same way (`sourceSiteVariables`). An expression function
+a column body calls runs with the column's variables, so its reads count as
+the column's. `COLUMN_NAMES` carries the class's bare var names (its own
+`vars`, its engine's `vars` and `varTypes`) and `callerEnv` names for the
+message. Any other unbound name is
 reported on the class, not at each call. Variables resolve before env, so a
 caller's `vars` or `defineVariable()` would otherwise hide the DTO's own env
 value that the column's type was inferred from, and give one declaration two
