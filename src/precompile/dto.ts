@@ -8,7 +8,14 @@
  * A class that extends a `base` holds only what differs from the base's
  * compiled output, and inherits the rest at runtime.
  */
-import { analyzeAstStates, type AnalyzeOptions, type NodeStates } from '../analyzer/analyze.ts'
+import {
+  analyzeAstStates,
+  type AnalyzeOptions,
+  type DeclaredFunction,
+  type DeclaredVariable,
+  type NodeStates,
+  type SingleDeclaredFunction,
+} from '../analyzer/analyze.ts'
 import { type DtoExpression, forEachDtoExpression } from '../analyzer/analyze-dto.ts'
 import { createCachedCompiler, type CustomFunction, type SingleCustomFunction } from '../api/compile.ts'
 import { columnFunctionTable, columnOrigin, type DtoClass, type DtoDefinition, dtoDefinition } from '../api/dto.ts'
@@ -19,7 +26,15 @@ import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { parse } from '../parser/parser.ts'
 import { canonicalFocusType, unsatisfiedInput } from '../values/type-compat.ts'
-import { SYSTEM_BOOLEAN, SYSTEM_INTEGER, SYSTEM_STRING, typeLocalName } from '../values/typed-value.ts'
+import {
+  FHIR_PRIMITIVE_TO_SYSTEM,
+  SYSTEM_BOOLEAN,
+  SYSTEM_DECIMAL,
+  SYSTEM_INTEGER,
+  SYSTEM_QUANTITY,
+  SYSTEM_STRING,
+  typeLocalName,
+} from '../values/typed-value.ts'
 import {
   compileCriteria,
   compileExpression,
@@ -56,6 +71,8 @@ export interface CompiledClass {
    * column's numbers; a call to it gets the values as it read them.
    */
   kept: ReadonlySet<string>
+  /** The columns whose values may hold a `System.Quantity` from `toQuantity()`, unwrapped in rows. */
+  quantities: ReadonlySet<string>
   /** How many vars the class has, its base's included. */
   vars: number
   /** The classes that must be compiled too for this one to run: its base and the DTOs its columns call. */
@@ -95,12 +112,43 @@ function analyzeMember(expression: DtoExpression): Analyzed {
 }
 
 /**
- * The System types that the engine gives every JSON value of that type
- * (`toTypedValue`). A whole number declared as a Decimal or a Long is an
- * Integer there. The engine gives an object the type its `resourceType` names,
- * and any other object no type.
+ * The System types that the engine gives JSON primitives (`toTypedValue`). A
+ * whole number is `System.Integer` and a fractional number is `System.Decimal`,
+ * so a declared `decimal` or `System.Decimal` maps to both. Objects with a
+ * `resourceType` get that resource type; any other object has no type.
  */
-const JSON_SYSTEM_TYPES: ReadonlySet<string> = new Set([SYSTEM_BOOLEAN, SYSTEM_STRING, SYSTEM_INTEGER])
+const JSON_SYSTEM_TYPES: ReadonlySet<string> = new Set([SYSTEM_BOOLEAN, SYSTEM_STRING, SYSTEM_INTEGER, SYSTEM_DECIMAL])
+
+/**
+ * Maps a declared FHIR primitive or System type on a JSON `callerEnv` (or
+ * `envTypes`) variable to the type(s) `toTypedValue` actually produces at
+ * runtime. For `callerEnv`, `decimal` / `System.Decimal` widens to
+ * `System.Integer | System.Decimal` because whole JSON numbers are Integer.
+ */
+function jsonRuntimeTypes(
+  types: readonly string[],
+  model: ModelProvider,
+  resources: ReadonlySet<string>,
+  widenDecimal: boolean
+): string[] {
+  const mapped: string[] = []
+  for (const raw of types) {
+    const type = raw.includes('.') ? raw : (model.resolveType(raw) ?? raw)
+    if (resources.has(type)) {
+      mapped.push(type)
+      continue
+    }
+    const system = type.startsWith('System.') ? type : FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(type)]
+    if (system === SYSTEM_DECIMAL && widenDecimal) {
+      mapped.push(SYSTEM_INTEGER, SYSTEM_DECIMAL)
+    } else if (system !== undefined && system !== SYSTEM_DECIMAL && JSON_SYSTEM_TYPES.has(system)) {
+      mapped.push(system)
+    } else {
+      mapped.push(type)
+    }
+  }
+  return [...new Set(mapped)]
+}
 
 /** The names that read the subject the engine projects; a called column reads its caller's. */
 const SUBJECT_NAMES: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
@@ -139,6 +187,7 @@ export class DtoCompiler {
   private readonly active = new Set<DtoClass>()
   private readonly parseCache = createCachedCompiler(0)
   private readonly analyses = new Map<DtoClass, ReadonlyMap<string, Analyzed>>()
+  private readonly codegenAnalyses = new Map<DtoClass, ReadonlyMap<string, Analyzed>>()
   /** The DTOs whose columns each class calls. */
   private readonly called = new Map<DtoClass, Set<DtoClass>>()
 
@@ -194,9 +243,10 @@ export class DtoCompiler {
     const constants = new Map<string, string>()
     const members = new Map<string, string>()
     const kept = new Set<string>()
+    const quantities = new Set<string>()
     const keptVars: boolean[] = []
     const resources = new Set(possible([resourceType]))
-    for (const analyzed of this.analyze(cls).values()) {
+    for (const analyzed of this.analyzeForCodegen(cls, definition, model, resources).values()) {
       const { expression } = analyzed
       const position = expression.member.startsWith('vars.') ? varNames.indexOf(expression.member.slice(5)) : -1
       const { code, refusal, carried } = this.compileMember(cls, definition, model, analyzed, {
@@ -215,8 +265,13 @@ export class DtoCompiler {
       }
       if (expression.column === undefined) {
         keptVars[position] = carried
-      } else if (carried && !('test' in expression.column)) {
-        kept.add(expression.member)
+      } else if (!('test' in expression.column)) {
+        if (carried) {
+          kept.add(expression.member)
+        }
+        if (analyzed.result.types?.includes(SYSTEM_QUANTITY) === true) {
+          quantities.add(expression.member)
+        }
       }
     }
     for (const name of varNames) {
@@ -244,22 +299,32 @@ export class DtoCompiler {
     const ownColumns = Object.keys(definition.columns).filter(
       name => base?.compiled?.members.get(name) !== members.get(name)
     )
-    // A row holds numbers, so a column that may hold a kept decimal has a row
-    // form. A column the base gives a row form already needs none here unless
-    // this class redeclares it.
-    const ownRows = [...kept].filter(name => ownColumns.includes(name) || base?.compiled?.kept.has(name) !== true)
-    if (ownRows.length > 0) {
-      helpers.add('numbers')
+    // A row holds plain JS values: numbers for kept decimals, `{ value, unit }` for System.Quantity.
+    const ownRowNames = [...new Set([...kept, ...quantities])].filter(
+      name =>
+        ownColumns.includes(name) ||
+        base?.compiled?.kept.has(name) !== kept.has(name) ||
+        base?.compiled?.quantities.has(name) !== quantities.has(name)
+    )
+    const rowUnwrap = (name: string): string => {
+      let expr = `$.s()${property(name)}(a, c)`
+      if (quantities.has(name)) {
+        helpers.add('plainQuantity')
+        expr = `${HELPER_PREFIX}plainQuantity(${expr})`
+      }
+      if (kept.has(name)) {
+        helpers.add('numbers')
+        expr = `${HELPER_PREFIX}numbers(${expr})`
+      }
+      return `(a, c) => ${expr}`
     }
     const declarations = ['E = $.e', 'F = $.f', ...[...constants].map(([source, name]) => `${name} = ${source}`)]
     const parts = [
       `root: ${JSON.stringify(rootOf(definition.resource, subtypesOf(rootType), subtypesOf(resourceType)))}`,
       ...(ownVars.length > 0 ? [`vars: [\n${ownVars.join(',\n')}\n]`] : []),
       `columns: {\n${ownColumns.map(name => `${JSON.stringify(name)}: ${members.get(name)}`).join(',\n')}\n}`,
-      ...(ownRows.length > 0
-        ? [
-            `rows: {\n${ownRows.map(name => `${JSON.stringify(name)}: (a, c) => ${HELPER_PREFIX}numbers($.s()${property(name)}(a, c))`).join(',\n')}\n}`,
-          ]
+      ...(ownRowNames.length > 0
+        ? [`rows: {\n${ownRowNames.map(name => `${JSON.stringify(name)}: ${rowUnwrap(name)}`).join(',\n')}\n}`]
         : []),
     ]
     return {
@@ -268,6 +333,7 @@ export class DtoCompiler {
         helpers: [...helpers].sort(),
         members,
         kept,
+        quantities,
         vars: varNames.length,
         needs: [...(definition.base === undefined ? [] : [definition.base]), ...(this.called.get(cls) ?? [])],
       },
@@ -289,6 +355,99 @@ export class DtoCompiler {
     })
     this.analyses.set(cls, members)
     return members
+  }
+
+  /**
+   * Per-member analysis adjusted for JSON runtime types:
+   * - `callerEnv` and `envTypes` primitive declarations map to the `System.*`
+   *   types `toTypedValue` produces for JSON (`FHIR.string` → `System.String`),
+   *   so `{ type: 'string' }` compiles cleanly without allowing unsound `ofType()`.
+   * - Registered DTO column calls use the column body's actual analyzed result
+   *   types rather than a wider/FHIR `{ type }` annotation (e.g. `{ type: 'string' }`
+   *   on a column whose expression yields `System.String`).
+   */
+  private analyzeForCodegen(
+    cls: DtoClass,
+    definition: DtoDefinition,
+    model: ModelProvider,
+    resources: ReadonlySet<string>
+  ): ReadonlyMap<string, Analyzed> {
+    const cached = this.codegenAnalyses.get(cls)
+    if (cached !== undefined) {
+      return cached
+    }
+    // Run the checker analysis first so every checker error is preserved.
+    const checked = this.analyze(cls)
+    const callerNames = new Set(definition.callerEnvNames)
+    const declaredEnvNames = new Set(Object.keys(normalizeEnvKeys(definition.engine.defaults.envTypes)))
+    const members = new Map<string, Analyzed>()
+    forEachDtoExpression(cls, undefined, expression => {
+      const base = checked.get(expression.member)
+      if (base !== undefined && base.ast === undefined) {
+        members.set(expression.member, base)
+        return base.result
+      }
+      const adjusted = this.runtimeOptions(expression.options, callerNames, declaredEnvNames, model, resources)
+      const analyzed = analyzeMember({ ...expression, options: adjusted })
+      members.set(expression.member, analyzed)
+      return analyzed.result
+    })
+    this.codegenAnalyses.set(cls, members)
+    return members
+  }
+
+  private runtimeOptions(
+    options: AnalyzeOptions,
+    callerNames: ReadonlySet<string>,
+    declaredEnvNames: ReadonlySet<string>,
+    model: ModelProvider,
+    resources: ReadonlySet<string>
+  ): AnalyzeOptions {
+    let variables = options.variables
+    if (variables !== undefined) {
+      const next: Record<string, DeclaredVariable> = {}
+      for (const [name, variable] of Object.entries(variables)) {
+        if (variable.types !== undefined && (callerNames.has(name) || declaredEnvNames.has(name))) {
+          next[name] = {
+            ...variable,
+            types: jsonRuntimeTypes(variable.types, model, resources, callerNames.has(name)),
+          }
+        } else {
+          next[name] = variable
+        }
+      }
+      variables = next
+    }
+    let functions = options.functions
+    if (functions !== undefined) {
+      const next: Record<string, DeclaredFunction> = {}
+      for (const [name, entry] of Object.entries(functions)) {
+        next[name] =
+          'overloads' in entry
+            ? { overloads: entry.overloads.map(candidate => this.runtimeFunction(candidate)) }
+            : this.runtimeFunction(entry)
+      }
+      functions = next
+    }
+    return { ...options, ...(variables !== undefined && { variables }), ...(functions !== undefined && { functions }) }
+  }
+
+  private runtimeFunction<T extends SingleDeclaredFunction>(candidate: T): T {
+    const origin = columnOrigin(candidate)
+    if (origin === undefined || candidate.criteria === true || candidate.signature?.result === undefined) {
+      return candidate
+    }
+    const yielded = this.analyze(origin.dto).get(origin.column)?.result.types
+    if (yielded === undefined) {
+      return candidate
+    }
+    return {
+      ...candidate,
+      signature: {
+        ...candidate.signature,
+        result: { ...candidate.signature.result, types: yielded },
+      },
+    }
   }
 
   private compileMember(
@@ -342,7 +501,7 @@ export class DtoCompiler {
         return name
       },
       external: (node, types) => this.external(definition, node, types, shared, unit),
-      host: (node, call) => this.host(cls, definition, model, node, call, shared.possible, analyzed),
+      host: (node, call) => this.host(cls, definition, model, node, call, shared.possible, shared.resources, analyzed),
       carried: () => carried,
       carry: () => {
         carried = true
@@ -441,6 +600,7 @@ export class DtoCompiler {
     node: AstNode & { kind: 'call' },
     states: NodeStates,
     possible: Unit['possible'],
+    sharedResources: ReadonlySet<string>,
     /** The member the call is in. */
     current: Analyzed
   ): HostCall {
@@ -549,7 +709,16 @@ export class DtoCompiler {
       if (!this.active.has(origin.dto) && this.compile(origin.dto).compiled === undefined) {
         throw new Unsupported(`'${node.name}()', a column of ${origin.dto.name}, which is not compiled`, node.span)
       }
-      const context = this.contextOutside(definition, possible, current.expression.options, origin, use, node.span)
+      const context = this.contextOutside(
+        definition,
+        model,
+        sharedResources,
+        possible,
+        current.expression.options,
+        origin,
+        use,
+        node.span
+      )
       if (context !== undefined) {
         throw new Unsupported(`'${node.name}()', ${context}`, node.span)
       }
@@ -578,13 +747,17 @@ export class DtoCompiler {
    */
   private contextOutside(
     definition: DtoDefinition,
+    model: ModelProvider,
+    resources: ReadonlySet<string>,
     possible: Unit['possible'],
     options: AnalyzeOptions,
     origin: { dto: DtoClass; column: string },
     use: ContextUse,
     span: SourceSpan
   ): string | undefined {
-    const own = (this.analyze(origin.dto).get(origin.column) as Analyzed).expression.options
+    const originDefinition = dtoDefinition(origin.dto)
+    const own = (this.analyzeForCodegen(origin.dto, originDefinition, model, resources).get(origin.column) as Analyzed)
+      .expression.options
     const typesOf = (name: string, where: AnalyzeOptions): string[] | undefined =>
       analyzeAstStates({ kind: 'external', name, span }, where).result.types
     for (const name of [...use.subjects, ...use.callerEnv]) {

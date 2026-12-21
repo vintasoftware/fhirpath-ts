@@ -105,21 +105,28 @@ function asCollection(value: unknown): unknown[] {
   return Array.isArray(value) ? value.flatMap(asCollection) : [value]
 }
 
+/** Environment variables a precompiled projection cannot replace per call. */
+const RESERVED_CALL_ENV: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
+
 /**
  * Env values as the collections `%name` reads. The engine reads a typed value,
  * such as an `evaluateTyped()` result, with its type and ancestry. A compiled
  * column reads JSON only, so a typed value is refused here by name.
  */
-function collections(env: Record<string, unknown>): Record<string, unknown[]> {
+function collections(env: Record<string, unknown>, isCallEnv = false): Record<string, unknown[]> {
   const out: Record<string, unknown[]> = {}
   for (const [name, value] of Object.entries(env)) {
+    const bare = bareName(name)
+    if (isCallEnv && RESERVED_CALL_ENV.has(bare)) {
+      throw new FhirPathTypeError(`The env value %${bare} cannot be overridden on a precompiled class`)
+    }
     const items = asCollection(value)
     if (items.some(isTypedValue)) {
       throw new FhirPathTypeError(
-        `The env value %${bareName(name)} holds a typed value, which a precompiled class does not read; pass JSON`
+        `The env value %${bare} holds a typed value, which a precompiled class does not read; pass JSON`
       )
     }
-    out[bareName(name)] = items
+    out[bare] = items
   }
   return out
 }
@@ -436,6 +443,20 @@ function planOf(cls: DtoClass): Plan {
 interface ProjectOptions {
   env?: Record<string, unknown>
   onRowError?: (error: ProjectionRowError) => 'skip' | 'stop'
+  [option: string]: unknown
+}
+
+function assertSupportedOptions(options: ProjectOptions | undefined): void {
+  if (options === undefined) {
+    return
+  }
+  for (const [key, value] of Object.entries(options)) {
+    if (value !== undefined && key !== 'env' && key !== 'onRowError') {
+      throw new FhirPathTypeError(
+        `Option '${key}' needs the engine, which a precompiled class does not support; remove it or build without precompileDtos()`
+      )
+    }
+  }
 }
 
 function projectRow(
@@ -470,8 +491,9 @@ interface Reading {
 }
 
 function project(cls: DtoClass, input: unknown, options: ProjectOptions | undefined): unknown {
+  assertSupportedOptions(options)
   const plan = planOf(cls)
-  const env = options?.env === undefined ? NO_ENV : collections(options.env)
+  const env = options?.env === undefined ? NO_ENV : collections(options.env, true)
   const onRowError = options?.onRowError
   const reading: Reading = { column: undefined }
   if (!Array.isArray(input) && !isBundle(input)) {

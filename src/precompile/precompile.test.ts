@@ -823,7 +823,6 @@ describe('expressions the compiler refuses', () => {
   it.each([
     ['birthDate < @2000-01-01', /date literal/],
     ['birthDate = meta.lastUpdated', /'=' between/],
-    ['birthDate.toString()', /toString\(\) on/],
     ['birthDate | meta.lastUpdated', /unless first\(\) reads it/],
     ['telecom.rank.first() + 1', /'\+' between/],
     ['name.count() * 2', /'\*' between/],
@@ -1632,9 +1631,9 @@ describe('classes the compiler refuses', () => {
     }
   )
 
-  // The checker types a call to a column from its `type` or `enum` option, and
-  // the engine returns what the expression yields. Each row gives the engine's
-  // answer, which the declared type would not give.
+  // A column with `{ type }` or `{ enum }` compiles using its body's actual
+  // analyzed types, so calls match the engine even on `ofType()` or when the
+  // annotation uses a FHIR primitive (`{ type: 'string' }`) for a System value.
   const medicated = {
     resourceType: 'Patient',
     contained: [
@@ -1642,65 +1641,106 @@ describe('classes the compiler refuses', () => {
       { resourceType: 'Medication', id: 'm1' },
     ],
   }
+  it('compiles calls to columns with { type } or { enum } using their real body types', () => {
+    const pair = both(lib => {
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model })
+      class PatientDto extends fp.defineDto('Patient') {
+        shout = this.column('gender.upper()', { type: 'string' })
+        enumGender = this.column('gender', { enum: ['male', 'female', 'other', 'unknown'] })
+        asDecimal = this.column('multipleBirth.ofType(integer)', { type: 'decimal' })
+        meds = this.column('contained', { type: 'Medication', collection: true })
+      }
+      class Row extends fp.register(PatientDto).defineView('Patient', {
+        callerEnv: { clinic: { type: 'string' }, limit: { type: 'decimal' } },
+      }) {
+        shout = this.column('shout().ofType(System.String)', { collection: true })
+        code = this.column('enumGender().ofType(code)', { collection: true })
+        notDecimal = this.column('asDecimal().ofType(decimal)', { collection: true })
+        medIds = this.column('meds().ofType(Medication).id', { collection: true })
+        clinic = this.column('%clinic')
+        notCode = this.column('%clinic.ofType(code)', { collection: true })
+        over = this.criteria('multipleBirth.ofType(integer) > %limit')
+        born = this.column('birthDate.toString()')
+      }
+      return { PatientDto, Row }
+    })
+    for (const input of [amy, twin, medicated]) {
+      expect(outcome(pair.precompiled.Row, input, { env: { clinic: 'North', limit: 1.5 } })).toEqual(
+        outcome(pair.engine.Row, input, { env: { clinic: 'North', limit: 1.5 } })
+      )
+    }
+    expect(outcome(pair.precompiled.Row, medicated, { env: { clinic: 'North', limit: 1.5 } })).toMatchObject({
+      medIds: ['m1'],
+      clinic: 'North',
+      notCode: [],
+    })
+    expect(outcome(pair.precompiled.Row, amy, { env: { clinic: 'North', limit: 1.5 } })).toMatchObject({
+      shout: ['FEMALE'],
+      code: ['female'],
+      born: amy.birthDate,
+    })
+  })
+
+  it('compiles toQuantity() and convertsToQuantity() on FHIR Quantities and primitives', () => {
+    const pair = both(lib => {
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model })
+      class ObsRow extends fp.defineView('Observation') {
+        kg = this.column("value.ofType(Quantity).toQuantity('kg').value")
+        lbs = this.column("value.ofType(Quantity).toQuantity('[lb_av]').value")
+        unit = this.column("value.ofType(Quantity).toQuantity('g').unit")
+        quantity = this.column("value.ofType(Quantity).toQuantity('g')")
+        convertible = this.criteria("value.ofType(Quantity).convertsToQuantity('kg')")
+        notLength = this.criteria("value.ofType(Quantity).convertsToQuantity('m')")
+      }
+      return { ObsRow }
+    })
+    const kgObs = {
+      resourceType: 'Observation',
+      status: 'final',
+      code: { text: 'Weight' },
+      valueQuantity: { value: 80, unit: 'kg', code: 'kg' },
+    }
+    const lbObs = {
+      resourceType: 'Observation',
+      status: 'final',
+      code: { text: 'Weight' },
+      valueQuantity: { value: 176, unit: 'lb', code: '[lb_av]' },
+    }
+    for (const obs of [kgObs, lbObs, weight]) {
+      expect(outcome(pair.precompiled.ObsRow, obs)).toEqual(outcome(pair.engine.ObsRow, obs))
+    }
+    const expected = outcome(pair.engine.ObsRow, kgObs) as { lbs: number }
+    expect(outcome(pair.precompiled.ObsRow, kgObs)).toEqual({
+      kg: 80,
+      lbs: expected.lbs,
+      unit: 'g',
+      quantity: { value: 80000, unit: 'g' },
+      convertible: true,
+      notLength: false,
+    })
+  })
+
   it.each([
-    [
-      'status.upper()',
-      { type: 'string' },
-      'FHIR.string',
-      'System.String',
-      'typed().ofType(System.String)',
-      questionnaire,
-      { value: ['DRAFT'] },
-    ],
     [
       'position.latitude',
       { type: 'integer' },
-      'FHIR.integer',
-      'FHIR.decimal',
       '%names.take(typed())',
       location,
       integerOnly,
+      /take\(\) with a count that is Decimal values/,
     ],
-    [
-      'multipleBirth.ofType(integer)',
-      { type: 'decimal' },
-      'FHIR.decimal',
-      'FHIR.integer',
-      'typed().ofType(decimal)',
-      twin,
-      { value: [] },
-    ],
-    [
-      'contained',
-      { type: 'Medication', collection: true },
-      'FHIR.Medication',
-      'FHIR.Resource',
-      'typed().ofType(Medication).id',
-      medicated,
-      { value: ['m1'] },
-    ],
-    [
-      'gender',
-      { enum: ['male', 'female', 'other', 'unknown'] },
-      'System.String',
-      'FHIR.code',
-      'typed().ofType(code)',
-      amy,
-      { value: ['female'] },
-    ],
-    // A native function without a result type.
+    // A native function without a result type yields unknown, so a declared type cannot be proven.
     [
       'word()',
       { type: 'string' },
-      'FHIR.string',
-      'a value of unknown type',
       'typed().ofType(System.String)',
       questionnaire,
       { value: ['x'] },
+      /'typed\(\)', a column declared as FHIR\.string whose expression yields a value of unknown type/,
     ],
   ])(
-    'a call to a column whose declared type does not cover its expression: %s as %o',
-    (path, declared, claimed, yields, call, input, answer) => {
+    'a call to a column whose real body type causes a refusal: %s as %o',
+    (path, declared, call, input, answer, reason) => {
       const fp = new FhirPathEngine({
         model: r4Model,
         env: { names: ['a', 'b'] },
@@ -1716,9 +1756,7 @@ describe('classes the compiler refuses', () => {
       class Row extends registered.defineView(input.resourceType as 'Patient') {
         value = this.column(call as never, { collection: true })
       }
-      expect(reasons(Row)).toEqual([
-        `the compiler does not translate 'typed()', a column declared as ${claimed} whose expression yields ${yields}`,
-      ])
+      expect(reasons(Row)).toEqual([expect.stringMatching(reason)])
       expect(outcome(Row, input)).toMatchObject(answer)
     }
   )
@@ -1742,8 +1780,7 @@ describe('classes the compiler refuses', () => {
   })
 
   // The engine types an env value from the value itself, never from its
-  // declaration. Each expression keeps the declared type, and the engine
-  // answers empty.
+  // declaration. Datatype declarations and mismatched owned env declarations are refused.
   const callerDeclared = 'a type the engine does not give a JSON value'
   it.each([
     [
@@ -1753,16 +1790,10 @@ describe('classes the compiler refuses', () => {
       `%who, declared as FHIR.HumanName, ${callerDeclared}`,
     ],
     [
-      { callerEnv: { kind: { type: 'code' } } },
-      {},
-      '%kind.ofType(code)',
-      `%kind, declared as FHIR.code, ${callerDeclared}`,
-    ],
-    [
       { callerEnv: { rate: { type: 'System.Decimal' } } },
       {},
       '%rate.ofType(System.Decimal)',
-      `%rate, declared as System.Decimal, ${callerDeclared}`,
+      'ofType(System.Decimal) after a step that mixes its types',
     ],
     [
       {},
@@ -2159,6 +2190,25 @@ describe('the precompiled runtime', () => {
     const { precompiled } = both(single('Patient', 'id'))
     expect({ ...new (precompiled.Row as new () => object)() }).toEqual({ value: undefined })
   })
+
+  it('throws loudly on unsupported from() options and reserved env overrides', () => {
+    const { precompiled } = both(single('Patient', 'id'))
+    const row = precompiled.Row as unknown as { from(input: unknown, options?: Record<string, unknown>): unknown }
+    for (const [key, value] of [
+      ['strict', true],
+      ['now', new Date()],
+      ['trace', () => {}],
+      ['vars', { x: 'id' }],
+      ['functions', { f: { fn: () => [] } }],
+    ] as const) {
+      expect(() => row.from(amy, { [key]: value })).toThrow(FhirPathTypeError)
+      expect(() => row.from(amy, { [key]: value })).toThrow(`Option '${key}' needs the engine`)
+    }
+    for (const name of ['context', 'resource', 'rootResource', '%resource']) {
+      expect(() => row.from(amy, { env: { [name]: amy } })).toThrow(FhirPathTypeError)
+      expect(() => row.from(amy, { env: { [name]: amy } })).toThrow('cannot be overridden on a precompiled class')
+    }
+  })
 })
 
 describe('moduleAppendix', () => {
@@ -2171,7 +2221,7 @@ describe('moduleAppendix', () => {
     ).toBe(
       [
         '',
-        'import { defineCompiled as $fp_defineCompiled, nav as $fp_nav, union as $fp_union } from "fhirpath-ts/precompiled";',
+        'import { defineCompiled as $fp_defineCompiled, nav as $fp_nav, union as $fp_union } from "virtual:fhirpath-ts/precompiled";',
         '$fp_defineCompiled(A, $ => ({}));',
         '$fp_defineCompiled(B, $ => ({}));',
         '',

@@ -230,6 +230,10 @@ class Compiler {
       }
       const kind = kindOfType(type)
       if (found !== undefined && found !== kind) {
+        if (NUMBERS.has(found) && NUMBERS.has(kind)) {
+          found = 'Decimal'
+          continue
+        }
         return undefined
       }
       found = kind
@@ -365,6 +369,16 @@ class Compiler {
     }
     if (types.length === 0) {
       return { items: '[]' }
+    }
+    if (types.every(type => type === 'System.Quantity')) {
+      if (node.name === 'value') {
+        this.unit.carry()
+        return { items: `${this.unit.helper('nav')}(${this.items(focus, node)}, "value")` }
+      }
+      if (node.name === 'unit') {
+        return { items: `${this.unit.helper('nav')}(${this.items(focus, node)}, "unit")` }
+      }
+      throw new Unsupported(`'${node.name}' on System.Quantity`, node.span)
     }
     if (isTypeIdentifier(node.name)) {
       const matching = types.filter(type => rootTypeMatches(model, type, node.name))
@@ -716,8 +730,20 @@ class Compiler {
         return { items: `${unit.helper('substring')}(${self()}, ${counts.join(', ')})` }
       }
       case 'toString/0':
-        requireInput(kind => PLAIN.has(kind) || kind === 'Empty')
+        requireInput(kind => PLAIN.has(kind) || kind === 'Temporal' || kind === 'Empty')
         return { items: `${unit.helper('text')}(${self()})` }
+      case 'toQuantity/0':
+      case 'toQuantity/1':
+      case 'convertsToQuantity/0':
+      case 'convertsToQuantity/1': {
+        const isSystemQuantity =
+          input.types !== undefined && input.types.length > 0 && input.types.every(type => type === 'System.Quantity')
+        if (!isSystemQuantity && inputKind !== 'Quantity' && inputKind !== 'Empty' && !PLAIN.has(inputKind)) {
+          refuse(`on ${describeKind(inputKind)}`)
+        }
+        const helper = node.name === 'toQuantity' ? 'toQuantity' : 'convertsToQuantity'
+        return { items: `${unit.helper(helper)}(${self()}${arity === 1 ? `, () => ${argumentItems(0)}` : ''})` }
+      }
       case 'extension/1': {
         const primitive = input.types === undefined ? 'a value whose type is unknown' : this.primitive(input.types)
         if (primitive !== undefined) {

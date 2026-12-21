@@ -14,8 +14,8 @@ import type TS from 'typescript'
 import { type DtoClass, isDtoClass } from '../api/dto.ts'
 import { DtoCompiler, HELPER_PREFIX, type UnsupportedExpression } from './dto.ts'
 
-/** The package entry the appended source imports the runtime from. */
-export const RUNTIME_SPECIFIER = 'fhirpath-ts/precompiled'
+/** Internal virtual specifier the Vite plugin resolves to the precompiled runtime. */
+export const RUNTIME_SPECIFIER = 'virtual:fhirpath-ts/precompiled'
 
 const IGNORED = ['**/node_modules/**', '**/dist/**', '**/build/**', '**/coverage/**']
 
