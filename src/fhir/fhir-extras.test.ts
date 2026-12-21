@@ -59,30 +59,39 @@ describe('choice element navigation', () => {
     expect(evaluate('Patient.name.ofType(HumanName).exists()', patient, options)).toEqual([true])
   })
 
-  // FHIR R4 FHIRPath page: `as()` converts a FHIR primitive to its System type,
-  // while `is()` and `ofType()` keep the FHIR type identity.
-  it('as() casts a FHIR primitive to its System type', () => {
+  // A FHIR primitive is not its System twin: as() matches the FHIR type, as
+  // ofType() does (testTypeNames15, 16, 19, 20).
+  it('as() keeps a FHIR primitive apart from its System twin', () => {
     const observationString = { resourceType: 'Observation', valueString: 'FOO' }
     const male = { ...patient, gender: 'male' }
-    expect(evaluate('Observation.value.as(String)', observationString, options)).toEqual(['FOO'])
-    expect(evaluate('Observation.value.as(System.String)', observationString, options)).toEqual(['FOO'])
-    expect(evaluate('Observation.value as System.String', observationString, options)).toEqual(['FOO'])
-    expect(evaluate('Patient.gender as System.String', male, options)).toEqual(['male'])
-    expect(evaluate('Patient.birthDate.as(Date)', patient, options)).toEqual(['1974-12-25'])
+    for (const expression of [
+      'Observation.value.as(String)',
+      'Observation.value.as(System.String)',
+      'Observation.value as System.String',
+      'Observation.value.ofType(System.String)',
+    ]) {
+      expect(evaluate(expression, observationString, options), expression).toEqual([])
+    }
+    expect(evaluate('Patient.gender as System.String', male, options)).toEqual([])
+    expect(evaluate('Patient.birthDate.as(Date)', patient, options)).toEqual([])
     expect(evaluate('Patient.birthDate.as(System.DateTime)', patient, options)).toEqual([])
     expect(evaluate('Patient.gender.as(System.Boolean)', male, options)).toEqual([])
-    // The cast keeps the FHIR item, as the analyzer and inferred types describe it.
-    expect(evaluate('Patient.gender.as(System.String).is(code)', male, options)).toEqual([true])
-    expect(evaluate('Patient.gender.as(System.String).is(System.String)', male, options)).toEqual([false])
-    expect(evaluate('Patient.gender.ofType(System.String)', male, options)).toEqual([])
-    // A FHIR subtype still does not cast to its FHIR parent (testFHIRPathAsFunction11).
+    // The FHIR type answers, and a FHIR subtype does not match its parent (testFHIRPathAsFunction11).
+    expect(evaluate('Observation.value.as(string)', observationString, options)).toEqual(['FOO'])
+    expect(evaluate('Observation.value.as(FHIR.string)', observationString, options)).toEqual(['FOO'])
+    expect(evaluate('Patient.gender.as(code)', male, options)).toEqual(['male'])
     expect(evaluate('Patient.gender.as(string)', male, options)).toEqual([])
   })
 
-  it('as() does not cast a primitive without a value to a System type', () => {
-    const valueless = { resourceType: 'Patient', _gender: { extension: [{ url: 'x', valueString: 'y' }] } }
-    expect(evaluate('Patient.gender.as(code).exists()', valueless, options)).toEqual([true])
-    expect(evaluate('Patient.gender.as(System.String)', valueless, options)).toEqual([])
+  it('as() matches a System value by its System type', () => {
+    expect(evaluate("'FOO'.as(System.String)", {}, options)).toEqual(['FOO'])
+    expect(evaluate("'FOO'.as(String)", {}, options)).toEqual(['FOO'])
+    expect(evaluate('1 as System.Integer', {}, options)).toEqual([1])
+    expect(evaluate("'FOO'.as(System.Integer)", {}, options)).toEqual([])
+    // toString() returns a System value, which the System name selects.
+    expect(evaluate('Patient.gender.toString().as(System.String)', { ...patient, gender: 'male' }, options)).toEqual([
+      'male',
+    ])
   })
 })
 

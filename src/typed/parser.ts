@@ -1717,9 +1717,9 @@ type HostDeclarationAccepts<Declaration, Input extends InferenceState> = Declara
 type TypesOverlap<Left extends string, Right extends string> = true extends (
   Left extends Left
     ? Right extends Right
-      ? IsSubtype<LocalTypeName<Left>, LocalTypeName<Right>> extends true
+      ? IsDeclaredSubtype<LocalTypeName<Left>, LocalTypeName<Right>> extends true
         ? true
-        : IsSubtype<LocalTypeName<Right>, LocalTypeName<Left>>
+        : IsDeclaredSubtype<LocalTypeName<Right>, LocalTypeName<Left>>
       : never
     : never
 )
@@ -2279,20 +2279,33 @@ type Narrow<Input extends InferenceState, Target extends string> =
 type NarrowCandidates<Candidates extends string, Target extends string> = Candidates extends Candidates
   ? IsSubtype<Candidates, Target> extends true
     ? Candidates
-    : IsSubtype<Target, Candidates> extends true
+    : IsDeclaredSubtype<Target, Candidates> extends true
       ? Target
       : never
   : never
 
+/** `Type` is `Base` or inherits from it in the model. A FHIR primitive is not its System twin. */
 type IsSubtype<Type extends string, Base extends string, Seen extends string = never> = Type extends Base
   ? true
-  : Base extends `System.${string}`
-    ? [PrimitiveSystem<Type>] extends [never]
-      ? IsModelSubtype<Type, Base, Seen>
-      : PrimitiveSystem<Type> extends Base
-        ? true
-        : IsModelSubtype<Type, Base, Seen>
-    : IsModelSubtype<Type, Base, Seen>
+  : IsModelSubtype<Type, Base, Seen>
+
+/**
+ * `Type` is a subtype of `Base`, or a FHIR primitive of the System type `Base`
+ * names. A declared System type stands for the FHIR primitive a value may be: a
+ * host declaration's input accepts one (as `unsatisfiedInput` does) and a host
+ * result of `System.String` may hold a `code`. The reverse is not so, and
+ * `IsSubtype` does not claim it.
+ */
+type IsDeclaredSubtype<Type extends string, Base extends string> =
+  IsSubtype<Type, Base> extends true
+    ? true
+    : Base extends `System.${string}`
+      ? [PrimitiveSystem<Type>] extends [never]
+        ? false
+        : PrimitiveSystem<Type> extends Base
+          ? true
+          : false
+      : false
 
 type IsModelSubtype<Type extends string, Base extends string, Seen extends string> = Type extends Seen
   ? false

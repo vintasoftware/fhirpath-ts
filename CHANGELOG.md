@@ -77,14 +77,23 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   multiplication and division by a number, `sum()`, `avg()`, `round()`,
   `floor()`, `ceiling()`, `truncate()`, and `lowBoundary()`/`highBoundary()`.
   They kept an operand's word.
-- **Breaking:** `=` and `~` on complex values compare the `id` and `extension`
+- **Breaking:** `=` and `!=` on complex values compare the `id` and `extension`
   of the primitives inside them, which JSON keeps in a `_field` sibling, as
-  FHIRPath's rule that equality compares all child elements says. Two names
-  that differ only by an extension on `family` are no longer equal, and
-  `distinct()`, `isDistinct()`, `|`, `union()`, `intersect()`, `exclude()`,
-  `in`, `contains`, `subsetOf()`, `supersetOf()`, `repeat()`, `descendants()`,
-  and precompiled DTO columns keep them apart. A bare primitive still compares
-  by its value, and `~` still ignores element ids.
+  FHIRPath's rule that equality compares all child elements says. `~` compares
+  their extensions and ignores their ids. Two names that differ only by an
+  extension on `family` are no longer equal, and `distinct()`, `isDistinct()`,
+  `|`, `union()`, `intersect()`, `exclude()`, `in`, `contains`, `subsetOf()`,
+  `supersetOf()`, `repeat()`, `descendants()`, and precompiled DTO columns keep
+  them apart. A bare primitive still compares by its value.
+- **Breaking:** `as()` and the `as` operator no longer match a FHIR primitive
+  to its System twin, as the official suites and fhirpath.js have it, and as
+  `ofType()` and `is` already did. `Observation.value.as(System.String)`,
+  `Patient.birthDate.as(Date)`, and `Patient.active as System.Boolean` returned
+  the FHIR value and are empty. `as(string)` and `as(FHIR.string)` still return
+  it, and a System value such as `'a'.as(String)` still matches. The analyzer
+  reports `always-empty` for the System twin of a FHIR primitive, and the
+  TypeScript inference types such a call `unknown[]` where it inferred
+  `string[]`.
 
 ### Fixed
 

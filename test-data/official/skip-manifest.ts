@@ -385,21 +385,6 @@ export const SKIP_MANIFEST: SkipEntry[] = [
   ...skipCases(
     BOTH_SUITES,
     [
-      ['testTypeNames', 'testTypeNames15'],
-      ['testTypeNames', 'testTypeNames16'],
-      ['testTypeNames', 'testTypeNames19'],
-      ['testTypeNames', 'testTypeNames20'],
-    ],
-    {
-      category: 'quirk',
-      runtimeOnly: true,
-      reason:
-        'FHIR R4 FHIRPath page allows `as()` to cast a FHIR primitive to its System twin (e.g. `as(System.String)`), but the suite and fhirpath.js give empty, and the R5 page moves that note to `ofType()`',
-    }
-  ),
-  ...skipCases(
-    BOTH_SUITES,
-    [
       'testQuantityArithmetic34',
       'testQuantityArithmetic35',
       'testQuantityArithmetic36',

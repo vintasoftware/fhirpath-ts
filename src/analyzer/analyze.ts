@@ -534,7 +534,7 @@ class Analyzer {
   private readonly rootFocus: StaticState
   private readonly focusTypeRules: FocusTypeRules = {
     resolve: parts => this.resolveTypeName(parts).type,
-    passes: (type, parts) => typeMatches(this.model, type, parts, 'is', () => false),
+    passes: (type, parts) => typeMatches(this.model, type, parts, 'is'),
     isSubtypeOf: (type, base) => this.model?.isSubtypeOf(type, base) === true,
   }
 
@@ -1536,7 +1536,7 @@ class Analyzer {
     for (const type of types) {
       if (this.isTypeCompatible(type, target)) {
         survivors.add(type)
-      } else if (this.isTypeCompatible(target, type)) {
+      } else if (this.isTypeCompatible(target, type) || this.mayHoldPrimitive(type, target)) {
         survivors.add(target)
       }
     }
@@ -1578,12 +1578,19 @@ class Analyzer {
     }
   }
 
-  /** True when every `type` value is a `base` value, including FHIR-primitive → System subtyping. */
+  /** True when every `type` value is a `base` value. A FHIR primitive is not its System twin. */
   private isTypeCompatible(type: string, base: string): boolean {
-    if (type === base || this.model?.isSubtypeOf(type, base) === true) {
-      return true
-    }
-    return base.startsWith('System.') && FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(type)] === base
+    return type === base || this.model?.isSubtypeOf(type, base) === true
+  }
+
+  /**
+   * A System-typed candidate may hold a FHIR primitive of that System type: a
+   * declared result names the System form (`System.String`), and the value it
+   * yields can be a `code`. The reverse does not hold: a FHIR primitive is never a
+   * System value, so `ofType(System.String)` on a `code` is always empty.
+   */
+  private mayHoldPrimitive(candidate: string, primitive: string): boolean {
+    return candidate.startsWith('System.') && FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(primitive)] === candidate
   }
 
   /** Check a type-name argument; returns its canonical name, or undefined when unknown. */

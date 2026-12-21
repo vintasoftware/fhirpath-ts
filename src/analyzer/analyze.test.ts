@@ -719,12 +719,28 @@ describe('lambda result typing', () => {
     expect(codes("coalesce(Patient.name.family.first(), 'unknown').length()")).toEqual([])
   })
 
-  it('as() keeps a FHIR primitive that casts to the System type', () => {
-    expect(codes('Patient.gender.as(System.String).length()')).toEqual([])
-    expect(codes('(Patient.deceased as System.Boolean).not()')).toEqual([])
-    expect(analyzeExpressionDetailed('Patient.active as System.Boolean', options).result.types).toEqual([
-      'FHIR.boolean',
+  it('as() does not match a FHIR primitive to its System twin, as at run time', () => {
+    expect(codes('Patient.gender.as(System.String)')).toEqual(['always-empty'])
+    expect(codes('(Patient.deceased as System.Boolean).not()')).toEqual(['always-empty'])
+    expect(analyzeExpressionDetailed('Patient.active as System.Boolean', options).result.types).toEqual([])
+    expect(codes('Patient.gender.ofType(System.String)')).toEqual(['always-empty'])
+    // The FHIR type and a System value still match.
+    expect(analyzeExpressionDetailed('Patient.gender.as(code)', options).result.types).toEqual(['FHIR.code'])
+    expect(analyzeExpressionDetailed('Patient.gender.toString().as(System.String)', options).result.types).toEqual([
+      'System.String',
     ])
+  })
+
+  it('narrows a declared System result to a FHIR primitive, which the value it yields may be', () => {
+    const functions = {
+      statusText: { minArity: 0, maxArity: 0, signature: { result: { types: ['System.String'], single: true } } },
+    }
+    const declared = { ...options, functions }
+    expect(analyzeExpressionDetailed('Patient.statusText().ofType(code)', declared)).toMatchObject({
+      diagnostics: [],
+      result: { types: ['FHIR.code'] },
+    })
+    expect(codes('Patient.statusText().ofType(System.String)', declared)).toEqual([])
   })
 
   it('aggregate() returns the aggregator result or its initializer for empty input', () => {

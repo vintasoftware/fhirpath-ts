@@ -6,7 +6,7 @@ import {
   type UnsatisfiedInput,
   unsatisfiedInput,
 } from '../values/type-compat.ts'
-import { OBJECT_TYPE, systemTypeOf, type TypedValue, typeLocalName } from '../values/typed-value.ts'
+import { OBJECT_TYPE, type TypedValue, typeLocalName } from '../values/typed-value.ts'
 import { declaredInputTypes, type EvaluationContext, type HostFunction, type HostSingleFunction } from './context.ts'
 
 // `Quantity` is left out: FHIR's Quantity is a complex type whose subtypes
@@ -38,7 +38,7 @@ export function itemMatchesType(
   parts: string[],
   mode: 'is' | 'ofType' | 'as'
 ): boolean {
-  return typeMatches(context.model, item.type, parts, mode, systemName => convertsTo(item, systemName))
+  return typeMatches(context.model, item.type, parts, mode)
 }
 
 /**
@@ -48,21 +48,17 @@ export function itemMatchesType(
  * aliases a System primitive, where the official inheritance tests pin an exact
  * match instead (see isSystemAmbiguousName).
  *
- * `as` also casts: a FHIR primitive with a value matches the System type it
- * converts to (FHIR R4 FHIRPath page: `Patient.name.given.as(System.string)` is
- * valid). Only `as` calls `converts`, which says whether the value does. `is`
- * and `ofType` keep the type identity, so a FHIR string is not a System.String
- * there (testType14). The analyzer's type guards ask `is` by type alone.
+ * `ofType` and `as` match the same way, and none of the three treats a FHIR
+ * primitive as its System twin: a FHIR string is not a System.String, so
+ * `Patient.name.given.as(System.String)` is empty (testTypeNames15).
  */
 export function typeMatches(
   model: ModelProvider | undefined,
   type: string,
   parts: string[],
-  mode: 'is' | 'ofType' | 'as',
-  converts: (systemName: string) => boolean
+  mode: 'is' | 'ofType' | 'as'
 ): boolean {
   const exact = mode !== 'is'
-  const cast = mode === 'as'
   if (parts.length === 2 && parts[0] === 'System') {
     // System type names are case-sensitive, so `System.STRING` is not `System.String`
     // (the lowercase fallback in matchesSystemType is only for unqualified names).
@@ -70,7 +66,7 @@ export function typeMatches(
     if (systemName === 'Any') {
       return type.startsWith('System.')
     }
-    return type === `System.${systemName}` || (cast && converts(systemName))
+    return type === `System.${systemName}`
   }
   if (parts.length === 2) {
     if (model && parts[0] === model.namespace) {
@@ -93,9 +89,6 @@ export function typeMatches(
   // A name the model does not define falls back to the System namespace.
   if (type.startsWith('System.')) {
     return matchesSystemType(type, name)
-  }
-  if (cast && SYSTEM_TYPE_LOCAL_NAMES.has(name) && converts(name)) {
-    return true
   }
   // Dynamic fallback: resource and complex types match on their local name. The
   // internal Object marker never answers a type question — `ofType(Object)` is not
@@ -177,11 +170,6 @@ function isKnownTypeName(context: EvaluationContext, parts: string[]): boolean {
     return true
   }
   return SYSTEM_TYPE_LOCAL_NAMES.has(name)
-}
-
-/** True when a FHIR primitive with a value converts to `System.<systemName>`. */
-function convertsTo(item: TypedValue, systemName: string): boolean {
-  return item.value !== undefined && systemTypeOf(item) === `System.${systemName}`
 }
 
 function matchesSystemType(type: string, name: string): boolean {
