@@ -8,6 +8,7 @@ import type {
 } from './context-maps.ts'
 import type { InferenceSourceStepLimit, InferenceTokenLimit } from './inference-limits.ts'
 import type {
+  CompactArithmeticRules,
   CompactCalendarUnit,
   CompactFastFunctionName,
   CompactFunctionRules,
@@ -17,7 +18,10 @@ import type {
   CompactLambdaArgument2Name,
   CompactOperatorRules,
   CompactPrefixParselets,
+  CompactPrimitiveSystems,
+  CompactQuantityTypeName,
   CompactTypeOperatorRules,
+  CompactValueKinds,
 } from './metadata-compact.ts'
 
 type NameToken = ['name', string]
@@ -1511,96 +1515,86 @@ type ApplyOperatorRule<Rule, Name extends string, Left extends InferenceState, R
 
 /**
  * The type of an arithmetic result, as `arithmeticTypes` in the analyzer gives
- * it. The evaluator builds a new System value, so the state is rebuilt with no
- * literal carrier and no operand FHIR type: `'a' + 'b'` is a `System.String`,
- * `birthDate + 1 day` a `System.Date`. `ApplyBinary` puts the environment back.
+ * it. The evaluator reads each pair of items on its own and builds a new System
+ * value, so the state is rebuilt with no literal carrier and no operand FHIR
+ * type: `'a' + 'b'` is a `System.String`, `birthDate + 1 day` a `System.Date`.
+ * `ApplyBinary` puts the environment back.
  */
-type ArithmeticState<
-  Operator extends string,
-  Left extends InferenceState,
-  Right extends InferenceState,
-> = ArithmeticResult<Operator, Left, Right, OperandKind<Left>, OperandKind<Right>>
+type ArithmeticState<Operator extends string, Left extends InferenceState, Right extends InferenceState> =
+  StateKind<Left> extends 'empty'
+    ? EmptyState
+    : StateKind<Right> extends 'empty'
+      ? EmptyState
+      : StateKind<Left> extends 'known'
+        ? StateKind<Right> extends 'known'
+          ? ArithmeticPairs<ArithmeticPairType<Operator, Left[0], Right[0]>>
+          : UnknownState
+        : UnknownState
 
-type ArithmeticResult<
+/** The union of every pair's type; one pair without a type makes the result unknown. */
+type ArithmeticPairs<Types extends string> = 'unproven' extends Types ? UnknownState : [Types, never]
+
+/** The type of each pair of candidate types, or `unproven` where the evaluator throws or the checker cannot name it. */
+type ArithmeticPairType<Operator extends string, Left extends string, Right extends string> = Left extends Left
+  ? Right extends Right
+    ? ArithmeticKindPair<Operator, Left, Right, KindOfType<Left>, KindOfType<Right>>
+    : never
+  : never
+
+/**
+ * The type of one pair, from the rule `ARITHMETIC_PAIR_RULES` gives its kinds
+ * and operator (`CompactArithmeticRules`), or `unproven` where it gives none.
+ */
+type ArithmeticKindPair<
   Operator extends string,
-  Left extends InferenceState,
-  Right extends InferenceState,
+  Left extends string,
+  Right extends string,
   LeftKind extends string,
   RightKind extends string,
-> = LeftKind extends 'Temporal'
-  ? [SystemOf<Left[0]>, never]
-  : [Operator, LeftKind, RightKind] extends ['+', 'Quantity', 'Temporal']
-    ? [SystemOf<Right[0]>, never]
-    : ArithmeticQuantity<Operator, LeftKind, RightKind> extends true
-      ? ['System.Quantity', never]
-      : Operator extends '/'
-        ? ['System.Decimal', never]
-        : LeftKind extends 'empty'
-          ? EmptyState
-          : RightKind extends 'empty'
-            ? EmptyState
-            : [LeftKind, RightKind] extends ['String', 'String']
-              ? ['System.String', never]
-              : [LeftKind, RightKind] extends ['Numeric', 'Numeric']
-                ? [NumericResult<Operator, Left[0], Right[0]>, never]
-                : UnknownState
+> = `${LeftKind},${RightKind}` extends infer Pair extends keyof CompactArithmeticRules
+  ? Operator extends keyof CompactArithmeticRules[Pair]
+    ? ArithmeticRuleResult<CompactArithmeticRules[Pair][Operator], Left, Right>
+    : 'unproven'
+  : 'unproven'
 
-/** A number meets a Quantity as a Quantity; `div` and `mod` have no Quantity result. */
-type ArithmeticQuantity<Operator extends string, LeftKind extends string, RightKind extends string> = Operator extends
-  '*' | '/'
-  ? 'Quantity' extends LeftKind | RightKind
-    ? true
-    : false
-  : Operator extends '+' | '-'
-    ? LeftKind extends 'Quantity'
-      ? true
-      : [LeftKind, RightKind] extends ['Numeric', 'Quantity']
-        ? true
-        : false
-    : false
+/** A rule result: a System type, the System type of an operand, or the wider numeric kind of both. */
+type ArithmeticRuleResult<Rule, Left extends string, Right extends string> = Rule extends 'left'
+  ? SystemOf<Left>
+  : Rule extends 'right'
+    ? SystemOf<Right>
+    : Rule extends 'wider' | 'wider-whole'
+      ? WiderNumericResult<Rule, WiderNumericKind<NumericKindOf<Left>, NumericKindOf<Right>>>
+      : Rule extends string
+        ? Rule
+        : 'unproven'
 
-/** The behavior kind every candidate of a state shares, as `commonValueKind` finds it; else `Other`. */
-type OperandKind<State extends InferenceState> =
-  StateKind<State> extends 'known' ? CommonKind<KindOfType<State[0]>> : StateKind<State>
+/** `wider-whole` is `div`: a Decimal gives an Integer. */
+type WiderNumericResult<Rule, Kind extends string> = Rule extends 'wider-whole'
+  ? Kind extends 'Decimal'
+    ? 'System.Integer'
+    : `System.${Kind}`
+  : `System.${Kind}`
 
-type CommonKind<Kinds extends string> = [Kinds] extends ['Quantity']
-  ? 'Quantity'
-  : [Kinds] extends ['Numeric']
-    ? 'Numeric'
-    : [Kinds] extends ['String']
-      ? 'String'
-      : [Kinds] extends ['Temporal']
-        ? 'Temporal'
-        : 'Other'
-
-type KindOfType<Type extends string> = Type extends QuantityType
+/**
+ * The behavior kind of one value of a type, as `itemKindOfTypeName` reads it:
+ * a Quantity specialization is a Quantity, and any other type has the kind of
+ * its System twin (`CompactValueKinds`); else `Other`.
+ */
+type KindOfType<Type extends string> = Type extends CompactQuantityTypeName
   ? 'Quantity'
   : [SystemOf<Type>] extends [never]
     ? 'Other'
-    : SystemOf<Type> extends 'System.String'
-      ? 'String'
-      : SystemOf<Type> extends 'System.Integer' | 'System.Long' | 'System.Decimal'
-        ? 'Numeric'
-        : SystemOf<Type> extends 'System.Date' | 'System.DateTime' | 'System.Time'
-          ? 'Temporal'
-          : 'Other'
+    : SystemOf<Type> extends keyof CompactValueKinds
+      ? CompactValueKinds[SystemOf<Type>]
+      : 'Other'
 
 /** The System type a type name behaves as, as `systemTypeOfName` finds it. */
 type SystemOf<Type extends string> = Type extends `System.${string}` ? Type : PrimitiveSystem<Type>
 
-/** The wider kind of each operand pair, as `numericArithmetic` computes it; `div` of a Decimal is an Integer. */
-type NumericResult<Operator extends string, Left extends string, Right extends string> = Left extends Left
-  ? Right extends Right
-    ? WiderNumericKind<NumericKindOf<Left>, NumericKindOf<Right>> extends infer Kind extends string
-      ? Operator extends 'div'
-        ? Kind extends 'Decimal'
-          ? 'System.Integer'
-          : `System.${Kind}`
-        : `System.${Kind}`
-      : never
-    : never
-  : never
-
+/*
+ * The numeric kinds are the one rule this mirror writes itself: the runtime
+ * computes `widerKind` and `numericKindOf` as values, and a type cannot call them.
+ */
 type NumericKindOf<Type extends string> =
   SystemOf<Type> extends 'System.Long' ? 'Long' : SystemOf<Type> extends 'System.Decimal' ? 'Decimal' : 'Integer'
 
@@ -2373,34 +2367,9 @@ type IsModelSubtype<Type extends string, Base extends string, Seen extends strin
       : false
     : false
 
-type PrimitiveSystem<Type extends string> = Type extends 'boolean'
-  ? 'System.Boolean'
-  : Type extends 'integer' | 'positiveInt' | 'unsignedInt'
-    ? 'System.Integer'
-    : Type extends 'integer64'
-      ? 'System.Long'
-      : Type extends 'decimal'
-        ? 'System.Decimal'
-        : Type extends 'date'
-          ? 'System.Date'
-          : Type extends 'dateTime' | 'instant'
-            ? 'System.DateTime'
-            : Type extends 'time'
-              ? 'System.Time'
-              : Type extends
-                    | 'string'
-                    | 'code'
-                    | 'id'
-                    | 'markdown'
-                    | 'uri'
-                    | 'url'
-                    | 'canonical'
-                    | 'oid'
-                    | 'uuid'
-                    | 'base64Binary'
-                    | 'xhtml'
-                ? 'System.String'
-                : never
+type PrimitiveSystem<Type extends string> = Type extends keyof CompactPrimitiveSystems
+  ? CompactPrimitiveSystems[Type]
+  : never
 
 type UnionState<Left extends InferenceState, Right extends InferenceState> =
   StateKind<Left> extends 'empty'

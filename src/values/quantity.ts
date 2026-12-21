@@ -5,8 +5,11 @@ import { asNumeric } from './numeric.ts'
 import { type QuantityValue, SYSTEM_QUANTITY, type TypedValue, typeLocalName } from './typed-value.ts'
 import { canonicalizeUnit, type CanonicalUnit, fromBase, isSpecialUnit, sameDimensions, toBase } from './ucum.ts'
 
-/** FHIR Quantity and its specializations coerce to System.Quantity for comparison. */
-const FHIR_QUANTITY_TYPES = new Set([
+/**
+ * FHIR Quantity and its specializations coerce to System.Quantity for
+ * comparison. The type layer reads this list through the generated metadata.
+ */
+export const FHIR_QUANTITY_TYPE_NAMES = [
   'Quantity',
   'Age',
   'Distance',
@@ -14,7 +17,9 @@ const FHIR_QUANTITY_TYPES = new Set([
   'Count',
   'SimpleQuantity',
   'MoneyQuantity',
-])
+] as const
+
+const FHIR_QUANTITY_TYPES: ReadonlySet<string> = new Set(FHIR_QUANTITY_TYPE_NAMES)
 
 /**
  * Calendar duration data used to build every lookup below. Years and months use

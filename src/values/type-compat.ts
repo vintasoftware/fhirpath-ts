@@ -1,5 +1,6 @@
 /** Shared, conservative type compatibility for runtime dispatch and static checks. */
 import type { ModelProvider } from '../model/provider.ts'
+import { isFhirQuantityType } from './quantity.ts'
 import { FHIR_PRIMITIVE_TO_SYSTEM, OBJECT_TYPE, systemTypeOfName, typeLocalName } from './typed-value.ts'
 
 /** System type names recognized by type specifiers and uppercase root selectors. */
@@ -46,26 +47,41 @@ export function rootTypeMatches(model: ModelProvider | undefined, itemType: stri
 /** Behavior families used by the static checks. */
 export type ValueKind = 'Boolean' | 'String' | 'Numeric' | 'Temporal' | 'Quantity' | 'Complex'
 
+/**
+ * The behavior family of each System type. The type layer reads this table
+ * through the generated metadata, so a System type has one kind in both.
+ */
+export const SYSTEM_VALUE_KINDS = {
+  'System.Boolean': 'Boolean',
+  'System.String': 'String',
+  'System.Integer': 'Numeric',
+  'System.Long': 'Numeric',
+  'System.Decimal': 'Numeric',
+  'System.Date': 'Temporal',
+  'System.DateTime': 'Temporal',
+  'System.Time': 'Temporal',
+  'System.Quantity': 'Quantity',
+} as const satisfies Readonly<Record<string, ValueKind>>
+
 export function valueKindOfTypeName(canonical: string): ValueKind {
   const system = systemTypeOfName(canonical)
-  switch (system) {
-    case 'System.Boolean':
-      return 'Boolean'
-    case 'System.String':
-      return 'String'
-    case 'System.Integer':
-    case 'System.Long':
-    case 'System.Decimal':
-      return 'Numeric'
-    case 'System.Date':
-    case 'System.DateTime':
-    case 'System.Time':
-      return 'Temporal'
-    case 'System.Quantity':
-      return 'Quantity'
-    default:
-      return canonical === 'FHIR.Quantity' || typeLocalName(canonical) === 'Quantity' ? 'Quantity' : 'Complex'
+  const kind: ValueKind | undefined =
+    system === undefined ? undefined : SYSTEM_VALUE_KINDS[system as keyof typeof SYSTEM_VALUE_KINDS]
+  if (kind !== undefined) {
+    return kind
   }
+  return canonical === 'FHIR.Quantity' || typeLocalName(canonical) === 'Quantity' ? 'Quantity' : 'Complex'
+}
+
+/**
+ * The kind of one value of a type, as an operator reads the value. The
+ * evaluator reads every FHIR specialization of Quantity (`Age`, `Duration`,
+ * `SimpleQuantity`, ...) as a quantity (`isFhirQuantityType`), where
+ * `valueKindOfTypeName` answers for type compatibility and treats only
+ * `Quantity` itself as one.
+ */
+export function itemKindOfTypeName(canonical: string): ValueKind {
+  return isFhirQuantityType(typeLocalName(canonical)) ? 'Quantity' : valueKindOfTypeName(canonical)
 }
 
 /** The behavior kind shared by every known candidate type. */

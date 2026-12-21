@@ -732,61 +732,147 @@ describe('lambda result typing', () => {
     ])
   })
 
+  // Every operand shape against every other, through every arithmetic operator and the unary
+  // signs. The evaluator reads each pair of items on its own, so a choice element, a Quantity
+  // profile (Age), a path from an untyped root, and a literal each decide their own result.
+  // Whatever the evaluator returns, the analyzer must report no error and no always-empty
+  // warning, its result types must hold the type of each item, and `ofType()` of an item's type
+  // must keep the value.
   describe('arithmetic result types cover what the evaluator builds', () => {
-    const patient = {
-      resourceType: 'Patient',
-      birthDate: '1974-12-25',
-      multipleBirthInteger: 2,
-      name: [{ given: ['Peter'], family: 'Chalmers' }],
-    }
-    const observation = { resourceType: 'Observation', valueQuantity: { value: 185, unit: 'lbs' } }
-    const cases: [string, string, unknown][] = [
-      ...[
-        '(Patient.birthDate + 1 day).as(Date)',
-        '(1 day + Patient.birthDate).as(Date)',
-        '(Patient.birthDate - 1 day).as(Date)',
-        "(Patient.name.given.first() + 'x').ofType(String)",
-        '(1 + 1.5).as(Decimal)',
-        '(2 * 1.5).as(Decimal)',
-        '(1 + 1).as(Integer)',
-        '(5 div 2).as(Integer)',
-        '(5.5 div 2).as(Integer)',
-        '(5.5 mod 2).as(Decimal)',
-        '(5 mod 2).as(Integer)',
-        '(4 / 2).as(Decimal)',
-        '(5L + 1).as(Long)',
-        '(Patient.multipleBirth.ofType(integer) + 1).as(Integer)',
-        '(-Patient.multipleBirth.ofType(integer)).as(Integer)',
-        '(+Patient.multipleBirth.ofType(integer)).as(integer)',
-        '(-1.5).as(Decimal)',
-      ].map((expression): [string, string, unknown] => [expression, 'Patient', patient]),
-      ...[
-        '(Observation.value.ofType(Quantity).value * 2).as(Decimal)',
-        '(Observation.value.ofType(Quantity).value - 1).as(Decimal)',
-        '(Observation.value.ofType(Quantity).value + 1).ofType(Decimal)',
-      ].map((expression): [string, string, unknown] => [expression, 'Observation', observation]),
+    const literals = ['1', '1.5', '5L', "'x'", '1 day', "2 'mg'", '@2020-01-01', '@T10:00:00', '{}']
+    const operators = ['+', '-', '*', '/', 'div', 'mod']
+    const resources = [
+      {
+        inputType: 'Observation',
+        input: {
+          resourceType: 'Observation',
+          issued: '2020-01-01T10:00:00Z',
+          effectiveDateTime: '2020-01-01T09:00:00Z',
+          valueQuantity: { value: 185, unit: 'kg', system: 'http://unitsofmeasure.org', code: 'kg' },
+          component: [{ valueInteger: 2 }, { valueString: 'abc' }, { valueTime: '10:00:00' }],
+        },
+        paths: [
+          'value',
+          'value.ofType(Quantity)',
+          'value.ofType(Quantity).value',
+          'component[0].value.ofType(integer)',
+          'component[1].value.ofType(string)',
+          'component[2].value.ofType(time)',
+          'issued',
+          'effective.ofType(dateTime)',
+        ],
+      },
+      {
+        inputType: 'Condition',
+        input: {
+          resourceType: 'Condition',
+          onsetAge: { value: 30, unit: 'a', system: 'http://unitsofmeasure.org', code: 'a' },
+          recordedDate: '2020-01-01',
+        },
+        paths: ['onset', 'onset.ofType(Age)', 'recordedDate'],
+      },
+      {
+        inputType: 'Patient',
+        input: {
+          resourceType: 'Patient',
+          birthDate: '1974-12-25',
+          multipleBirthInteger: 2,
+          deceasedDateTime: '2020-01-01',
+          name: [{ given: ['Peter'], family: 'Chalmers' }],
+        },
+        paths: ['birthDate', 'multipleBirth', 'deceased', 'name.family.first()'],
+      },
     ]
+    const seen = new Set<string>()
 
-    it.each(cases)('%s', (expression, inputType, input) => {
-      const { diagnostics, result } = analyzeExpressionDetailed(expression, { model: r4Model, inputType })
-      const items = r4.evaluateTyped(expression, input)
-      // A case that returned nothing would pass without checking a type.
-      expect(items.length, 'the evaluator returns a value').toBeGreaterThan(0)
-      expect(diagnostics).toEqual([])
-      for (const item of items) {
-        expect(result.types === undefined || result.types.includes(item.type), item.type).toBe(true)
+    it.each(resources)('covers what the evaluator builds from $inputType operands', ({ inputType, input, paths }) => {
+      const problems: string[] = []
+      let evaluated = 0
+      const analyze = (expression: string, typed: boolean) => {
+        const { diagnostics, result } = analyzeExpressionDetailed(expression, {
+          model: r4Model,
+          ...(typed && { inputType }),
+        })
+        for (const diagnostic of diagnostics) {
+          if (diagnostic.severity === 'error' || diagnostic.code === 'always-empty') {
+            problems.push(`${expression}: ${diagnostic.code}`)
+          }
+        }
+        return result.types
       }
+      const check = (expression: string, typed: boolean) => {
+        let items: { type: string }[]
+        try {
+          items = r4.evaluateTyped(expression, input)
+        } catch {
+          return
+        }
+        if (items.length === 0) {
+          return
+        }
+        evaluated += 1
+        const types = analyze(expression, typed)
+        for (const type of new Set(items.map(item => item.type))) {
+          if (types !== undefined && !types.includes(type)) {
+            problems.push(`${expression}: ${type} is not in ${types.join(' | ')}`)
+          }
+          seen.add(type)
+          const narrowed = `(${expression}).ofType(${type})`
+          analyze(narrowed, typed)
+          if (r4.evaluateTyped(narrowed, input).length === 0) {
+            problems.push(`${narrowed}: the evaluator keeps no value`)
+          }
+        }
+      }
+      // The typed form names the resource, as `Observation.value`; the untyped form leaves the root
+      // unknown, as `value`.
+      const forms = (path: string) => [[`${inputType}.${path}`, true] as const, [path, false] as const]
+      const operands = [...paths.flatMap(forms), ...literals.map(literal => [literal, true] as const)]
+      for (const [left, leftTyped] of operands) {
+        check(`(-${left})`, leftTyped)
+        check(`(+${left})`, leftTyped)
+        for (const [right, rightTyped] of operands) {
+          for (const operator of operators) {
+            check(`(${left} ${operator} ${right})`, leftTyped && rightTyped)
+          }
+        }
+      }
+      expect(problems).toEqual([])
+      // A matrix that evaluated little would pass without checking much.
+      expect(evaluated).toBeGreaterThan(100)
     })
 
-    it('names the System types, and leaves operands of different kinds unknown', () => {
-      const types = (expression: string) => analyzeExpressionDetailed(expression, options).result.types
+    it('builds every kind of System value the pair rules name', () => {
+      expect([...seen].sort()).toEqual(
+        expect.arrayContaining([
+          'System.Date',
+          'System.DateTime',
+          'System.Decimal',
+          'System.Integer',
+          'System.Long',
+          'System.Quantity',
+          'System.String',
+        ])
+      )
+    })
+
+    it('leaves a result unknown when an operand pair has no type the checker can name', () => {
+      const types = (expression: string) => analyzeExpressionDetailed(expression, { model: r4Model }).result.types
       expect(types('Patient.birthDate + 1 day')).toEqual(['System.Date'])
-      expect(types("Patient.name.given.first() + 'x'")).toEqual(['System.String'])
-      expect(types('1 + 1.5')).toEqual(['System.Decimal'])
-      expect(types('-Patient.multipleBirth.ofType(integer)')).toEqual(['System.Integer'])
-      expect(types('+Patient.multipleBirth.ofType(integer)')).toEqual(['FHIR.integer'])
       expect(types('{} + 1')).toEqual([])
+      // A choice element of mixed kinds, and an operand of unknown type, may each be a Quantity.
       expect(types('Patient.multipleBirth + 1')).toBeUndefined()
+      expect(types('Observation.value / 2')).toBeUndefined()
+      expect(types('value / 2')).toBeUndefined()
+      // A Quantity profile is a Quantity.
+      expect(types('MedicationRequest.dispenseRequest.expectedSupplyDuration / 2')).toEqual(['System.Quantity'])
+    })
+
+    it('keeps the FHIR type of a unary plus and makes a unary minus a System number', () => {
+      const types = (expression: string) => analyzeExpressionDetailed(expression, { model: r4Model }).result.types
+      expect(types('+Patient.multipleBirth.ofType(integer)')).toEqual(['FHIR.integer'])
+      expect(types('-Patient.multipleBirth.ofType(integer)')).toEqual(['System.Integer'])
+      expect(types("-(2 'mg')")).toEqual(['System.Quantity'])
     })
   })
 

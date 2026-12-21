@@ -67,12 +67,15 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - **Breaking:** the result of date or time arithmetic is a System type:
   `(Patient.birthDate + 1 day) is Date` is true, and `is date` is false. It
   kept the operand's FHIR type. The analyzer and the TypeScript inference type
-  an arithmetic result as the evaluator builds it: `birthDate + 1 day` is a
-  `System.Date`, `'a' + 'b'` a `System.String`, `1 + 1.5` a `System.Decimal`,
-  and `n * 2 'mg'` a `System.Quantity`; the analyzer also types a unary `-` as
-  the System twin of a FHIR number. They took the left operand's type. A result
-  with an operand of unknown type is unknown, not taken from the other operand.
-  `2 'd' + Patient.birthDate` passes the checker as date arithmetic, as it runs.
+  an arithmetic result as the evaluator builds it, for each pair of operand
+  types: `birthDate + 1 day` is a `System.Date`, `'a' + 'b'` a `System.String`,
+  `1 + 1.5` a `System.Decimal`, and `n * 2 'mg'` or `age / 2` a
+  `System.Quantity`, `Age` and the other Quantity types included. They took the
+  left operand's type. The analyzer types a unary `-` on a FHIR number as its
+  System twin. A pair of operand types with no such result, such as a choice
+  element that is a boolean for some items, or an operand of unknown type, makes
+  the result unknown. `2 'd' + Patient.birthDate` passes the checker as date
+  arithmetic, as it runs.
 - **Breaking:** with a model, `ofType()`, `as()`, and the `as` operator throw on
   a type name that neither the model nor System defines. `ofType()` and `as()`
   returned empty for an unknown `FHIR.` name such as `FHIR.Boolean`, and the
