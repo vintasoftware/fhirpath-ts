@@ -265,8 +265,8 @@ runtime hides it; the CLI's source pass marks the engine's and the call's
 a column body calls runs with the column's variables, so its reads count as
 the column's. `COLUMN_NAMES` carries the class's bare var names (its own
 `vars`, its engine's `vars` and `varTypes`) and `callerEnv` names for the
-message. Any other unbound name is
-reported on the class, not at each call. Variables resolve before env, so a
+message. Any other unbound name the column reads directly is reported on the
+class, not at each call. Variables resolve before env, so a
 caller's `vars` or `defineVariable()` would otherwise hide the DTO's own env
 value that the column's type was inferred from, and give one declaration two
 answers. Engine-level expression functions keep seeing the caller's variables.
