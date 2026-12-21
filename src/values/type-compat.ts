@@ -84,14 +84,18 @@ export function itemKindOfTypeName(canonical: string): ValueKind {
   return isFhirQuantityType(typeLocalName(canonical)) ? 'Quantity' : valueKindOfTypeName(canonical)
 }
 
-/** The behavior kind shared by every known candidate type. */
-export function commonValueKind(types: readonly string[] | undefined): ValueKind | undefined {
+/**
+ * The item kind (`itemKindOfTypeName`) shared by every known candidate type.
+ * The static checks of operators and function inputs read it, so a Quantity
+ * profile gets the diagnostics a Quantity does.
+ */
+export function commonItemKind(types: readonly string[] | undefined): ValueKind | undefined {
   if (types === undefined || types.length === 0) {
     return undefined
   }
   let found: ValueKind | undefined
   for (const type of types) {
-    const next = valueKindOfTypeName(type)
+    const next = itemKindOfTypeName(type)
     if (found !== undefined && found !== next) {
       return undefined
     }

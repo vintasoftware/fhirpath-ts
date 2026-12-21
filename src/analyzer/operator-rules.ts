@@ -1,6 +1,6 @@
 import type { BinaryOperator } from '../parser/ast.ts'
 import { type NumericKind, widerKind } from '../values/numeric.ts'
-import { itemKindOfTypeName } from '../values/type-compat.ts'
+import { itemKindOfTypeName, type ValueKind } from '../values/type-compat.ts'
 import { systemTypeOfName } from '../values/typed-value.ts'
 import { sequentialOrder, type StaticStateLike, unionStates, withOrder, withSingle } from './signatures.ts'
 
@@ -139,6 +139,11 @@ export const ARITHMETIC_PAIR_RULES: Readonly<
   'Quantity,Quantity': QUANTITY_RESULTS,
   'Quantity,Numeric': QUANTITY_RESULTS,
   'Numeric,Quantity': QUANTITY_RESULTS,
+}
+
+/** Whether the table has a result for this pair of kinds and operator; a pair without one throws. */
+export function hasArithmeticResult(operator: BinaryOperator, left: ValueKind, right: ValueKind): boolean {
+  return ARITHMETIC_PAIR_RULES[`${left},${right}`]?.[operator] !== undefined
 }
 
 /** The type of one operand pair, or undefined when the evaluator throws on it or the checker cannot name it. */

@@ -88,11 +88,15 @@ An arithmetic result is typed from the kinds of each pair of operand types, as
 the evaluator reads each pair of items. `ARITHMETIC_PAIR_RULES` in
 `src/analyzer/operator-rules.ts` is the one table of results. The kinds come
 from `itemKindOfTypeName` (`SYSTEM_VALUE_KINDS` and `FHIR_QUANTITY_TYPE_NAMES`,
-so `Age` is a Quantity), and the precompiler reads the same function. The type
-layer reads the table, the kinds, and `FHIR_PRIMITIVE_TO_SYSTEM` through the
-generated `CompactArithmeticRules`, `CompactValueKinds`,
-`CompactQuantityTypeName`, and `CompactPrimitiveSystems`, so `pnpm
-generate:type-metadata` is the only way a rule changes there. One rule stays
+so `Age` is a Quantity). The precompiler and the analyzer's operator and input
+checks read the same function (`commonItemKind`), and `checkArithmetic` asks the
+table (`hasArithmeticResult`), so a check cannot disagree with the result rule.
+`valueKindOfTypeName` stays for type compatibility, where `Age` is `Complex`
+until the model says it overlaps `Quantity`. The type layer reads the table,
+the kinds, and `FHIR_PRIMITIVE_TO_SYSTEM` through the generated
+`CompactArithmeticRules`, `CompactValueKinds`, `CompactQuantityTypeName`, and
+`CompactPrimitiveSystems`, so `pnpm generate:type-metadata` is the only way a
+rule changes there. One rule stays
 written twice, because a type cannot call `widerKind`: `NumericKindOf` and
 `WiderNumericKind` in `src/typed/parser.ts`. A pair with no entry makes the
 whole result unknown: a type narrower than the evaluator builds gives a false

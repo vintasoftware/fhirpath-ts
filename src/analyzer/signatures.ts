@@ -1,4 +1,4 @@
-import { commonValueKind, type ValueKind } from '../values/type-compat.ts'
+import { commonItemKind, type ValueKind } from '../values/type-compat.ts'
 
 export interface StaticStateLike {
   types: string[] | undefined
@@ -147,7 +147,7 @@ export function applyResultRule(
     case 'reference-targets':
       return { types: input.targets, single: input.single, ordered: input.ordered }
     case 'number-or-quantity': {
-      const kind = commonValueKind(input.types)
+      const kind = commonItemKind(input.types)
       if (kind === 'Numeric') {
         return singleState([rule.number])
       }

@@ -106,6 +106,11 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ### Fixed
 
+- The analyzer reads `Age`, `Duration`, `Count`, `Distance`, `SimpleQuantity`,
+  and `MoneyQuantity` as Quantities in operators and in `min()`, `max()`, and
+  the number-or-Quantity functions, as the evaluator does.
+  `Condition.onset.ofType(Age) > 10 years` and `age.min()` no longer report
+  `operand-type`, and `age div 2` and `age + 'x'`, which throw, now do.
 - UCUM's powers of ten (`10*3`, `10^-3`) are units. `1 '10*3' + 1` is
   `1001 '1'`, and `1 '10*3/L' + 1 '/mL'` is `2 '10*3/L'`; both were empty.
 - Adding a number to an annotated quantity keeps the annotation:

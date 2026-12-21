@@ -739,8 +739,8 @@ describe('lambda result typing', () => {
   // warning, its result types must hold the type of each item, and `ofType()` of an item's type
   // must keep the value.
   describe('arithmetic result types cover what the evaluator builds', () => {
-    const literals = ['1', '1.5', '5L', "'x'", '1 day', "2 'mg'", '@2020-01-01', '@T10:00:00', '{}']
-    const operators = ['+', '-', '*', '/', 'div', 'mod']
+    const literals = ['1', '1.5', '5L', "'x'", '1 day', '10 years', "2 'mg'", '@2020-01-01', '@T10:00:00', '{}']
+    const operators = ['+', '-', '*', '/', 'div', 'mod', '<', '>', '<=', '>=']
     const resources = [
       {
         inputType: 'Observation',
@@ -783,10 +783,16 @@ describe('lambda result typing', () => {
         paths: ['birthDate', 'multipleBirth', 'deceased', 'name.family.first()'],
       },
     ]
-    const seen = new Set<string>()
-
-    it.each(resources)('covers what the evaluator builds from $inputType operands', ({ inputType, input, paths }) => {
+    // Each resource runs once, whichever test asks first.
+    const runs = new Map<(typeof resources)[number], { problems: string[]; evaluated: number; seen: Set<string> }>()
+    const runMatrix = (resource: (typeof resources)[number]) => {
+      const known = runs.get(resource)
+      if (known !== undefined) {
+        return known
+      }
+      const { inputType, input, paths } = resource
       const problems: string[] = []
+      const seen = new Set<string>()
       let evaluated = 0
       const analyze = (expression: string, typed: boolean) => {
         const { diagnostics, result } = analyzeExpressionDetailed(expression, {
@@ -837,12 +843,20 @@ describe('lambda result typing', () => {
           }
         }
       }
+      const run = { problems, evaluated, seen }
+      runs.set(resource, run)
+      return run
+    }
+
+    it.each(resources)('covers what the evaluator builds from $inputType operands', resource => {
+      const { problems, evaluated } = runMatrix(resource)
       expect(problems).toEqual([])
       // A matrix that evaluated little would pass without checking much.
       expect(evaluated).toBeGreaterThan(100)
     })
 
     it('builds every kind of System value the pair rules name', () => {
+      const seen = new Set(resources.flatMap(resource => [...runMatrix(resource).seen]))
       expect([...seen].sort()).toEqual(
         expect.arrayContaining([
           'System.Date',
@@ -854,6 +868,32 @@ describe('lambda result typing', () => {
           'System.String',
         ])
       )
+    })
+
+    // `Age` and `Duration` are Quantities to the evaluator, so they get a Quantity's diagnostics.
+    const quantityOperands = [
+      'Observation.value.ofType(Quantity)',
+      'Condition.onset.ofType(Age)',
+      'MedicationRequest.dispenseRequest.expectedSupplyDuration',
+    ]
+    it.each([
+      ['$ div 2', ['operand-type']],
+      ['$ mod 2', ['operand-type']],
+      ["$ + 'x'", ['operand-type']],
+      ['$ = true', ['equality-incompatible']],
+      ['$ * 2', []],
+      ['$ - 1', []],
+      ['$ > 10 years', []],
+      ['$ <= 2 days', []],
+      ['$.min()', []],
+    ])('gives a Quantity profile the diagnostics a Quantity gets: %s', (template, expected) => {
+      for (const operand of quantityOperands) {
+        const { diagnostics } = analyzeExpressionDetailed(template.replace('$', operand), { model: r4Model })
+        expect(
+          diagnostics.map(diagnostic => diagnostic.code),
+          operand
+        ).toEqual(expected)
+      }
     })
 
     it('leaves a result unknown when an operand pair has no type the checker can name', () => {

@@ -19,14 +19,14 @@ import { describeArity, functions } from '../functions/registry.ts'
 import { sortKeys } from '../functions/sort.ts'
 import { invalidRegexFlagMessage, unsupportedConversionMessage } from '../functions/string.ts'
 import type { ElementInfo, ModelProvider } from '../model/provider.ts'
-import type { AstNode } from '../parser/ast.ts'
+import type { AstNode, BinaryOperator } from '../parser/ast.ts'
 import { parse } from '../parser/parser.ts'
 import type { FhirpathTypeDeclarations } from '../typed/infer.ts'
 import type { TemporalKind } from '../values/datetime.ts'
 import { integerLiteral } from '../values/numeric.ts'
 import {
   canonicalFocusType,
-  commonValueKind,
+  commonItemKind,
   isTypeIdentifier,
   resolveByInput,
   resolveSystemTypeName,
@@ -47,7 +47,12 @@ import {
   type VarBinding,
 } from './declarations.ts'
 import type { AnalyzerCheckCode } from './diagnostic-codes.ts'
-import { applyOperatorResultRule, applyTypeOperatorResultRule, negatedTypes } from './operator-rules.ts'
+import {
+  applyOperatorResultRule,
+  applyTypeOperatorResultRule,
+  hasArithmeticResult,
+  negatedTypes,
+} from './operator-rules.ts'
 import { hasNestedUnboundedQuantifier } from './regex-safety.ts'
 import {
   applyResultRule,
@@ -1389,7 +1394,7 @@ class Analyzer {
     if (node.name !== 'min' && node.name !== 'max') {
       return
     }
-    const kind = commonValueKind(input.types)
+    const kind = commonItemKind(input.types)
     if (kind === 'Boolean' || kind === 'Complex') {
       this.report(
         'operand-type',
@@ -1819,32 +1824,25 @@ class Analyzer {
     return singleState(type === undefined || model === undefined ? undefined : [type])
   }
 
-  private checkArithmetic(operator: string, left: StaticState, right: StaticState, span: SourceSpan): void {
+  private checkArithmetic(operator: BinaryOperator, left: StaticState, right: StaticState, span: SourceSpan): void {
     if (isCollection(left) || isCollection(right)) {
       this.report('singleton-required', `Operator '${operator}' expects single-item operands${NARROW_HINT}`, span)
       return
     }
-    const leftKind = commonValueKind(left.types)
-    const rightKind = commonValueKind(right.types)
+    const leftKind = commonItemKind(left.types)
+    const rightKind = commonItemKind(right.types)
     if (leftKind === undefined || rightKind === undefined || leftKind === 'Complex' || rightKind === 'Complex') {
       return
     }
-    const valid =
-      (operator === '+' && leftKind === 'String' && rightKind === 'String') ||
-      ((operator === '+' || operator === '-') &&
-        ((isScalar(leftKind) && isScalar(rightKind)) || (leftKind === 'Temporal' && rightKind === 'Quantity'))) ||
-      // Addition commutes for a date or time: `1 day + @2020-01-01`.
-      (operator === '+' && leftKind === 'Quantity' && rightKind === 'Temporal') ||
-      ((operator === '*' || operator === '/') && isScalar(leftKind) && isScalar(rightKind)) ||
-      ((operator === 'div' || operator === 'mod') && leftKind === 'Numeric' && rightKind === 'Numeric')
-    if (!valid) {
+    // The pair table that types the result also says which pairs the evaluator throws on.
+    if (!hasArithmeticResult(operator, leftKind, rightKind)) {
       this.report('operand-type', `Operator '${operator}' is not defined for these operand types`, span)
     }
   }
 
   private checkComparable(left: StaticState, right: StaticState, span: SourceSpan): void {
-    const leftKind = commonValueKind(left.types)
-    const rightKind = commonValueKind(right.types)
+    const leftKind = commonItemKind(left.types)
+    const rightKind = commonItemKind(right.types)
     if (leftKind === undefined || rightKind === undefined) {
       return
     }
@@ -1854,8 +1852,8 @@ class Analyzer {
   }
 
   private checkEquality(left: StaticState, right: StaticState, span: SourceSpan): void {
-    const leftKind = commonValueKind(left.types)
-    const rightKind = commonValueKind(right.types)
+    const leftKind = commonItemKind(left.types)
+    const rightKind = commonItemKind(right.types)
     if (leftKind === undefined || rightKind === undefined || leftKind === 'Complex' || rightKind === 'Complex') {
       return
     }
@@ -1869,7 +1867,7 @@ class Analyzer {
   }
 
   private requireKind(state: StaticState, kind: ValueKind, span: SourceSpan, message: string): void {
-    const actual = commonValueKind(state.types)
+    const actual = commonItemKind(state.types)
     if (actual === undefined) {
       return
     }
