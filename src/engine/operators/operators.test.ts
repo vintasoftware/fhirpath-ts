@@ -212,6 +212,14 @@ describe('equality (=, !=)', () => {
     expect(evaluate("1 year = 1 'a'")).toEqual([])
     expect(evaluate("1 second = 1 's'")).toEqual([true])
   })
+
+  it('collection equality returns false if any pair is false, even after an empty pair', () => {
+    expect(evaluate('(@2018 | 1) = (@2018-02 | 2)')).toEqual([false])
+    expect(evaluate('(@2018 | 1) != (@2018-02 | 2)')).toEqual([true])
+    expect(evaluate('(@2018 | 1) = (@2018-02 | 1)')).toEqual([])
+    expect(evaluate("(1 'cm' | 2 'g') = (1 's' | 3 'g')")).toEqual([false])
+    expect(evaluate("(1 'cm' | 2 'g') = (1 's' | 2 'g')")).toEqual([])
+  })
 })
 
 describe('equivalence (~, !~)', () => {
@@ -220,7 +228,8 @@ describe('equivalence (~, !~)', () => {
     ['{} ~ 1', [false]],
     ['1 ~ 1', [true]],
     ['1 ~ 1.0', [true]],
-    ['1.010 ~ 1.012', [false]],
+    ['1.010 ~ 1.012', [true]],
+    ['1.011 ~ 1.012', [false]],
     ['1.01 ~ 1.012', [true]],
     ['0.012 ~ 0.0124', [true]],
     ["'abc' ~ 'ABC'", [true]],

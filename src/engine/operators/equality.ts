@@ -1,5 +1,7 @@
 import { Temporal } from '../../values/datetime.ts'
+import { Decimal } from '../../values/decimal.ts'
 import { isElementKey, jsonEquals, sameSidecars } from '../../values/json-equality.ts'
+import { jsonValue } from '../../values/json-numbers.ts'
 import { asNumeric } from '../../values/numeric.ts'
 import {
   coerceQuantityPair,
@@ -228,9 +230,7 @@ export function pairEquivalent(a: TypedValue, b: TypedValue): boolean {
   const numericA = asNumeric(a)
   const numericB = asNumeric(b)
   if (numericA && numericB) {
-    // Rounded to the least precise operand.
-    const scale = Math.min(numericA.value.scale, numericB.value.scale)
-    return numericA.value.round(scale).equals(numericB.value.round(scale))
+    return numericA.value.equivalent(numericB.value)
   }
   if (a.value instanceof Temporal && b.value instanceof Temporal) {
     return compareTemporal(a.value, b.value) === 0
@@ -287,9 +287,21 @@ function normalizeString(value: string): string {
   return value.replace(/\s/g, ' ').toLowerCase()
 }
 
+function asDecimalValue(value: unknown): Decimal | undefined {
+  if (value instanceof Decimal) {
+    return value
+  }
+  return typeof value === 'number' ? Decimal.fromNumber(value) : undefined
+}
+
 function deepEquivalent(a: unknown, b: unknown): boolean {
   if (a === b) {
     return true
+  }
+  const decimalA = asDecimalValue(a)
+  const decimalB = asDecimalValue(b)
+  if (decimalA !== undefined && decimalB !== undefined) {
+    return decimalA.equivalent(decimalB)
   }
   if (typeof a === 'string' && typeof b === 'string') {
     return normalizeString(a) === normalizeString(b)
@@ -299,7 +311,7 @@ function deepEquivalent(a: unknown, b: unknown): boolean {
       Array.isArray(a) &&
       Array.isArray(b) &&
       a.length === b.length &&
-      a.every((item, index) => deepEquivalent(item, b[index]))
+      a.every((_, index) => deepEquivalent(jsonValue(a, index), jsonValue(b, index)))
     )
   }
   if (typeof a === 'object' && a !== null && typeof b === 'object' && b !== null) {
@@ -308,11 +320,13 @@ function deepEquivalent(a: unknown, b: unknown): boolean {
     const keysB = Object.keys(b).filter(isValueKey)
     return (
       keysA.length === keysB.length &&
-      keysA.every(key => deepEquivalent((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) &&
+      keysA.every(key =>
+        deepEquivalent(jsonValue(a as Record<string, unknown>, key), jsonValue(b as Record<string, unknown>, key))
+      ) &&
       sameSidecars(a as Record<string, unknown>, b as Record<string, unknown>, deepEquivalent)
     )
   }
-  return a === b
+  return false
 }
 
 /** Excludes a complex value's `id` and `_field` siblings; `sameSidecars` compares the siblings. */
@@ -320,7 +334,7 @@ function isValueKey(key: string): boolean {
   return key !== 'id' && isElementKey(key)
 }
 
-/** Collection `=`: empty operand → empty; different lengths → false; ordered pairwise. */
+/** Collection `=`: empty operand → empty; different lengths → false; ordered pairwise (spec "= (Equals)"). */
 export function collectionEquals(left: TypedValue[], right: TypedValue[]): boolean | undefined {
   if (left.length === 0 || right.length === 0) {
     return undefined
@@ -328,15 +342,17 @@ export function collectionEquals(left: TypedValue[], right: TypedValue[]): boole
   if (left.length !== right.length) {
     return false
   }
-  let result = true
+  let hasEmpty = false
   for (let i = 0; i < left.length; i++) {
     const pair = pairEquals(left[i] as TypedValue, right[i] as TypedValue)
-    if (pair === undefined) {
-      return undefined
+    if (pair === false) {
+      return false
     }
-    result = result && pair
+    if (pair === undefined) {
+      hasEmpty = true
+    }
   }
-  return result
+  return hasEmpty ? undefined : true
 }
 
 /** Collection `~`: both empty → true; order-independent multiset matching. */

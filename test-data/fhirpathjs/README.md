@@ -1,13 +1,28 @@
 # fhirpath.js / fhirpath-py test corpus
 
-Vendored reference-implementation test cases, converted from YAML to JSON offline
-(PyYAML, groups flattened with `groupPath`/`inheritedDisable` markers).
+Vendored reference-implementation test cases, converted from YAML to JSON by
+`scripts/convert-fhirpathjs-tests.ts` (groups flattened with
+`groupPath`/`inheritedDisable` markers, keys sorted, Prettier-formatted).
 
-| File | Source | Commit |
+The pinned upstream repositories, release tag, commits, and extra file list are
+recorded in [`../upstream.json`](../upstream.json), which the converter and
+`.github/workflows/drift-watch.yml` both read:
+
+| File | Source | Pinned in |
 | --- | --- | --- |
-| `cases.json` | [HL7/fhirpath.js](https://github.com/HL7/fhirpath.js) `test/cases/*.yaml` | `9b7c39d212bccfed945756e1c95a788807397b54` |
-| `cases-py-extras.json` | [beda-software/fhirpath-py](https://github.com/beda-software/fhirpath-py) `tests/cases/` — only the two files that do not exist upstream (`3.2_paths.yaml`, `5.2.8_coalesce.yaml`) | `41de3574e6586d8a9ad13b5246325e89ed3f7ec8` |
-| `resources/*.json` | fhirpath.js `test/resources/r4/` (the fixtures the r4/model-less cases reference) | same as `cases.json` |
+| `cases.json` | [HL7/fhirpath.js](https://github.com/HL7/fhirpath.js) `test/cases/*.yaml` | `upstream.json` (`fhirpathJs`) |
+| `cases-py-extras.json` | [beda-software/fhirpath-py](https://github.com/beda-software/fhirpath-py) `tests/cases/` (files listed in `fhirpathPy.files`) | `upstream.json` (`fhirpathPy`) |
+| `resources/*.json` | fhirpath.js `test/resources/r4/` (the fixtures the r4/model-less cases reference) | `upstream.json` (`fhirpathJs`) |
+
+To regenerate from the pinned commits:
+
+```bash
+node scripts/convert-fhirpathjs-tests.ts
+```
+
+Pass `--latest` to convert from upstream `master` branches (what the drift-watch
+workflow runs), or `--fhirpathjs-dir <path> --fhirpathpy-dir <path>` to convert
+from local checkouts offline.
 
 `LICENSE.md` is the fhirpath.js license (NLM/Health Samurai, BSD-style) and covers
 `cases.json` and the fixtures. `LICENSE-fhirpath-py.md` is the fhirpath-py MIT
@@ -19,15 +34,15 @@ license (beda.software) and covers `cases-py-extras.json`.
   suites, which `official.test.ts` runs directly with their modes and
   predicates. A hygiene test checks that every copied case is in the vendored
   official suites.
-- Cases with `model: r5/stu3/dstu2`, and the `%factory` cases listed in
-  `MODEL_DIFFERENCES` (FHIR R5 adds that API; R4 has none), are skipped as a
-  **different FHIR version or model** (this package ships the R4 model).
+- Cases with `model: r5/stu3/dstu2`, the `%factory` cases listed in
+  `MODEL_DIFFERENCES` (FHIR R5 adds that API; R4 has none), and the STU3
+  `htmlchecks()` lowercase alias are skipped as a **different FHIR version or
+  model** (this package ships the R4 model).
 - Other cases disabled upstream run; the ones whose expected result is wrong
   are quirk families like any other divergence.
-- Cases that need a feature the README defers (typed element contexts) are
-  skipped as **deferred features**, listed in
-  `DEFERRED_FEATURES`. Every family list in `quirk-manifest.ts` uses the same
-  key forms and hygiene checks.
+- Cases that need a feature the README defers are skipped as **deferred
+  features**, listed in `DEFERRED_FEATURES`. Every family list in
+  `quirk-manifest.ts` uses the same key forms and hygiene checks.
 - Cases listed in `QUIRK_FAMILIES` are skipped as **intentional divergences**:
   each family documents the reference-implementation behavior we do not inherit
   and the spec/official-suite evidence for our reading. The hygiene tests fail if

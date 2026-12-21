@@ -70,7 +70,7 @@ fails when a skip no longer matches a suite case.
 | `testLessThan33`, `testLessOrEqual30`, `testGreaterThan30`, `testQuantityUnitOnly1`–`3` | Intentional divergence | Refuse to match a FHIR Quantity with only unit text against a UCUM code; this engine treats unit text as the quantity unit (see [Deviations from the specification](#deviations-from-the-specification)). fhirpath.js also refuses to read unit text as a UCUM unit, but it throws on most of these cases and returns false for one |
 | `testSystemQuantity19`, `testSystemQuantity20` | Intentional divergence | Turn `'1 year'.toQuantity()` into UCUM `1 'a'` (noted upstream as before the committee); this engine keeps calendar words as calendar durations, as fhirpath.js does |
 | `testQuantityArithmetic34`–`39`, `42`–`45` | Intentional divergence | Add a plain number or `1 '1'` to a quantity with another unit (`1 'mg' + 1 = 2 'mg'`); FHIRPath 3.0.0 "Addition" gives empty when the units are not commensurable, and a plain number is a Quantity with unit `'1'`. fhirpath.js returns empty too |
-| `testQuantityArithmetic54`–`56` | Intentional divergence | Expect `1 'mg' = 1` to be false; FHIRPath 3.0.0 "Quantity Equality" gives empty when the units are not commensurable (`1 'cm' = 1 's'` is empty), and `1 'mg' = 1` compares `1 'mg'` with `1 '1'`. fhirpath.js returns false |
+| `testQuantityArithmetic54`–`56` | Intentional divergence | Expect `1 'mg' = 1` to be false; FHIRPath 3.0.0 "Quantity Equality" gives empty when the units are not commensurable (`1 'cm' = 1 's'` is empty), and `1 'mg' = 1` compares `1 'mg'` with `1 '1'`. fhirpath.js 6 returns empty too |
 
 The manifest contains the exact case names and evidence. Entries marked
 `runtimeOnly` dispute an expected value, not a feature. The analyzer pass still
@@ -101,18 +101,19 @@ The package also runs tests from
 
 | Corpus | Passing | Skipped with a reason |
 | --- | ---: | ---: |
-| fhirpath.js cases plus fhirpath-py additions | 1,444 | 241 |
+| fhirpath.js cases plus fhirpath-py additions | 1,711 | 300 |
 
 The corpus's copies of the official suites (`fhir-r4.yaml` and `fhir-r5.yaml`)
 are left out: `official.test.ts` runs those suites directly, with their modes
 and predicates, and a maintenance test checks that every copied case is in them.
 Other cases disabled upstream run here. The skips, by category:
 
-- 92 need another FHIR version or model: 17 run with the R5 model, 9 STU3, 9
-  DSTU2, and 57 use the `%factory` API. `%factory` is not in
+- 105 need another FHIR version or model: 18 run with the R5 model, 10 STU3, 9
+  DSTU2, 67 use the `%factory` API, and 1 uses the STU3 lowercase `htmlchecks()`
+  alias. `%factory` is not in
   [FHIR R4's FHIRPath page](https://hl7.org/fhir/R4/fhirpath.html); FHIR R5 adds
   it in section 2.1.9.3, "Type Factory", as a draft (maturity 0).
-- 149 are intentional differences, including four disabled upstream whose
+- 195 are intentional differences, including four disabled upstream whose
   expected result is wrong.
 
 fhirpath.js's `{ base, expression }` cases run with the input typed by
@@ -221,14 +222,27 @@ days, and `(0).not()` follows the official boolean rules.
 
 ## Upstream changes
 
-`.github/workflows/drift-watch.yml` runs weekly. It downloads the current
-`FHIR/fhir-test-cases` source, converts the suites, and reports any changed or new
-cases. The generated diff is attached to the workflow run.
+`.github/workflows/drift-watch.yml` runs weekly (and on manual dispatch) with
+four independent report-only jobs, reading pinned commits and the targeted spec
+version from `test-data/upstream.json`:
+
+- **Official FHIRPath XML suites:** downloads `FHIR/fhir-test-cases@master`,
+  re-converts R4 and R5, and attaches a patch on drift.
+- **fhirpath.js & fhirpath-py test cases:** downloads `HL7/fhirpath.js@master`
+  and the `beda-software/fhirpath-py@master` extra files, runs
+  `scripts/convert-fhirpathjs-tests.ts --latest`, and attaches a patch on drift.
+- **fhirpath.js npm releases:** checks the latest `fhirpath` release on npm
+  against the version this repository tests against.
+- **FHIRPath spec releases:** checks HL7's `package-list.json` against the
+  targeted spec version in `test-data/upstream.json`, failing on a newer
+  published release and reporting newer ballots in the step summary without
+  failing.
 
 To refresh the committed data manually:
 
 ```bash
-node scripts/convert-official-tests.ts
+node scripts/convert-official-tests.ts --fetch
+node scripts/convert-fhirpathjs-tests.ts
 ```
 
 Review every changed case and update a manifest only when the skip or difference

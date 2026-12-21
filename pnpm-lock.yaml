@@ -23,6 +23,9 @@ importers:
       '@types/estree':
         specifier: ^1.0.9
         version: 1.0.9
+      '@types/js-yaml':
+        specifier: ^4.0.9
+        version: 4.0.9
       '@types/jsdom':
         specifier: ^30.0.0
         version: 30.0.0
@@ -51,8 +54,8 @@ importers:
         specifier: ^5.3.2
         version: 5.9.3
       fhirpath:
-        specifier: ^4.11.0
-        version: 4.11.0
+        specifier: ^6.0.0
+        version: 6.0.0
       globals:
         specifier: ^17.7.0
         version: 17.7.0
@@ -62,6 +65,9 @@ importers:
       jiti:
         specifier: ^2.6.1
         version: 2.7.0
+      js-yaml:
+        specifier: ^4.3.0
+        version: 4.3.0
       jsdom:
         specifier: ^30.1.2
         version: 30.1.2
@@ -275,8 +281,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@lhncbc/ucum-lhc@5.0.4':
-    resolution: {integrity: sha512-khuV9GV51DF80b0wJmhZTR5Bf23fhS6SSIWnyGT9X+Uvn0FsHFl2LKViQ2TTOuvwagUOUSq8/0SyoE2ZDGwrAA==}
+  '@lhncbc/ucum-lhc@8.0.1':
+    resolution: {integrity: sha512-tRcifNm0NPeu9hYrzNnzSFnerwv+sao1OptWR/iCPSAcQkL2LXu3y8YM0RlCAY/NaKmNvyeKmCuRf7hKWy7ieg==}
 
   '@loaderkit/resolve@1.0.6':
     resolution: {integrity: sha512-G8FdIoF5CypfwmD9rl8BXod5HDn8JqB0CCNBXDTaRZ+yRYhARrrSToX1zg1zy9jX3zLqigsELwhT4gNtkdQAUg==}
@@ -424,6 +430,9 @@ packages:
 
   '@types/estree@1.0.9':
     resolution: {integrity: sha512-GhdPgy1el4/ImP05X05Uw4cw2/M93BCUmnEvWZNStlCzEKME4Fkk+YpoA5OiHNQmoS7Cafb8Xa3Pya8m1Qrzeg==}
+
+  '@types/js-yaml@4.0.9':
+    resolution: {integrity: sha512-k4MGaQl5TGo/iipqb2UDG2UwjXziSWkh0uysQelTlJpX1qGlpUZYm8PnO4DxG1qBomtJUdYJ6qR6xdIah10JLg==}
 
   '@types/jsdom@30.0.0':
     resolution: {integrity: sha512-uAHGxujGE0cDaKGdK28zgDotFtNA7MKq5DXl8LrfdxdCI8VHcg15oJz+amHTChPNI5JpgEPQWc2xFdrw3em/nQ==}
@@ -690,8 +699,8 @@ packages:
     resolution: {integrity: sha512-X7sjQzceUhu1u7Y/ylrRZFU2FS6LRiFVp6rKLPg23y3x3c3DOKAwuXGDp+PAGjh6CSnCjYeAul8pcT8bAl+lSA==}
     engines: {node: ^10 || ^12.20.0 || ^14.13.0 || >=15.0.0}
 
-  csv-parse@4.16.3:
-    resolution: {integrity: sha512-cO1I/zmz4w2dcKHVvpCr7JVRu8/FymG5OEpmvsZYlccYolPBLoVGKUHgNoc4ZGkFeFlWGEDmMyBM+TTqRdW/wg==}
+  csv-parse@7.0.3:
+    resolution: {integrity: sha512-YFd3QM/yo17vH91L1IOZuvl09zM0zEEtdfTcOCKWcMdM++MNaQSyp09slXyFCLaPXvHstQFx/xC8myiFHSMUvw==}
 
   csv-stringify@1.1.2:
     resolution: {integrity: sha512-3NmNhhd+AkYs5YtM1GEh01VR6PKj6qch2ayfQaltx5xpcAdThjnbbI5eT8CzRVpXfGKAxnmrSYLsNl/4f3eWiw==}
@@ -724,9 +733,6 @@ packages:
 
   dompurify@3.4.16:
     resolution: {integrity: sha512-sqo+pNp3qRhCIpbgRi1y8Tgk27Bo2Ry7w0dC1NBeNTdZChWjz9Xb/KOoZbRP/R6pQZ80Qw8YhXw13hWWBbMRnQ==}
-
-  emitter-component@1.1.2:
-    resolution: {integrity: sha512-QdXO3nXOzZB4pAjM0n6ZE+R9/+kPpECA/XSELIcc54NeYVnBqIk+4DFiBgK+8QbV3mdvTG6nedl7dTYgO+5wDw==}
 
   emoji-regex@10.6.0:
     resolution: {integrity: sha512-toUI84YS5YmxW219erniWD0CIVOo46xGKColeNQRgOzDorgBi1v4D71/OFzgD9GO2UGKIv1C3Sp8DAn0+j5w7A==}
@@ -858,8 +864,8 @@ packages:
   fflate@0.8.3:
     resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
 
-  fhirpath@4.11.0:
-    resolution: {integrity: sha512-cVrPyAtwsffxgu+eK5yzGNfzPVaH535iduMBhTN5JZFkxMSZdvVfIzCOSFqQkWBoIFZG9aaGDOcXC6i+2tqCVQ==}
+  fhirpath@6.0.0:
+    resolution: {integrity: sha512-ecyKnD+E1wxVRWvVO1at5axQVl6q1VLnt6jJWn0cL4NClXiAA10YazCtz905mSh8q8TjjqlmFVZb+2hLJSF50Q==}
     engines: {node: '>=20.0.0'}
     hasBin: true
 
@@ -1443,9 +1449,6 @@ packages:
   stream-transform@0.1.2:
     resolution: {integrity: sha512-3HXId/0W8sktQnQM6rOZf2LuDDMbakMgAjpViLk758/h0br+iGqZFFfUxxJSqEvGvT742PyFr4v/TBXUtowdCg==}
 
-  stream@0.0.2:
-    resolution: {integrity: sha512-gCq3NDI2P35B2n6t76YJuOp7d6cN/C7Rt0577l91wllh0sY9ZBuw9KaSGqH/b0hzn3CWWJbpbW0W0WvQ1H/Q7g==}
-
   string-argv@0.3.2:
     resolution: {integrity: sha512-aqD2Q0144Z+/RqG52NeHEkZauTAUWJO8c6yTftGJKO3Tja5tUgIfmIl6kExvhtxSDP7fXB6DvzkfMpCd/F3G+Q==}
     engines: {node: '>=0.6.19'}
@@ -1926,15 +1929,14 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
 
-  '@lhncbc/ucum-lhc@5.0.4':
+  '@lhncbc/ucum-lhc@8.0.1':
     dependencies:
       coffeescript: 2.7.0
-      csv-parse: 4.16.3
+      csv-parse: 7.0.3
       csv-stringify: 1.1.2
       escape-html: 1.0.3
       is-integer: 1.0.7
       jsonfile: 2.4.0
-      stream: 0.0.2
       stream-transform: 0.1.2
       string-to-stream: 1.1.1
       xmldoc: 0.4.0
@@ -2032,6 +2034,8 @@ snapshots:
   '@types/deep-eql@4.0.2': {}
 
   '@types/estree@1.0.9': {}
+
+  '@types/js-yaml@4.0.9': {}
 
   '@types/jsdom@30.0.0':
     dependencies:
@@ -2333,7 +2337,7 @@ snapshots:
       mdn-data: 2.27.1
       source-map-js: 1.2.1
 
-  csv-parse@4.16.3: {}
+  csv-parse@7.0.3: {}
 
   csv-stringify@1.1.2:
     dependencies:
@@ -2361,8 +2365,6 @@ snapshots:
   dompurify@3.4.16:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
-
-  emitter-component@1.1.2: {}
 
   emoji-regex@10.6.0: {}
 
@@ -2498,9 +2500,9 @@ snapshots:
 
   fflate@0.8.3: {}
 
-  fhirpath@4.11.0:
+  fhirpath@6.0.0:
     dependencies:
-      '@lhncbc/ucum-lhc': 5.0.4
+      '@lhncbc/ucum-lhc': 8.0.1
       '@loxjs/url-join': 1.0.2
       antlr4: 4.9.3
       commander: 14.0.3
@@ -2976,10 +2978,6 @@ snapshots:
   std-env@4.1.0: {}
 
   stream-transform@0.1.2: {}
-
-  stream@0.0.2:
-    dependencies:
-      emitter-component: 1.1.2
 
   string-argv@0.3.2: {}
 

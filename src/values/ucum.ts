@@ -52,6 +52,7 @@ const ATOMS: Readonly<Record<string, UnitAtom>> = {
   // Temperature reduces to the Rankine degree, so every factor stays an exact decimal:
   // 1 K = 1.8 °R, and the offset temperatures add their offset first.
   K: { dimension: 'K', factor: '1.8', prefixable: true },
+  '[degR]': { dimension: 'K', factor: '1', prefixable: false },
   Cel: { dimension: 'K', factor: '1.8', prefixable: true, special: { kind: 'offset', offset: '273.15' } },
   '[degF]': { dimension: 'K', factor: '1', prefixable: false, special: { kind: 'offset', offset: '459.67' } },
   '[degRe]': { dimension: 'K', factor: '2.25', prefixable: false, special: { kind: 'offset', offset: '218.52' } },
@@ -88,6 +89,7 @@ const ATOMS: Readonly<Record<string, UnitAtom>> = {
  * reduces once, in table order, so a definition may name an earlier entry.
  */
 const DERIVED: Readonly<Record<string, { factor: string; unit: string }>> = {
+  Hz: { factor: '1', unit: '1/s' },
   N: { factor: '1', unit: 'kg.m/s2' },
   Pa: { factor: '1', unit: 'N/m2' },
   // UCUM defines the meter of mercury column as 133.3220 kPa.

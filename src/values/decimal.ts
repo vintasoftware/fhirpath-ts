@@ -131,6 +131,16 @@ export class Decimal {
     return this.compare(other) === 0
   }
 
+  /**
+   * Decimal equivalence (`~`, spec "~ (Equivalent)"): values rounded to the
+   * precision of the least precise operand, ignoring trailing zeroes after the
+   * decimal point in determining precision.
+   */
+  equivalent(other: Decimal): boolean {
+    const scale = Math.min(this.trimTrailingZeros().scale, other.trimTrailingZeros().scale)
+    return this.round(scale).equals(other.round(scale))
+  }
+
   /** Round half away from zero to `fractionDigits` fraction digits. */
   round(fractionDigits = 0): Decimal {
     if (fractionDigits >= this.scale) {

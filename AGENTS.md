@@ -782,6 +782,18 @@ call. Each cache rests on one rule:
   must be counted there as well. The scoping cases in
   `src/functions/functions-advanced.test.ts` pin this.
 
+## Upstream test corpora and drift watch
+
+`test-data/upstream.json` is the one machine-readable record of the targeted
+FHIRPath specification version, the upstream repositories, the pinned
+`HL7/fhirpath.js` and `beda-software/fhirpath-py` commits, and the
+`fhirpath-py` extra file list. Both converters
+(`scripts/convert-official-tests.ts`, `scripts/convert-fhirpathjs-tests.ts`),
+`scripts/check-upstream-drift.ts`, and `.github/workflows/drift-watch.yml` read
+it; do not duplicate commit hashes or the targeted spec version in scripts or
+workflow YAML. `scripts/test-corpus-utils.ts` stays Node-builtin-only so the
+release and spec drift-watch jobs run without `pnpm install`.
+
 ## Required checks
 
 Run the checks that match the change:

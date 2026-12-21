@@ -60,10 +60,12 @@ function rounding(
       let precision = 0
       if (args.length === 1) {
         const argument = singleton(evaluateNode(argAt(args, 0), context, input), SYSTEM_INTEGER)
-        if (argument === undefined || typeof argument.value !== 'number' || argument.value < 0) {
-          throw new FhirPathTypeError(`${name}() expects a non-negative integer precision`)
+        if (argument?.value !== undefined) {
+          if ((argument.value as number) < 0) {
+            throw new FhirPathTypeError(`${name}() expects a non-negative integer precision`)
+          }
+          precision = argument.value as number
         }
-        precision = argument.value
       }
       const quantity = coerceQuantity(item)
       if (quantity) {

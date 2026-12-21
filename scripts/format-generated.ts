@@ -7,3 +7,7 @@ const config = (await resolveConfig(fileURLToPath(new URL('../package.json', imp
 export function formatGeneratedTypeScript(source: string): Promise<string> {
   return format(source, { ...config, parser: 'typescript' })
 }
+
+export function formatGeneratedJson(source: string): Promise<string> {
+  return format(source, { ...config, parser: 'json' })
+}

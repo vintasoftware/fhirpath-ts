@@ -414,7 +414,7 @@ export const SKIP_MANIFEST: SkipEntry[] = [
       category: 'quirk',
       runtimeOnly: true,
       reason:
-        "suite expects `1 'mg' = 1` to be false; FHIRPath 3.0.0 \"Quantity Equality\" gives empty when the units are not commensurable (`1 'cm' = 1 's'` is empty), and `1 'mg' = 1` compares `1 'mg'` with `1 '1'`; fhirpath.js returns false",
+        "suite expects `1 'mg' = 1` to be false; FHIRPath 3.0.0 \"Quantity Equality\" gives empty when the units are not commensurable (`1 'cm' = 1 's'` is empty), and `1 'mg' = 1` compares `1 'mg'` with `1 '1'`; fhirpath.js 6 returns empty too",
     }
   ),
 ]

@@ -133,6 +133,18 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   as `extension.value.id`, infers one array type (`string[]`). It inferred a
   union with one equal member per choice type.
 
+- Multi-item collection equality (`=`, `!=`) returns `false` (or `true`) when
+  any item pair is `false`, even after an empty pair (FHIRPath 3.0.0 `= (Equals)`).
+- Decimal equivalence (`~`, `!~`) ignores trailing zeroes in determining
+  precision (including numbers inside complex values), and quantity equivalence
+  converts to the least granular unit before comparing (with symmetric `K`/`Cel`
+  tie-breaking).
+- `round()` with an empty precision argument (`1.5.round({})`) defaults to 0
+  decimal places instead of throwing a type error.
+- UCUM units `Hz` (prefixable) and `[degR]` are recognized in quantity
+  comparisons and conversions.
+- A FHIR Quantity with a non-string `code` is no longer coerced as a valid
+  quantity from its `unit` text.
 - A dateTime or instant written with a `+00:00` or `-00:00` offset keeps that
   text. `evaluate()`, `toString()`, and DTO columns returned it with `Z`
   ([#161](https://github.com/vintasoftware/fhirpath-ts/issues/161)). The value

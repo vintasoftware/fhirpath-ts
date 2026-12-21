@@ -221,15 +221,19 @@ describe('UCUM special units', () => {
     expect(evaluate("'1 \\'B\\''.toQuantity('dB')")).toEqual([])
   })
 
-  it('rounds ~ to the least precise operand, whichever side it is on', () => {
+  it('converts to the least granular unit for ~, whichever side it is on', () => {
     for (const [left, right, equivalent] of [
       ["4 'g'", "4040 'mg'", true],
-      ["4040 'mg'", "4.0409 'g'", false],
+      ["4040 'mg'", "4.0409 'g'", true],
       ["4040 'mg'", "4.0404 'g'", true],
       ["4 'g'", "4600 'mg'", false],
       ["23 'Cel'", "73.4 '[degF]'", true],
       ["23 'Cel'", "74 '[degF]'", true],
-      ["23.0 'Cel'", "74 '[degF]'", false],
+      ["23.0 'Cel'", "74 '[degF]'", true],
+      ["23.1 'Cel'", "74 '[degF]'", false],
+      ["274.4 'K'", "1 'Cel'", true],
+      ["2 '/min'", "0.0333333333333333 'Hz'", true],
+      ["2 '[degR]'", "1.111111111111111 'K'", true],
       ['1 year', "1 'a'", true],
       ["1 'B'", "1.0 'B'", true],
       ["1 'g'", "1 's'", false],

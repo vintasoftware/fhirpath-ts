@@ -319,7 +319,7 @@ export const INFERENCE_CAPABILITIES = {
     composition: '(2 + 3).toString()',
   },
   'operator.subtract': {
-    source: { corpusId: 'fhirpathjs:6.6_math.yaml:129:0' },
+    source: { corpusId: 'fhirpathjs:6.6_math.yaml:131:0' },
     expectedType: 'number[]',
     compositionType: 'string[]',
     runtime: true,
@@ -328,7 +328,7 @@ export const INFERENCE_CAPABILITIES = {
     composition: '(5 - 3).toString()',
   },
   'operator.concatenate': {
-    source: { corpusId: 'fhirpathjs:6.6_math.yaml:182:0' },
+    source: { corpusId: 'fhirpathjs:6.6_math.yaml:186:0' },
     expectedType: 'string[]',
     compositionType: 'string[]',
     runtime: true,

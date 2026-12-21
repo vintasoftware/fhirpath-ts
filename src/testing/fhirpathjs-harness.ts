@@ -24,8 +24,8 @@ export interface CorpusTest {
   desc?: string
   expression: string | string[] | object
   result?: unknown[]
-  /** Some YAML rows write `error: [true]` as a list. */
-  error?: boolean | boolean[]
+  /** Some YAML rows write `error: [true]` as a list, or `error: '<message>'` for an expected error message. */
+  error?: boolean | boolean[] | string
   inputfile?: string
   model?: string
   context?: string
@@ -198,7 +198,7 @@ export function runCorpusTest(file: CorpusFile, test: CorpusTest, expression: st
 }
 
 function expectsError(test: CorpusTest): boolean {
-  return test.error === true || (Array.isArray(test.error) && test.error[0] === true)
+  return test.error === true || typeof test.error === 'string' || (Array.isArray(test.error) && test.error[0] === true)
 }
 
 /** Render results the way fhirpath.js JSON-serializes its own. */
