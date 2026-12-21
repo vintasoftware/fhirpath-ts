@@ -875,6 +875,8 @@ describe('expressions the compiler refuses', () => {
     ['birthDate.union(gender)', /union\(\) on Temporal values/],
     ['long().size()', /size\(\) on a value with no JSON form/],
     ['amount().size()', /size\(\) on a value with no JSON form/],
+    ['given(long())', /given\(\) with argument 1 holding a value with no JSON form/],
+    ["given(gender.toQuantity('1'))", /given\(\) with argument 1 holding a value with no JSON form/],
     ["anything() & 'x'", /'&' between values of mixed or unknown type and String values/],
     ['anything().value.ofType(string)', /'value' read from a value whose type is unknown/],
     ["mixed() = 'a'", /'=' between values of mixed or unknown type and String values/],
@@ -1644,7 +1646,11 @@ describe('classes the compiler refuses', () => {
   it('compiles calls to columns with { type } or { enum } using their real body types', () => {
     const pair = both(lib => {
       const fp = new lib.FhirPathEngine({ model: lib.r4Model })
-      class PatientDto extends fp.defineDto('Patient') {
+      class PatientDto extends fp.defineDto('Patient', { callerEnv: { clinic: { type: 'string' } } }) {
+        // A call to a column declared later reads what that column's body yields too.
+        early = this.column('place().ofType(System.String)', { collection: true })
+        // A caller env string is a System.String; a call reads what the column's body yields.
+        place = this.column('%clinic', { type: 'string' })
         shout = this.column('gender.upper()', { type: 'string' })
         enumGender = this.column('gender', { enum: ['male', 'female', 'other', 'unknown'] })
         asDecimal = this.column('multipleBirth.ofType(integer)', { type: 'decimal' })
@@ -1654,6 +1660,7 @@ describe('classes the compiler refuses', () => {
         callerEnv: { clinic: { type: 'string' }, limit: { type: 'decimal' } },
       }) {
         shout = this.column('shout().ofType(System.String)', { collection: true })
+        place = this.column('place().ofType(System.String)', { collection: true })
         code = this.column('enumGender().ofType(code)', { collection: true })
         notDecimal = this.column('asDecimal().ofType(decimal)', { collection: true })
         medIds = this.column('meds().ofType(Medication).id', { collection: true })
@@ -1664,6 +1671,10 @@ describe('classes the compiler refuses', () => {
       }
       return { PatientDto, Row }
     })
+    expect(outcome(pair.precompiled.PatientDto, amy, { env: { clinic: 'North' } })).toMatchObject({ early: ['North'] })
+    expect(outcome(pair.precompiled.PatientDto, amy, { env: { clinic: 'North' } })).toEqual(
+      outcome(pair.engine.PatientDto, amy, { env: { clinic: 'North' } })
+    )
     for (const input of [amy, twin, medicated]) {
       expect(outcome(pair.precompiled.Row, input, { env: { clinic: 'North', limit: 1.5 } })).toEqual(
         outcome(pair.engine.Row, input, { env: { clinic: 'North', limit: 1.5 } })
@@ -1676,6 +1687,7 @@ describe('classes the compiler refuses', () => {
     })
     expect(outcome(pair.precompiled.Row, amy, { env: { clinic: 'North', limit: 1.5 } })).toMatchObject({
       shout: ['FEMALE'],
+      place: ['North'],
       code: ['female'],
       born: amy.birthDate,
     })
@@ -1837,9 +1849,11 @@ describe('classes the compiler refuses', () => {
       view: { callerEnv: { who: { type: 'Observation' } } },
       reason: 'a column compiled for %who as FHIR.Patient',
     },
+    // The view binds %who in its own env, so the checker reads it; the column takes it from its caller.
     {
       body: '%who.ofType(Patient).id',
       dto: { callerEnv: { who: { type: 'Patient' } } },
+      view: { env: { who: 'view' } },
       reason: "a column that reads %who from its caller's env, which this class does not take from its caller",
     },
     {
@@ -1916,9 +1930,9 @@ describe('classes the compiler refuses', () => {
     expect(outcome(Row, { ...weight, contained: [amy] })).toMatchObject(runningError('label'))
   })
 
-  // A called column starts with no variables, also when its own DTO projects.
+  // A called column starts with no variables, also when its own DTO projects; the checker reports the call.
   const varRead = (name: string, variable: string): string =>
-    `the compiler does not translate '${name}()', a column that reads %${variable}, a var its DTO binds only when it projects`
+    `the checker reports: Column '${name}()' reads %${variable}, which is undefined where the column runs as a function`
   const undefinedVariable = (name: string): object => ({ message: `Undefined environment variable %${name}` })
   it('a call to a column that reads a var of its DTO', () => {
     const engine = new FhirPathEngine({ model: r4Model })
@@ -1934,6 +1948,25 @@ describe('classes the compiler refuses', () => {
     expect(reasons(Row)).toEqual([varRead('firstGiven', 'first')])
     expect(outcome(Row, amy)).toMatchObject(undefinedVariable('first'))
     expect(outcome(NameDto, amy.name[0])).toMatchObject(undefinedVariable('first'))
+  })
+
+  // The checker follows the declaration the focus selects; an empty focus runs the first one.
+  it('a call whose empty focus runs a declaration that reads a var of its DTO', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class ObservationLabel extends engine.defineDto('Observation', { vars: { st: 'status' } }) {
+      label = this.column('%st')
+    }
+    const withLabel = engine.register(ObservationLabel)
+    class PatientLabel extends withLabel.defineDto('Patient') {
+      label = this.column('gender')
+    }
+    class Row extends withLabel.register(PatientLabel).defineView('Observation') {
+      label = this.column('contained.ofType(Patient).label()')
+    }
+    expect(reasons(Row)).toEqual([
+      "the compiler does not translate 'label()', a column that reads %st, a var its DTO binds only when it projects",
+    ])
+    expect(outcome(Row, weight)).toMatchObject(undefinedVariable('st'))
   })
 
   it('a var that calls a column that reads a var of its DTO', () => {
@@ -2189,6 +2222,30 @@ describe('the precompiled runtime', () => {
   it('leaves a row empty when a class is constructed outside a projection', () => {
     const { precompiled } = both(single('Patient', 'id'))
     expect({ ...new (precompiled.Row as new () => object)() }).toEqual({ value: undefined })
+  })
+
+  it('copies env records, env arrays, and functions when the engine is built and the class defined, as the engine does', () => {
+    const given: { units: string[]; env: Record<string, unknown>; functions: { mark: { fn: () => unknown[] } } }[] = []
+    const pair = both(lib => {
+      const units = ['g']
+      const env: Record<string, unknown> = { site: 'engine' }
+      const functions = { mark: { fn: (): unknown[] => ['before'] } }
+      given.push({ units, env, functions })
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model, env, functions })
+      class Row extends fp.defineView('Observation', { env: { units } }) {
+        known = this.criteria('value.ofType(Quantity).unit in %units')
+        site = this.column('%site')
+        mark = this.column('mark()')
+      }
+      return { Row }
+    })
+    for (const { units, env, functions } of given) {
+      units.push('kg')
+      env['site'] = 'changed'
+      functions.mark.fn = () => ['after']
+    }
+    expect(outcome(pair.precompiled.Row, weight)).toEqual({ known: false, site: 'engine', mark: 'before' })
+    expect(outcome(pair.precompiled.Row, weight)).toEqual(outcome(pair.engine.Row, weight))
   })
 
   it('throws loudly on unsupported from() options and reserved env overrides', () => {

@@ -25,10 +25,12 @@ r4.evaluate('Patient.name.given', patient)
 r4.first('Patient.name.family', patient)
 ```
 
-Create an engine when the application needs its own defaults. Defaults (`env`,
-`vars`, `functions`, and their signatures) are snapshotted and frozen when the
-engine is constructed, so mutating the passed-in objects later has no effect;
-pass per-call options or build a new engine for dynamic values:
+Create an engine when the application needs its own defaults. The engine copies
+and freezes them when it is constructed: the `env`, `vars`, and `functions`
+records, each array in `env`, and each function declaration with its signature.
+A later change to those objects has no effect. The copy is shallow: an object
+inside an env value, such as a resource, is read as it is at evaluation. Pass
+per-call options or build a new engine for dynamic values:
 
 ```ts
 import { FhirPathEngine } from 'fhirpath-ts'
@@ -1332,8 +1334,9 @@ row, also when another column or var of the same DTO calls the column. A called
 column does not see its caller's variables either: a view's `vars` and the
 `defineVariable()` names of the calling expression cannot hide a name the
 column reads. `analyzeDto()` and `fhirpath-check` report a call to a column that
-reads a DTO var. A DTO's `env`, `choices`, and `enum` tables are snapshotted
-when the class is defined.
+reads a DTO var. A DTO's `env` is copied when the class is defined, as an
+engine's is, and its `choices` and `enum` tables when its columns are first
+read, at the class's first use.
 
 ### Inheritance and shared columns
 

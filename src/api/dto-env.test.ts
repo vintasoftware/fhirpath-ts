@@ -314,6 +314,10 @@ describe('a DTO env reaches its own columns and stops there', () => {
     ])
     // Strict evaluation analyzes each column against the same three layers.
     expect(Layered.from(weighed, { strict: true, env: { requestId: 'r-6' } }).seen).toBe('engine/dto/r-6/0')
+    // Every leading `%` is stripped, so a doubled prefix names the variable on every route.
+    expect(Layered.from(weighed, { env: { '%%requestId': 'r-7' } }).seen).toBe('engine/dto/r-7/0')
+    expect(Layered.from(weighed, { strict: true, env: { '%%requestId': 'r-7' } }).seen).toBe('engine/dto/r-7/0')
+    expect(new FhirPathEngine().evaluate('%x', {}, { env: { '%%x': 'v' } })).toEqual(['v'])
   })
 
   it('snapshots engine and DTO env at definition time, matching projection and function calls', () => {

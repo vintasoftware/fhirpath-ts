@@ -320,18 +320,22 @@ export class LabRow extends badgedRow('DiagnosticReport', { vars: { badgeCode: '
 }
 
 /**
- * The Lab Results view-model row, one per order. `%report` is the matching
- * DiagnosticReport passed per call, typed so every path through it is checked.
- * `%badgeCode` comes from the report when one exists, else the order's own
- * state — a revoked order will never produce results, so it is cancelled rather
- * than waiting.
+ * The Lab Results view-model row, one per order, projected one order at a
+ * time. `%report` is the matching DiagnosticReport passed per call, typed so
+ * every path through it is checked, and `%orderIndex` is the order's position
+ * in the list. `%badgeCode` comes from the report when one exists, else the
+ * order's own state — a revoked order will never produce results, so it is
+ * cancelled rather than waiting.
  */
 export class LabResultRow extends badgedRow('ServiceRequest', {
-  callerEnv: { report: { type: 'DiagnosticReport' } },
+  callerEnv: { report: { type: 'DiagnosticReport' }, orderIndex: { type: 'integer' } },
   vars: {
     badgeCode: "iif(%report.exists(), %report.badgeCode(), iif(status = 'revoked', 'cancelled', 'waiting'))",
   },
 }) {
+  // Each projection holds one order, so %rowIndex is always 0; the key falls back to the order's position.
+  override id = this.column('(id | %orderIndex.toString()).first()', { type: 'string', default: '' })
+
   // The ordered test names joined with commas; a blank join is dropped so the
   // order's own text can apply.
   name = this.column(

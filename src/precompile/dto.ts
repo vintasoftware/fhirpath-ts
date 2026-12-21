@@ -96,7 +96,12 @@ type Analyzed = {
   result: { types: string[] | undefined; single: boolean | undefined; ordered: boolean | undefined }
 } & ({ ast: AstNode; states: Map<AstNode, NodeStates> } | { ast?: undefined; refusal: Refusal })
 
-function analyzeMember(expression: DtoExpression): Analyzed {
+/**
+ * Analyzes one member. `reporter` names the analysis in a refusal: the
+ * checker's, which `fhirpath-check` repeats, or the compiler's own reading of
+ * the types JSON values have at run time.
+ */
+function analyzeMember(expression: DtoExpression, reporter: string): Analyzed {
   let ast: AstNode
   try {
     ast = parse(expression.expression)
@@ -108,7 +113,7 @@ function analyzeMember(expression: DtoExpression): Analyzed {
   const error = diagnostics.find(diagnostic => diagnostic.severity === 'error')
   return error === undefined
     ? { expression, result, ast, states }
-    : { expression, result, refusal: { reason: `the checker reports: ${error.message}`, span: error.span } }
+    : { expression, result, refusal: { reason: `${reporter} reports: ${error.message}`, span: error.span } }
 }
 
 /**
@@ -186,8 +191,10 @@ export class DtoCompiler {
   private readonly results = new Map<DtoClass, ClassResult>()
   private readonly active = new Set<DtoClass>()
   private readonly parseCache = createCachedCompiler(0)
+  /** Each class's members as the compiler reads them, once every column is analyzed. */
   private readonly analyses = new Map<DtoClass, ReadonlyMap<string, Analyzed>>()
-  private readonly codegenAnalyses = new Map<DtoClass, ReadonlyMap<string, Analyzed>>()
+  /** The classes being analyzed: a column another member calls is analyzed when it is first asked for. */
+  private readonly analyzing = new Map<DtoClass, (column: string) => Analyzed | undefined>()
   /** The DTOs whose columns each class calls. */
   private readonly called = new Map<DtoClass, Set<DtoClass>>()
 
@@ -246,7 +253,7 @@ export class DtoCompiler {
     const quantities = new Set<string>()
     const keptVars: boolean[] = []
     const resources = new Set(possible([resourceType]))
-    for (const analyzed of this.analyzeForCodegen(cls, definition, model, resources).values()) {
+    for (const analyzed of this.analyze(cls).values()) {
       const { expression } = analyzed
       const position = expression.member.startsWith('vars.') ? varNames.indexOf(expression.member.slice(5)) : -1
       const { code, refusal, carried } = this.compileMember(cls, definition, model, analyzed, {
@@ -341,91 +348,130 @@ export class DtoCompiler {
     }
   }
 
-  /** Each var and column of a class as the checker reads it, by member name, in the order it reads them. */
+  /**
+   * Each var and column of a class as the compiler reads it, in the checker's
+   * order. A member the checker refuses keeps the checker's refusal. Every
+   * other member is analyzed with the types the engine gives JSON values
+   * (`runtimeOptions`), so a type the compiler reads is one the data has.
+   * This is the compiler's only reading of a class, for its own code and for
+   * every call into it.
+   */
   private analyze(cls: DtoClass): ReadonlyMap<string, Analyzed> {
-    const cached = this.analyses.get(cls)
-    if (cached !== undefined) {
-      return cached
+    const done = this.analyses.get(cls)
+    if (done !== undefined) {
+      return done
     }
-    const members = new Map<string, Analyzed>()
+    // The checker's reading, only to refuse what it reports.
+    const checked = new Map<string, Analyzed>()
     forEachDtoExpression(cls, undefined, expression => {
-      const analyzed = analyzeMember(expression)
-      members.set(expression.member, analyzed)
+      const analyzed = analyzeMember(expression, 'the checker')
+      checked.set(expression.member, analyzed)
       return analyzed.result
     })
-    this.analyses.set(cls, members)
-    return members
+    const definition = dtoDefinition(cls)
+    const read = (expression: DtoExpression): Analyzed => {
+      const checker = checked.get(expression.member) as Analyzed
+      return checker.ast === undefined
+        ? checker
+        : analyzeMember(
+            { ...expression, options: this.runtimeOptions(definition, expression.options, checker.states) },
+            'with the types JSON values have, the checker'
+          )
+    }
+    const vars = new Map<string, Analyzed>()
+    const columns = new Map<string, DtoExpression>()
+    const results = new Map<string, Analyzed>()
+    const running = new Set<string>()
+    // A column is analyzed when a member that calls it first asks for its
+    // result; a call cycle, which the engine refuses, reads no result.
+    const column = (name: string): Analyzed | undefined => {
+      const found = results.get(name)
+      const expression = columns.get(name)
+      if (found !== undefined || expression === undefined || running.has(name)) {
+        return found
+      }
+      running.add(name)
+      const analyzed = read(expression)
+      running.delete(name)
+      results.set(name, analyzed)
+      return analyzed
+    }
+    this.analyzing.set(cls, column)
+    try {
+      forEachDtoExpression(cls, undefined, expression => {
+        if (expression.column !== undefined) {
+          columns.set(expression.member, expression)
+          // Nothing reads a column's result here: only a var's types the later members.
+          return { types: undefined, single: undefined, ordered: undefined }
+        }
+        const analyzed = read(expression)
+        vars.set(expression.member, analyzed)
+        return analyzed.result
+      })
+      const members = new Map(vars)
+      for (const name of columns.keys()) {
+        members.set(name, column(name) as Analyzed)
+      }
+      this.analyses.set(cls, members)
+      return members
+    } finally {
+      this.analyzing.delete(cls)
+    }
+  }
+
+  /** A column as the compiler reads it, also while its class is being analyzed. */
+  private analyzedColumn(origin: { dto: DtoClass; column: string }): Analyzed | undefined {
+    const column = this.analyzing.get(origin.dto)
+    return column === undefined ? this.analyze(origin.dto).get(origin.column) : column(origin.column)
   }
 
   /**
-   * Per-member analysis adjusted for JSON runtime types:
-   * - `callerEnv` and `envTypes` primitive declarations map to the `System.*`
-   *   types `toTypedValue` produces for JSON (`FHIR.string` → `System.String`),
-   *   so `{ type: 'string' }` compiles cleanly without allowing unsound `ofType()`.
-   * - Registered DTO column calls use the column body's actual analyzed result
-   *   types rather than a wider/FHIR `{ type }` annotation (e.g. `{ type: 'string' }`
-   *   on a column whose expression yields `System.String`).
+   * An expression's analysis options with the types JSON values have at run
+   * time: a `callerEnv` or `envTypes` primitive declaration becomes the System
+   * type `toTypedValue` gives its JSON value (`FHIR.string` is a
+   * `System.String`), and a DTO column the expression calls yields what its
+   * body yields, not its `type` or `enum` option. Only the functions the
+   * checker saw called (`states`) are rewritten, so a column's analysis asks
+   * for the columns it calls and no others.
    */
-  private analyzeForCodegen(
-    cls: DtoClass,
+  private runtimeOptions(
     definition: DtoDefinition,
-    model: ModelProvider,
-    resources: ReadonlySet<string>
-  ): ReadonlyMap<string, Analyzed> {
-    const cached = this.codegenAnalyses.get(cls)
-    if (cached !== undefined) {
-      return cached
-    }
-    // Run the checker analysis first so every checker error is preserved.
-    const checked = this.analyze(cls)
+    options: AnalyzeOptions,
+    states: ReadonlyMap<AstNode, NodeStates>
+  ): AnalyzeOptions {
+    const { model } = options
     const callerNames = new Set(definition.callerEnvNames)
     const declaredEnvNames = new Set(Object.keys(normalizeEnvKeys(definition.engine.defaults.envTypes)))
-    const members = new Map<string, Analyzed>()
-    forEachDtoExpression(cls, undefined, expression => {
-      const base = checked.get(expression.member)
-      if (base !== undefined && base.ast === undefined) {
-        members.set(expression.member, base)
-        return base.result
-      }
-      const adjusted = this.runtimeOptions(expression.options, callerNames, declaredEnvNames, model, resources)
-      const analyzed = analyzeMember({ ...expression, options: adjusted })
-      members.set(expression.member, analyzed)
-      return analyzed.result
-    })
-    this.codegenAnalyses.set(cls, members)
-    return members
-  }
-
-  private runtimeOptions(
-    options: AnalyzeOptions,
-    callerNames: ReadonlySet<string>,
-    declaredEnvNames: ReadonlySet<string>,
-    model: ModelProvider,
-    resources: ReadonlySet<string>
-  ): AnalyzeOptions {
     let variables = options.variables
-    if (variables !== undefined) {
+    if (variables !== undefined && model !== undefined) {
+      const resourceType = model.resolveType('Resource')
+      const resources = new Set(
+        resourceType === undefined ? [] : [resourceType, ...(model.subtypesOf?.(resourceType) ?? [])]
+      )
       const next: Record<string, DeclaredVariable> = {}
       for (const [name, variable] of Object.entries(variables)) {
-        if (variable.types !== undefined && (callerNames.has(name) || declaredEnvNames.has(name))) {
-          next[name] = {
-            ...variable,
-            types: jsonRuntimeTypes(variable.types, model, resources, callerNames.has(name)),
-          }
-        } else {
-          next[name] = variable
-        }
+        next[name] =
+          variable.types !== undefined && (callerNames.has(name) || declaredEnvNames.has(name))
+            ? { ...variable, types: jsonRuntimeTypes(variable.types, model, resources, callerNames.has(name)) }
+            : variable
       }
       variables = next
     }
     let functions = options.functions
     if (functions !== undefined) {
-      const next: Record<string, DeclaredFunction> = {}
-      for (const [name, entry] of Object.entries(functions)) {
-        next[name] =
-          'overloads' in entry
-            ? { overloads: entry.overloads.map(candidate => this.runtimeFunction(candidate)) }
-            : this.runtimeFunction(entry)
+      const next: Record<string, DeclaredFunction> = { ...functions }
+      for (const node of states.keys()) {
+        if (node.kind !== 'call') {
+          continue
+        }
+        const name = node.name
+        const entry = functions[name]
+        if (entry !== undefined) {
+          next[name] =
+            'overloads' in entry
+              ? { overloads: entry.overloads.map(candidate => this.runtimeFunction(candidate)) }
+              : this.runtimeFunction(entry)
+        }
       }
       functions = next
     }
@@ -437,7 +483,7 @@ export class DtoCompiler {
     if (origin === undefined || candidate.criteria === true || candidate.signature?.result === undefined) {
       return candidate
     }
-    const yielded = this.analyze(origin.dto).get(origin.column)?.result.types
+    const yielded = this.analyzedColumn(origin)?.result.types
     if (yielded === undefined) {
       return candidate
     }
@@ -501,7 +547,7 @@ export class DtoCompiler {
         return name
       },
       external: (node, types) => this.external(definition, node, types, shared, unit),
-      host: (node, call) => this.host(cls, definition, model, node, call, shared.possible, shared.resources, analyzed),
+      host: (node, call) => this.host(cls, definition, model, node, call, shared.possible, analyzed),
       carried: () => carried,
       carry: () => {
         carried = true
@@ -600,7 +646,6 @@ export class DtoCompiler {
     node: AstNode & { kind: 'call' },
     states: NodeStates,
     possible: Unit['possible'],
-    sharedResources: ReadonlySet<string>,
     /** The member the call is in. */
     current: Analyzed
   ): HostCall {
@@ -668,8 +713,7 @@ export class DtoCompiler {
       }
       if (typed !== undefined && (index !== chosen || candidate.signature?.result !== undefined)) {
         // A criteria yields the Boolean the engine makes of its body.
-        const yielded =
-          candidate.criteria === true ? [SYSTEM_BOOLEAN] : this.analyze(origin.dto).get(origin.column)?.result.types
+        const yielded = candidate.criteria === true ? [SYSTEM_BOOLEAN] : this.analyzedColumn(origin)?.result.types
         const outside =
           yielded === undefined ? 'a value of unknown type' : possible(yielded).find(type => !covered.has(type))
         if (outside !== undefined) {
@@ -709,16 +753,7 @@ export class DtoCompiler {
       if (!this.active.has(origin.dto) && this.compile(origin.dto).compiled === undefined) {
         throw new Unsupported(`'${node.name}()', a column of ${origin.dto.name}, which is not compiled`, node.span)
       }
-      const context = this.contextOutside(
-        definition,
-        model,
-        sharedResources,
-        possible,
-        current.expression.options,
-        origin,
-        use,
-        node.span
-      )
+      const context = this.contextOutside(definition, possible, current.expression.options, origin, use, node.span)
       if (context !== undefined) {
         throw new Unsupported(`'${node.name}()', ${context}`, node.span)
       }
@@ -747,17 +782,13 @@ export class DtoCompiler {
    */
   private contextOutside(
     definition: DtoDefinition,
-    model: ModelProvider,
-    resources: ReadonlySet<string>,
     possible: Unit['possible'],
     options: AnalyzeOptions,
     origin: { dto: DtoClass; column: string },
     use: ContextUse,
     span: SourceSpan
   ): string | undefined {
-    const originDefinition = dtoDefinition(origin.dto)
-    const own = (this.analyzeForCodegen(origin.dto, originDefinition, model, resources).get(origin.column) as Analyzed)
-      .expression.options
+    const own = (this.analyzedColumn(origin) as Analyzed).expression.options
     const typesOf = (name: string, where: AnalyzeOptions): string[] | undefined =>
       analyzeAstStates({ kind: 'external', name, span }, where).result.types
     for (const name of [...use.subjects, ...use.callerEnv]) {
@@ -793,8 +824,8 @@ export class DtoCompiler {
     }
     const seen = new Set<Analyzed>()
     const visit = (dto: DtoClass, column: string): void => {
-      const analyzed = this.analyze(dto).get(column) as Analyzed
-      if (analyzed.ast === undefined || seen.has(analyzed)) {
+      const analyzed = this.analyzedColumn({ dto, column })
+      if (analyzed?.ast === undefined || seen.has(analyzed)) {
         return
       }
       seen.add(analyzed)

@@ -1581,6 +1581,37 @@ describe('analyzeDto', () => {
     ])
   })
 
+  // A called column starts with no variables, so a var it reads is undefined at the call.
+  it('reports a call to a column that reads a DTO var once, at the call, for the declaration the focus selects', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class ObservationLabel extends engine.defineDto('Observation', { vars: { st: 'status' } }) {
+      label = this.column('%st')
+      prefixed = this.column("'prefix: ' & label()", { type: 'string' })
+    }
+    const withLabel = engine.register(ObservationLabel)
+    // The same name on Patient reads no var; a Patient focus selects it.
+    class PatientLabel extends withLabel.defineDto('Patient') {
+      label = this.column('gender')
+      viaLabel = this.column('label()')
+    }
+    class Row extends withLabel.register(PatientLabel).defineView('Observation', { vars: { st: 'status' } }) {
+      shown = this.column('subject.resolve().ofType(Patient).viaLabel()')
+      // The row's own %st does not reach the called column.
+      combined = this.column("code.text.combine(prefixed()).join(', ')")
+    }
+    expect(analyzeDto(PatientLabel)).toEqual([])
+    expect(
+      analyzeDto(Row).map(f => [f.member, f.code, f.message, f.expression.slice(f.span.start, f.span.end)])
+    ).toEqual([
+      [
+        'combined',
+        'unknown-variable',
+        "Column 'prefixed()' reads %st, which is undefined where the column runs as a function",
+        'prefixed()',
+      ],
+    ])
+  })
+
   it('leaves a column alone when the analyzer cannot see the result type', () => {
     class Opaque extends r4.defineView('Observation') {
       // resolve() lands in an unknown region: nothing to contradict.

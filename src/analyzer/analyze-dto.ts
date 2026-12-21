@@ -1,22 +1,11 @@
 import { columnResultType } from '../api/column-signature.ts'
 import { createCachedCompiler } from '../api/compile.ts'
-import {
-  columnFunctionTable,
-  columnOrigin,
-  type ColumnSpec,
-  type DtoClass,
-  type DtoDefinition,
-  dtoDefinition,
-} from '../api/dto.ts'
-import { bareEnvironmentName, normalizeEnvKeys } from '../engine/context.ts'
-import { functions as builtInFunctions } from '../functions/registry.ts'
+import { columnFunctionTable, type ColumnSpec, type DtoClass, type DtoDefinition, dtoDefinition } from '../api/dto.ts'
+import { bareEnvironmentName } from '../engine/context.ts'
 import type { ModelProvider } from '../model/provider.ts'
-import type { AstNode } from '../parser/ast.ts'
-import { parse } from '../parser/parser.ts'
 import type { FhirpathTypeDeclarations } from '../typed/infer.ts'
-import { unsatisfiedInput, valueKindOfTypeName } from '../values/type-compat.ts'
+import { valueKindOfTypeName } from '../values/type-compat.ts'
 import {
-  analyzeAstStates,
   analyzeExpressionDetailed,
   type AnalyzeOptions,
   type AnalyzerDiagnostic,
@@ -25,7 +14,12 @@ import {
   type EvaluationValueOption,
   withoutEvaluationValues,
 } from './analyze.ts'
-import { analyzerEnvironmentVariables, analyzerVariables, PROJECT_ROW_VARIABLES } from './declarations.ts'
+import {
+  analyzerEnvironmentVariables,
+  analyzerVariables,
+  dtoVarDeclaration,
+  PROJECT_ROW_VARIABLES,
+} from './declarations.ts'
 
 /** One `analyzeDto` finding: an analyzer diagnostic plus the class member it came from. */
 export interface DtoDiagnostic extends AnalyzerDiagnostic {
@@ -118,60 +112,10 @@ export function analyzeEngineDtos(
  */
 export function analyzeDto(dto: DtoClass, options?: AnalyzeDtoOptions): DtoDiagnostic[] {
   const diagnostics: DtoDiagnostic[] = []
-  const cache = createCachedCompiler(0)
-  const varReads = new Map<DtoClass, Map<string, string | undefined>>()
   forEachDtoExpression(dto, options, ({ member, expression, column, options: perExpression }) => {
-    let ast: AstNode | undefined
-    try {
-      ast = parse(expression)
-    } catch {
-      // Syntax errors are reported by analyzeExpressionDetailed below.
-    }
-    if (ast === undefined) {
-      const { diagnostics: found, result } = analyzeExpressionDetailed(expression, perExpression)
-      for (const diagnostic of found) {
-        diagnostics.push({ member, expression, ...diagnostic })
-      }
-      return result
-    }
-    const { diagnostics: found, result, states } = analyzeAstStates(ast, perExpression)
+    const { diagnostics: found, result } = analyzeExpressionDetailed(expression, perExpression)
     for (const diagnostic of found) {
       diagnostics.push({ member, expression, ...diagnostic })
-    }
-    // A called DTO column starts with no variables, so calling one that reads a
-    // DTO var always fails at runtime with an undefined variable error.
-    for (const [node, nodeStates] of states) {
-      if (node.kind !== 'call' || builtInFunctions.has(node.name)) {
-        continue
-      }
-      const entry = perExpression.functions?.[node.name]
-      if (entry === undefined) {
-        continue
-      }
-      const candidates = 'overloads' in entry ? entry.overloads : [entry]
-      const focus = nodeStates.input.types
-      const selected =
-        candidates.length === 1 || focus === undefined || focus.length === 0
-          ? candidates[0]
-          : candidates.find(
-              candidate => unsatisfiedInput(perExpression.model, candidate.signature?.input?.types, focus) === undefined
-            )
-      const origin = selected === undefined ? undefined : columnOrigin(selected)
-      if (origin === undefined) {
-        continue
-      }
-      const readVar = calledColumnVar(origin.dto, origin.column, cache, varReads, new Map())
-      if (readVar !== undefined) {
-        diagnostics.push({
-          member,
-          expression,
-          severity: 'error',
-          code: 'unknown-variable',
-          name: readVar,
-          message: `Column '${node.name}()' reads DTO var '%${readVar}', which is undefined when called as a function`,
-          span: node.span,
-        })
-      }
     }
     const mismatch = column === undefined ? undefined : declaredTypeMismatch(column, result.types, perExpression)
     if (mismatch !== undefined) {
@@ -188,94 +132,6 @@ export function analyzeDto(dto: DtoClass, options?: AnalyzeDtoOptions): DtoDiagn
     return result
   })
   return diagnostics
-}
-
-/** First DTO `var` read by `column` (directly or through called DTO columns), or undefined. */
-function calledColumnVar(
-  dto: DtoClass,
-  column: string,
-  cache: ReturnType<typeof createCachedCompiler>,
-  memo: Map<DtoClass, Map<string, string | undefined>>,
-  visiting: Map<DtoClass, Set<string>>
-): string | undefined {
-  let byColumn = memo.get(dto)
-  if (byColumn?.has(column)) {
-    return byColumn.get(column)
-  }
-  let active = visiting.get(dto)
-  if (active?.has(column)) {
-    return undefined
-  }
-  if (active === undefined) {
-    active = new Set()
-    visiting.set(dto, active)
-  }
-  active.add(column)
-  const definition = dtoDefinition(dto)
-  const spec = definition.columns[column]
-  let found: string | undefined
-  if (spec !== undefined) {
-    let ast: AstNode | undefined
-    try {
-      ast = parse(expressionOf(spec))
-    } catch {
-      ast = undefined
-    }
-    if (ast !== undefined) {
-      const ownVars = new Set(Object.keys(normalizeEnvKeys(definition.vars)))
-      const table = columnFunctionTable(dto, cache)
-      // Analyze the column without DTO vars so any unshadowed var read reports `unknown-variable`.
-      const envOnly = contextOf(definingContext(dto, definition), {})
-      const callerNames: Record<string, DeclaredVariable> = {}
-      for (const name of definition.callerEnvNames) {
-        callerNames[bareEnvironmentName(name)] = {}
-      }
-      const { diagnostics, states } = analyzeAstStates(ast, {
-        ...envOnly,
-        inputType: definition.columnRoots[column] ?? definition.fhirType,
-        variables: {
-          ...callerNames,
-          ...envOnly.variables,
-          ...analyzerEnvironmentVariables(definition.env, undefined, envOnly.model),
-          ...analyzerVariables(undefined, definition.callerEnvTypes),
-          ...PROJECT_ROW_VARIABLES,
-        },
-      })
-      found = diagnostics.find(
-        diagnostic =>
-          diagnostic.code === 'unknown-variable' && diagnostic.name !== undefined && ownVars.has(diagnostic.name)
-      )?.name
-      if (found === undefined) {
-        for (const node of states.keys()) {
-          if (node.kind !== 'call' || builtInFunctions.has(node.name)) {
-            continue
-          }
-          const entry = table[node.name]
-          const candidates = entry === undefined ? [] : 'overloads' in entry ? entry.overloads : [entry]
-          for (const candidate of candidates) {
-            const origin = columnOrigin(candidate)
-            if (origin !== undefined) {
-              const nested = calledColumnVar(origin.dto, origin.column, cache, memo, visiting)
-              if (nested !== undefined) {
-                found = nested
-                break
-              }
-            }
-          }
-          if (found !== undefined) {
-            break
-          }
-        }
-      }
-    }
-  }
-  active.delete(column)
-  if (byColumn === undefined) {
-    byColumn = new Map()
-    memo.set(dto, byColumn)
-  }
-  byColumn.set(column, found)
-  return found
 }
 
 /** One expression of a DTO, with everything `analyzeDto` analyzes it with. */
@@ -336,14 +192,14 @@ export function forEachDtoExpression(
       // A var has no declared result to cross-check, but its inferred result is
       // the input state for later vars and columns.
       const result = analyze(`vars.${bareEnvironmentName(name)}`, source)
-      declared[bareEnvironmentName(name)] = {
+      declared[bareEnvironmentName(name)] = dtoVarDeclaration({
         ...(result.types !== undefined && { types: result.types }),
         ...(result.single !== undefined && { single: result.single }),
         ...(result.ordered !== undefined && { ordered: result.ordered }),
-      }
+      })
       continue
     }
-    declared[bareEnvironmentName(name)] = {}
+    declared[bareEnvironmentName(name)] = dtoVarDeclaration({})
   }
   // An inherited column is checked on the root it was written for; what holds
   // there holds on the subclass, which carries every element of its base.

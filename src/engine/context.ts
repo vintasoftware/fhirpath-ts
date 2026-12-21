@@ -302,9 +302,17 @@ export function isReservedVariableName(context: EvaluationContext, name: string)
   return context.env.has(name) || RESERVED_VARIABLE_NAMES.has(name)
 }
 
-/** The canonical key used for environment and variable maps. */
+/**
+ * The canonical key used for environment and variable maps: the name without
+ * its leading `%`. Every leading `%` goes, so a key reads the same however
+ * many merges normalize it: `%%x` and `%x` both name `x`.
+ */
 export function bareEnvironmentName(name: string): string {
-  return name.startsWith('%') ? name.slice(1) : name
+  let start = 0
+  while (name.charCodeAt(start) === 37) {
+    start++
+  }
+  return start === 0 ? name : name.slice(start)
 }
 
 /**

@@ -40,9 +40,9 @@ The patterns must match:
 - the module of a factory function that returns such classes.
 
 Every matched module reads the internal runtime in place of the engine, whether
-or not it declares a class. If a view outside `dtos` extends a precompiled
-engine, or a matched DTO module imports an engine constructed outside `dtos`,
-the plugin fails the build with a message naming the missing module.
+or not it declares a class. A class defined outside `dtos` on a precompiled
+engine throws at its first projection, naming the class, and a matched module
+whose class sits on an engine constructed outside `dtos` throws when it loads.
 
 Each class must be exported from a matched module where it has a name at the
 top level: a class declaration or a variable. A class that a factory function
@@ -124,7 +124,9 @@ A date, dateTime, time, or Quantity passes through navigation, filters, host
 functions, and results as its JSON value. So do the types FHIR derives from
 Quantity, such as Age, Duration, and SimpleQuantity. `toString()` compiles on
 FHIR temporal elements, and `toQuantity()` / `convertsToQuantity()` compile on
-Quantities and convertible primitives. The compiler refuses comparison,
+Quantities and convertible primitives. A `System.Quantity` that `toQuantity()`
+builds reaches a row as `{ value, unit }`, and the compiler refuses one as the
+input or an argument of a native host function. The compiler refuses comparison,
 arithmetic, `distinct()`, and unions of temporals or Quantities, and date, time,
 and quantity literals. A union that `first()` reads, as in `(a | b).first()`,
 compares nothing and compiles. It also refuses arithmetic on numbers, a decimal

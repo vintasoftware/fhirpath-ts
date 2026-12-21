@@ -39,7 +39,7 @@ import type {
   FhirpathTypeDeclarations,
   FhirTypeName,
 } from '../typed/infer.ts'
-import { copyNumberSources } from '../values/json-numbers.ts'
+import { copyEnv } from '../values/json-numbers.ts'
 import { type TypedValue, unwrapAll } from '../values/typed-value.ts'
 import { LruCache } from './cache.ts'
 import { assertStrictExpression } from './strict.ts'
@@ -452,25 +452,12 @@ export function snapshotRecord<T extends object>(record: T): T {
 }
 
 /**
- * Snapshots an `env` record so later mutations to the caller's record or any
- * array values in it do not affect the engine or DTO. Non-array values (such as
- * resources or branded `TypedValue`s) keep their identity.
+ * Snapshots an `env` record (`copyEnv`) so later changes to the caller's record
+ * or to an array in it do not reach the engine or DTO. Other values, such as
+ * resources or branded `TypedValue`s, keep their identity.
  */
 export function snapshotEnv(env: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  if (fixedRecords.has(env)) {
-    return env as Record<string, unknown>
-  }
-  const copy: Record<string, unknown> = {}
-  for (const [name, value] of Object.entries(env)) {
-    if (Array.isArray(value)) {
-      const cloned = [...value]
-      copyNumberSources(value, cloned)
-      copy[name] = cloned
-    } else {
-      copy[name] = value
-    }
-  }
-  return snapshotRecord(copy)
+  return fixedRecords.has(env) ? (env as Record<string, unknown>) : snapshotRecord(copyEnv(env))
 }
 
 /**
@@ -495,7 +482,8 @@ export function snapshotFunctions(functions: Readonly<Record<string, CustomFunct
 }
 
 function snapshotSingleFunction(fn: SingleCustomFunction): SingleCustomFunction {
-  if (Object.isFrozen(fn)) {
+  // A DTO column function is the engine's own frozen object, and `columnOrigin` reads it by identity.
+  if (COLUMN_FUNCTIONS in fn) {
     return fn
   }
   const copy: SingleCustomFunction = {
@@ -664,7 +652,7 @@ function toHostFunction(name: string, custom: SingleCustomFunction): HostSingleF
     }
     return hostExpressionFunction(custom)
   }
-  // The caller's own object: its `fn` and declared input types are read on every call.
+  // Engine defaults are frozen copies (`snapshotFunctions`); a per-call declaration is the caller's object, read on every call.
   return custom
 }
 

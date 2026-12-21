@@ -229,57 +229,6 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     expect(compiled.code).not.toContain('evaluateNode')
   })
 
-  it('fails the build when a view outside dtos extends a precompiled engine', async () => {
-    const directory = project({
-      ...FILES,
-      'extra-view.ts': [
-        "import { fp } from './datatypes.dto.ts'",
-        '',
-        "export class ExtraRow extends fp.defineView('Patient') {",
-        "  id = this.column('id')",
-        '}',
-      ].join('\n'),
-      'main.ts': [
-        "import { ExtraRow } from './extra-view.ts'",
-        '',
-        'export function rows(patients: unknown[]): unknown[] {',
-        '  return ExtraRow.from(patients as never)',
-        '}',
-      ].join('\n'),
-    })
-    await expect(bundle(directory)).rejects.toThrow(
-      /extra-view\.ts calls defineDto\(\) or defineView\(\) on a precompiled engine .* not matched by 'dtos'/
-    )
-  })
-
-  it('fails the build when an engine constructed outside dtos is imported by a precompiled DTO module', async () => {
-    const directory = project({
-      'engine.ts': [
-        "import { FhirPathEngine } from 'fhirpath-ts'",
-        "import { r4Model } from 'fhirpath-ts/r4'",
-        '',
-        'export const fp = new FhirPathEngine({ model: r4Model })',
-      ].join('\n'),
-      'patient.dto.ts': [
-        "import { fp } from './engine.ts'",
-        '',
-        "export class PatientRow extends fp.defineView('Patient') {",
-        "  id = this.column('id')",
-        '}',
-      ].join('\n'),
-      'main.ts': [
-        "import { PatientRow } from './patient.dto.ts'",
-        '',
-        'export function rows(patients: unknown[]): unknown[] {',
-        '  return PatientRow.from(patients as never)',
-        '}',
-      ].join('\n'),
-    })
-    await expect(bundle(directory)).rejects.toThrow(
-      /engine\.ts constructs or imports a FHIRPath engine outside 'dtos', and is imported by precompiled module patient\.dto\.ts/
-    )
-  })
-
   it('fails the build on an expression it cannot compile, and names it', async () => {
     const directory = project({
       ...FILES,

@@ -304,14 +304,23 @@ function engineModel(model: ModelProvider | undefined, what: string): ModelProvi
 
 /**
  * A FHIRPath engine with shared model and evaluation defaults. Per-call values
- * replace defaults, while `env`, `vars`, and `functions` merge by name. Defaults
- * are snapshotted when the engine is constructed, so later mutations to the
- * passed-in objects have no effect. Keep an engine for reuse because its parse
- * cache is private to that instance.
+ * replace defaults, while `env`, `vars`, and `functions` merge by name. The
+ * engine copies its defaults when it is constructed (see `snapshotEnv` and
+ * `snapshotFunctions`), so a later change to the records, env arrays, or
+ * function declarations passed in has no effect. Keep an engine for reuse
+ * because its parse cache is private to that instance.
  */
 export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeContext> {
-  /** The per-call options bound at construction, with registered DTO columns in `functions`. */
-  readonly defaults: Readonly<EvaluateOptions>
+  /**
+   * The per-call options bound at construction, with registered DTO columns in
+   * `functions`. The engine freezes this object and its `env`, `functions`,
+   * and `vars` records, and the type refuses a write to any of them.
+   */
+  readonly defaults: Readonly<Omit<EvaluateOptions, 'env' | 'functions' | 'vars'>> & {
+    readonly env?: Readonly<NonNullable<EvaluateOptions['env']>>
+    readonly functions?: Readonly<NonNullable<EvaluateOptions['functions']>>
+    readonly vars?: Readonly<NonNullable<EvaluateOptions['vars']>>
+  }
   /**
    * The DTO classes registered on this engine and the engines it derives from,
    * in order. Kept so tooling can check them against this engine's own model,
@@ -703,8 +712,7 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
   /**
    * The options a DTO projection evaluates with, `merged(dtoCallOptions(dto,
    * options))`, by one of two routes. A call that passes `functions` or `vars`,
-   * evaluates strictly, or names a variable `dtoEnv` cannot lay takes that
-   * merge as it is. Any other call reuses the `functions` and `vars` built for
+   * or evaluates strictly, takes that merge as it is. Any other call reuses the `functions` and `vars` built for
    * this engine and DTO, and reads its env from `env`, the table the merge
    * would give; `merged.env` is then not read.
    */

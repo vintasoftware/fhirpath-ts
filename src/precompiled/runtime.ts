@@ -10,6 +10,7 @@ import { isBundle, toSubjects } from '../api/bundle.ts'
 import { columnShaper, type PathColumn, type RowPosition } from '../api/column-shape.ts'
 import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
 import { isTypedValue } from '../fhir/element-origin.ts'
+import { copyEnv } from '../values/json-numbers.ts'
 
 /** What a compiled column reads besides its focus. */
 export interface CompiledContext {
@@ -86,8 +87,13 @@ interface Base {
   base: DtoClass | undefined
 }
 
+/** A name without its leading `%`s, as the engine's `bareEnvironmentName` gives it. */
 function bareName(name: string): string {
-  return name.startsWith('%') ? name.slice(1) : name
+  let start = 0
+  while (name.charCodeAt(start) === 37) {
+    start++
+  }
+  return start === 0 ? name : name.slice(start)
 }
 
 function bareKeys(record: Record<string, unknown> | undefined): Record<string, unknown> {
@@ -201,11 +207,25 @@ function createDtoBase(engine: FhirPathEngine, kind: DtoKind, fhirType: string, 
     engine,
     kind,
     fhirType,
-    env: { ...inherited?.env, ...bareKeys(options.env) },
+    // Copied when the class is defined, as the engine snapshots a DTO's env.
+    env: { ...inherited?.env, ...bareKeys(options.env === undefined ? undefined : copyEnv(options.env)) },
     vars: [...(inherited?.vars ?? []), ...Object.keys(bareKeys(options.vars))],
     base: options.base,
   })
   return base as unknown as DtoClass
+}
+
+/** A copy of each function declaration, so a later change to the caller's object does not reach a compiled call. */
+function copyFunctions(functions: Record<string, unknown>): Record<string, unknown> {
+  const copy: Record<string, unknown> = {}
+  for (const [name, declared] of Object.entries(functions)) {
+    const entry = declared as { overloads?: readonly object[] }
+    copy[name] =
+      entry.overloads === undefined
+        ? { ...entry }
+        : { ...entry, overloads: entry.overloads.map(overload => ({ ...overload })) }
+  }
+  return copy
 }
 
 /** The engine a precompiled build declares DTOs on. */
@@ -215,7 +235,12 @@ export class FhirPathEngine {
   private readonly options: EngineOptions
 
   constructor(options: EngineOptions = {}, dtos: readonly DtoClass[] = []) {
-    this.options = options
+    // Copied when the engine is constructed, as the engine snapshots its defaults.
+    this.options = {
+      ...options,
+      ...(options.env !== undefined && { env: copyEnv(options.env) }),
+      ...(options.functions !== undefined && { functions: copyFunctions(options.functions) }),
+    }
     this.dtos = dtos
   }
 

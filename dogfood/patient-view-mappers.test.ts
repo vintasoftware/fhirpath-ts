@@ -284,4 +284,9 @@ describe('mapLabResults', () => {
     ])
     expect(rows[0]?.orderedBy).toBe('Dr. Reyes')
   })
+
+  it('keys an order without an id by its position among the top-level orders', () => {
+    const anonymous = orders.slice(0, 3).map(({ id: _id, ...order }) => order)
+    expect(mapLabResults(anonymous, new Map()).map(row => row.id)).toEqual(['0', '1', '2'])
+  })
 })

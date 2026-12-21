@@ -793,9 +793,18 @@ class Compiler {
       subject = kept
     }
     if (host.kind === 'native') {
-      if (inputKind === undefined && input.types?.some(type => type === 'System.Long' || type === 'System.Quantity')) {
+      // The interpreter hands a native function a Long or a System Quantity as
+      // plain values the compiled code does not build; refuse either, as input or argument.
+      const noJsonForm = (types: readonly string[] | undefined): boolean =>
+        types?.some(type => type === 'System.Long' || type === 'System.Quantity') === true
+      if (noJsonForm(input.types)) {
         refuse('on a value with no JSON form')
       }
+      node.args.forEach((argument, index) => {
+        if (noJsonForm(this.state(argument).result.types)) {
+          refuse(`with argument ${index + 1} holding a value with no JSON form`)
+        }
+      })
       // The interpreter gives a native function plain values: a kept decimal as its number.
       const plain = (code: string, types: readonly string[] | undefined): string =>
         unit.carried() && mayBeDecimal(unit.possible, types) ? `${unit.helper('numbers')}(${code})` : code

@@ -24,13 +24,14 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - Evaluation and DTO projection are faster. With the R4 model, `evaluate()`
   takes about a third of the time, and projecting a row of a DTO or view
   between a quarter and a third.
-- **Breaking:** Engine defaults (`env`, `vars`, `functions`, and their
-  signatures/overloads) and DTO definitions (`env`, `choices`, `enum`) are
-  snapshotted and frozen when constructed or defined, so evaluation can reuse
-  compiled tables without drift. Mutating the objects passed to
-  `new FhirPathEngine()`, `defineDto()`, `defineView()`, or `this.column()`
-  afterward has no effect, and writes through `engine.defaults` throw a
-  `TypeError`. Per-call options (`env`, `vars`, `functions`, and per-call
+- **Breaking:** Engine defaults (the `env`, `vars`, and `functions` records,
+  each array in `env`, and each function declaration with its signature and
+  overloads) are copied and frozen when the engine is constructed, and a DTO's
+  `env` when the class is defined, so evaluation can reuse compiled tables
+  without drift. A DTO's `choices` and `enum` tables are copied at the class's
+  first use. Changing those objects afterward has no effect; an object inside
+  an env value is still read as it is. `engine.defaults` is typed read-only,
+  and a write through it throws a `TypeError`. Per-call options (`env`, `vars`, `functions`, and per-call
   expression function `env`) are still read afresh on every call. To change a
   default, build a new engine or pass options per call.
 - **Breaking:** the analyzer and the TypeScript inference type what

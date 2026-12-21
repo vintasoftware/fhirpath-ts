@@ -41,6 +41,7 @@ import {
   analyzerEnvironmentVariables,
   type AnalyzerVariable,
   type AnalyzerVariableState,
+  DTO_VAR,
   evaluationVariables,
   isRuntimeAnalyzerVariable,
   runtimeAnalyzerEnvironmentVariables,
@@ -525,6 +526,8 @@ class Analyzer {
   private readonly customFunctions: ReadonlyMap<string, readonly ResolvedDeclaration[]>
   private readonly declaredVariables: ReadonlyMap<string, AnalyzerVariableState>
   private readonly activeExpressionFunctions = new Set<string>()
+  /** Inside a called DTO column's body, where the row's DTO vars are not bound. */
+  private inColumnBody = false
   /** Inside repeatedItems()'s exploratory walks, which read an unknown element as empty, as the runtime does. */
   private exploringRepeat = 0
   private readonly reportUnchecked: boolean
@@ -691,7 +694,7 @@ class Analyzer {
       return defined
     }
     const declared = this.declaredVariables.get(node.name)
-    if (declared !== undefined) {
+    if (declared !== undefined && !(this.inColumnBody && DTO_VAR in declared)) {
       return this.declaredVariableState(declared, node.name)
     }
     switch (node.name) {
@@ -981,7 +984,7 @@ class Analyzer {
     const signature = registered !== undefined ? FUNCTION_SIGNATURES[node.name] : this.toSignature(custom?.signature)
     if (!signature) {
       this.walkUncheckedArguments(node, input, scope)
-      const expressionResult = this.expressionFunctionResult(node.name, custom, input, scope)
+      const expressionResult = this.expressionFunctionResult(node, custom, input, scope)
       return expressionResult === undefined ? UNKNOWN : callResult(expressionResult, this.runtime)
     }
     this.checkCallInput(node, signature, input)
@@ -1004,7 +1007,7 @@ class Analyzer {
         ordered: singletonOrder(input.single, input.ordered),
       }
     }
-    const expressionResult = this.expressionFunctionResult(node.name, custom, input, scope)
+    const expressionResult = this.expressionFunctionResult(node, custom, input, scope)
     if (expressionResult !== undefined) {
       return callResult(expressionResult, this.runtime)
     }
@@ -1013,58 +1016,32 @@ class Analyzer {
 
   /** Apply the expression-body and criteria rules in one place for signed and unsigned declarations. */
   private expressionFunctionResult(
-    name: string,
+    node: AstNode & { kind: 'call' },
     declaration: ResolvedDeclaration | undefined,
     input: StaticState,
     scope: VariableScope
   ): StaticState | undefined {
     if (declaration?.expression === undefined) {
+      // The focus does not choose one declaration: walk each body for its
+      // types, and report nothing from a body the call may never run.
       for (const possible of declaration?.possibleBodies ?? []) {
         if (possible.expression !== undefined) {
-          this.walkExpressionFunction(
-            name,
-            possible.expression,
-            possible.variables,
-            possible.ownVariables === true,
-            this.expressionBodyInput(possible, input),
-            scope
-          )
+          this.walkExpressionFunction(node, possible, this.expressionBodyInput(possible, input), scope, false)
         }
       }
       return undefined
     }
-    const expression = declaration.expression
     const bodyInput = this.expressionBodyInput(declaration, input)
     if (declaration.criteria === true) {
-      this.walkExpressionFunction(
-        name,
-        expression,
-        declaration.variables,
-        declaration.ownVariables === true,
-        bodyInput,
-        scope
-      )
+      this.walkExpressionFunction(node, declaration, bodyInput, scope, true)
       return singleState(['System.Boolean'])
     }
     if (declaration.signature?.result === undefined) {
-      return this.walkExpressionFunction(
-        name,
-        expression,
-        declaration.variables,
-        declaration.ownVariables === true,
-        bodyInput,
-        scope
-      )
+      return this.walkExpressionFunction(node, declaration, bodyInput, scope, true)
     }
-    if (this.runtime) {
-      this.walkExpressionFunction(
-        name,
-        expression,
-        declaration.variables,
-        declaration.ownVariables === true,
-        bodyInput,
-        scope
-      )
+    // A called DTO column's body is walked for the variables it reads, whatever result it declares.
+    if (this.runtime || declaration.ownVariables === true) {
+      this.walkExpressionFunction(node, declaration, bodyInput, scope, true)
     }
     return undefined
   }
@@ -1091,15 +1068,24 @@ class Analyzer {
     }
   }
 
-  /** Infer a literal expression-function body under its call focus and temporary local environment declarations. */
+  /**
+   * Infer a literal expression-function body under its call focus and
+   * temporary local environment declarations. A static analysis drops the
+   * body's diagnostics, whose spans index the body's source, except an
+   * undefined variable in a DTO column's body: the call fails on every row, so
+   * it is reported once, at the call, when the focus chose this declaration
+   * (`reportsUnbound`).
+   */
   private walkExpressionFunction(
-    name: string,
-    expression: NonNullable<ResolvedDeclaration['expression']>,
-    variables: ResolvedDeclaration['variables'],
-    ownVariables: boolean,
+    node: AstNode & { kind: 'call' },
+    declaration: ResolvedDeclaration,
     input: StaticState,
-    callerScope: VariableScope
+    callerScope: VariableScope,
+    reportsUnbound: boolean
   ): StaticState {
+    const { name } = node
+    const expression = declaration.expression as NonNullable<ResolvedDeclaration['expression']>
+    const ownVariables = declaration.ownVariables === true
     if (this.activeExpressionFunctions.has(name)) {
       return UNKNOWN
     }
@@ -1114,7 +1100,7 @@ class Analyzer {
     // A DTO column starts with no variables (`ownVariables`), so caller defineVariable()
     // bindings cannot shadow its own env or supply names it does not bind.
     const functionScope: VariableScope = ownVariables ? { vars: new Map(), hasDynamic: false } : forkScope(callerScope)
-    for (const [declaredName, variable] of Object.entries(variables ?? {})) {
+    for (const [declaredName, variable] of Object.entries(declaration.variables ?? {})) {
       const bare = bareEnvironmentName(declaredName)
       // defineVariable() values have priority over environment overlays at runtime.
       if (!functionScope.vars.has(bare)) {
@@ -1122,6 +1108,8 @@ class Analyzer {
       }
     }
     const diagnosticCount = this.diagnostics.length
+    const inColumnBody = this.inColumnBody
+    this.inColumnBody = inColumnBody || ownVariables
     this.activeExpressionFunctions.add(name)
     this.frames.push(input)
     try {
@@ -1132,11 +1120,22 @@ class Analyzer {
           diagnostic.message = `Custom function '${name}': ${diagnostic.message}`
         }
       } else {
-        // Body spans index another source string, so callers cannot display these diagnostics correctly.
-        this.diagnostics.length = diagnosticCount
+        const unbound = this.diagnostics
+          .splice(diagnosticCount)
+          .find(diagnostic => diagnostic.code === 'unknown-variable' && diagnostic.severity === 'error')
+        if (reportsUnbound && ownVariables && unbound?.name !== undefined) {
+          this.report(
+            'unknown-variable',
+            `Column '${name}()' reads %${unbound.name}, which is undefined where the column runs as a function`,
+            node.span,
+            'error',
+            unbound.name
+          )
+        }
       }
       this.frames.pop()
       this.activeExpressionFunctions.delete(name)
+      this.inColumnBody = inColumnBody
     }
   }
 

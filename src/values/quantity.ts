@@ -51,6 +51,11 @@ const CALENDAR_UNITS: Readonly<Record<string, CalendarUnit>> = {
 
 const CALENDAR_UNIT_ENTRIES = Object.entries(CALENDAR_UNITS)
 
+/** Calendar duration words, singular and plural, usable in quantity literals such as `4 days` (spec "Time-valued Quantities"). */
+export const CALENDAR_DURATION_UNITS: ReadonlySet<string> = new Set(
+  CALENDAR_UNIT_ENTRIES.flatMap(([singular, unit]) => [singular, unit.plural])
+)
+
 /** Plural keyword → singular (`years` → `year`). */
 const SINGULAR_CALENDAR_UNITS: Readonly<Record<string, string>> = Object.fromEntries(
   CALENDAR_UNIT_ENTRIES.map(([singular, unit]) => [unit.plural, singular])
@@ -495,9 +500,7 @@ export function stringToQuantity(text: string): QuantityValue | undefined {
     return { value, unit: ucumUnit, calendar: false }
   }
   if (wordUnit !== undefined) {
-    return wordUnit in CALENDAR_UNITS || wordUnit in SINGULAR_CALENDAR_UNITS
-      ? { value, unit: wordUnit, calendar: true }
-      : undefined
+    return CALENDAR_DURATION_UNITS.has(wordUnit) ? { value, unit: wordUnit, calendar: true } : undefined
   }
   return { value, unit: '1', calendar: false }
 }

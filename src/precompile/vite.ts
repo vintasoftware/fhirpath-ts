@@ -9,7 +9,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { realpathSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { DEFAULT_DTO_GLOB } from '../cli/dto-check.ts'
@@ -38,15 +38,10 @@ export interface PrecompileOptions {
   tests?: boolean
 }
 
-interface ModuleInfo {
-  readonly importedIds: readonly string[]
-}
-
 interface PluginContext {
   error(message: string): never
   warn(message: string): void
   resolve(source: string, importer?: string, options?: { skipSelf?: boolean }): Promise<{ id: string } | null>
-  getModuleInfo?(id: string): ModuleInfo | null
 }
 
 interface ResolvedConfigLike {
@@ -65,7 +60,6 @@ export interface PrecompilePlugin {
   buildStart(this: PluginContext): void
   resolveId(this: PluginContext, source: string, importer: string | undefined): Promise<string | null>
   transform(this: PluginContext, code: string, id: string): { code: string; map: null } | null
-  buildEnd(this: PluginContext): void
 }
 
 /** The engine entries a DTO module imports, which a compiled module reads from the precompiled runtime. */
@@ -76,8 +70,6 @@ const RUNTIME_ENTRY = fileURLToPath(
   /* v8 ignore next -- the tests run the source; `pnpm check:package` runs the built plugin */
   new URL(import.meta.url.endsWith('.ts') ? '../precompiled/index.ts' : '../precompiled/index.js', import.meta.url)
 )
-/** Directory of the precompiled runtime modules, excluded from unmatched-engine checks. */
-const RUNTIME_DIR = `${dirname(RUNTIME_ENTRY)}${sep}`
 
 /** A module id without the query a bundler may add. */
 function fileOf(id: string): string {
@@ -123,9 +115,6 @@ function serializeAliases(alias: NonNullable<ResolvedConfigLike['resolve']>['ali
   return out
 }
 
-const DEFINE_CALL = /\.\s*define(?:Dto|View)\s*\(/
-const ENGINE_REFERENCE = /\b(?:FhirPathEngine|r4)\b/
-
 /**
  * Compiles DTO columns at build time. Add it to a production build's plugins:
  *
@@ -148,12 +137,7 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
   // only constructs the engine: a class defined on the real engine cannot take
   // compiled columns.
   let modules = new Map<string, string>()
-  let activeCwd = resolve(options.cwd ?? process.cwd())
   let serializedAliases: SerializedAlias[] = []
-  // Non-matched modules observed during transform, verified against the Rollup
-  // module graph in `buildEnd` to turn missing-glob bugs into build errors.
-  let unmatchedDefinitions = new Map<string, string>()
-  let unmatchedEngineUsers = new Map<string, string>()
   // What the engine entries resolve to in this build, for a build that aliases them before this plugin sees the import.
   let engineFiles: Promise<Set<string>> | undefined
   const resolvedEngineFiles = async (context: PluginContext, importer: string): Promise<Set<string>> => {
@@ -179,9 +163,6 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
     },
     buildStart() {
       const cwd = resolve(options.cwd ?? process.cwd())
-      activeCwd = cwd
-      unmatchedDefinitions = new Map()
-      unmatchedEngineUsers = new Map()
       // The worker sits next to this file, in `src` as TypeScript and in `dist` as JavaScript.
       /* v8 ignore next 3 -- the tests run the source; `pnpm check:package` runs the built plugin */
       const worker = fileURLToPath(
@@ -235,72 +216,9 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
       return RUNTIME_ENTRY
     },
     transform(code, id) {
-      const file = fileOf(id)
-      const appendix = modules.get(file)
-      if (appendix !== undefined) {
-        // Appending keeps every existing position, so the module's source map still holds.
-        return appendix === '' ? null : { code: code + appendix, map: null }
-      }
-      if (
-        modules.size > 0 &&
-        !file.includes('/node_modules/') &&
-        !file.includes('\\node_modules\\') &&
-        !file.startsWith(RUNTIME_DIR)
-      ) {
-        if (DEFINE_CALL.test(code)) {
-          unmatchedDefinitions.set(id, file)
-        }
-        if (ENGINE_REFERENCE.test(code)) {
-          unmatchedEngineUsers.set(id, file)
-        }
-      }
-      return null
-    },
-    buildEnd() {
-      if (modules.size === 0 || typeof this.getModuleInfo !== 'function') {
-        return
-      }
-      const getInfo = this.getModuleInfo.bind(this)
-      const reaches = (startId: string, predicate: (id: string) => boolean): string | undefined => {
-        const seen = new Set<string>([startId])
-        const stack = [...(getInfo(startId)?.importedIds ?? [])]
-        while (stack.length > 0) {
-          const current = stack.pop() as string
-          if (seen.has(current)) {
-            continue
-          }
-          seen.add(current)
-          if (predicate(current)) {
-            return current
-          }
-          const info = getInfo(current)
-          if (info !== null) {
-            stack.push(...info.importedIds)
-          }
-        }
-        return undefined
-      }
-      // Catch a view or DTO declared outside `dtos` that extends a precompiled engine.
-      for (const [id, file] of unmatchedDefinitions) {
-        const matched = reaches(id, dep => modules.has(fileOf(dep)))
-        if (matched !== undefined) {
-          this.error(
-            `fhirpath-ts precompile: ${relative(activeCwd, file)} calls defineDto() or defineView() on a precompiled engine (imported via ${relative(activeCwd, fileOf(matched))}), ` +
-              "but is not matched by 'dtos'. Add it to precompileDtos({ dtos: [...] }) so its columns are compiled."
-          )
-        }
-      }
-      // Catch an engine constructed outside `dtos` that a precompiled DTO module imports.
-      for (const matchedFile of modules.keys()) {
-        const engineUser = reaches(matchedFile, dep => unmatchedEngineUsers.has(dep))
-        if (engineUser !== undefined) {
-          const userFile = unmatchedEngineUsers.get(engineUser) as string
-          this.error(
-            `fhirpath-ts precompile: ${relative(activeCwd, userFile)} constructs or imports a FHIRPath engine outside 'dtos', ` +
-              `and is imported by precompiled module ${relative(activeCwd, matchedFile)}. Add ${relative(activeCwd, userFile)} to precompileDtos({ dtos: [...] }).`
-          )
-        }
-      }
+      const appendix = modules.get(fileOf(id))
+      // Appending keeps every existing position, so the module's source map still holds.
+      return appendix === undefined || appendix === '' ? null : { code: code + appendix, map: null }
     },
   }
 }

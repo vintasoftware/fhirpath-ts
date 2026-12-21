@@ -4,6 +4,13 @@ import type { ModelProvider } from '../model/provider.ts'
 import type { FhirpathTypeDeclaration, FhirpathTypeDeclarations } from '../typed/infer.ts'
 import { OBJECT_TYPE, type TypedValue, typeLocalName } from '../values/typed-value.ts'
 
+/**
+ * Marks a DTO var's declaration. A var is a variable of the row, and a DTO
+ * column called as a function starts with no variables (`ownVariables`), so
+ * the analyzer does not resolve a marked name inside a called column's body.
+ */
+export const DTO_VAR: unique symbol = Symbol('fhirpath-ts.dtoVar')
+
 /** A host variable in the analyzer's canonical collection form. */
 export interface AnalyzerVariable {
   types?: string[]
@@ -11,6 +18,12 @@ export interface AnalyzerVariable {
   /** True: ordered. False: unordered. Omit when ordering is unknown. */
   ordered?: boolean
   targets?: string[]
+}
+
+/** A DTO var's declaration, marked so a called column's body does not read it. */
+export function dtoVarDeclaration(declared: AnalyzerVariable): AnalyzerVariable {
+  // The key is a symbol, so the public declaration type does not name it, and a spread copy keeps it.
+  return Object.assign({ ...declared }, { [DTO_VAR]: true })
 }
 
 /** Projection variables supplied by the runtime for every row. */

@@ -934,6 +934,19 @@ describe('engine defaults', () => {
     expect(() => Object.assign(engine.defaults.env ?? {}, { other: 'x' })).toThrow(TypeError)
     expect(() => Object.assign(engine.defaults.functions ?? {}, { other: { expression: 'id' } })).toThrow(TypeError)
     expect(() => Object.assign(engine.defaults.vars ?? {}, { label: 'id' })).toThrow(TypeError)
+    // The types refuse the writes the freeze would throw for.
+    expect(() => {
+      // @ts-expect-error -- the env record is read-only
+      engine.defaults.env!['site'] = 'x'
+    }).toThrow(TypeError)
+    expect(() => {
+      // @ts-expect-error -- the functions record is read-only
+      engine.defaults.functions!['other'] = { expression: 'id' }
+    }).toThrow(TypeError)
+    expect(() => {
+      // @ts-expect-error -- the vars record is read-only
+      engine.defaults.vars!['label'] = 'id'
+    }).toThrow(TypeError)
 
     // Mutating caller-owned records after construction has no effect on the engine.
     env['site'] = 'changed'
@@ -973,6 +986,14 @@ describe('engine defaults', () => {
     types[0] = 'Observation'
     expect(engine.evaluate('typed() | untyped()', patient)).toEqual(['a'])
     expect(Object.isFrozen(engine.defaults.functions?.['typed'])).toBe(true)
+    // A declaration the caller froze is copied too: its signature is still the caller's object.
+    const frozenTypes = ['Patient']
+    const frozen = new FhirPathEngine({
+      model: r4Model,
+      functions: { tag: Object.freeze({ fn: (): unknown => 'ok', signature: { input: { types: frozenTypes } } }) },
+    })
+    frozenTypes[0] = 'Observation'
+    expect(frozen.evaluate('tag()', patient)).toEqual(['ok'])
   })
 
   it('snapshots expression functions, local env, signatures, and overload lists when the engine is built', () => {
