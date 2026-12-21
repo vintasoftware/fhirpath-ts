@@ -117,6 +117,9 @@ describe('type-level operators', () => {
     expectTypeOf<FhirpathResult<'-Observation.value.round()'>>().toEqualTypeOf<(number | SystemQuantity)[]>()
     expectTypeOf<FhirpathResult<"-iif(true, 1, 2 'mg')">>().toEqualTypeOf<(number | SystemQuantity)[]>()
     expectTypeOf<FhirpathResult<"-(2 'mg' | Observation.value.ofType(Quantity))">>().toEqualTypeOf<unknown[]>()
+    // An empty input has no kind to read, so the analyzer names both a number and a Quantity.
+    expectTypeOf<FhirpathResult<'{}.round()'>>().toEqualTypeOf<(number | SystemQuantity)[]>()
+    expectTypeOf<FhirpathResult<'({} + 1).round()'>>().toEqualTypeOf<(number | SystemQuantity)[]>()
   })
 
   it('leaves an arithmetic result unknown when a pair of operand types has no result the analyzer names', () => {
