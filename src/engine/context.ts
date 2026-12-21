@@ -78,6 +78,13 @@ export interface HostExpressionFunction {
   criteria?: boolean
 }
 
+/**
+ * Symbol marking a DTO column's expression function with its defining engine's
+ * function table. Also signals to the evaluator and analyzer that the column
+ * body starts with no variables (`ownVariables`).
+ */
+export const COLUMN_FUNCTIONS: unique symbol = Symbol('fhirpath-ts.columnFunctions')
+
 /** One host-supplied function, in either form. */
 export type HostSingleFunction = HostNativeFunction | HostExpressionFunction
 

@@ -732,10 +732,10 @@ describe('DTO projection', () => {
     void NoTable
   })
 
-  it("reads a view's lookup tables on every call, since the caller owns them", () => {
-    const labels: Record<string, string> = {}
-    const rows: { code: string; label: string }[] = []
-    const allowed: string[] = []
+  it("snapshots a view's lookup tables when the class is defined", () => {
+    const labels: Record<string, string> = { final: 'Final' }
+    const rows: { code: string; label: string }[] = [{ code: 'final', label: 'Final' }]
+    const allowed: string[] = ['final']
     class Looked extends r4.defineView('Observation') {
       fromRecord = this.column('status', { choices: labels, default: 'none' })
 
@@ -745,20 +745,14 @@ describe('DTO projection', () => {
 
       text = this.column('code.text')
     }
-    const empty = { fromRecord: 'none', fromTable: 'none', listed: 'none', text: 'Weight' }
-    expect(Looked.from(weighed)).toEqual(empty)
-    labels['final'] = 'Final'
-    rows.push({ code: 'final', label: 'Final' })
-    allowed.push('final')
-    expect(Looked.from(weighed)).toEqual({ fromRecord: 'Final', fromTable: 'Final', listed: 'final', text: 'Weight' })
-    expect(Looked.from([weighed, weighed]).map(row => row.fromTable)).toEqual(['Final', 'Final'])
+    const expected = { fromRecord: 'Final', fromTable: 'Final', listed: 'final', text: 'Weight' }
+    expect(Looked.from(weighed)).toEqual(expected)
+    // Mutating the caller's tables after the view is collected does not change later projections.
     rows.length = 0
     allowed.length = 0
     delete labels['final']
-    expect(Looked.from(weighed)).toEqual(empty)
-    // The check that a table has the picked field runs on the table as it is now.
-    rows.push({ code: 'final' } as never)
-    expect(() => Looked.from(weighed)).toThrow("column 'fromTable' picks 'label', which no row of its table has")
+    expect(Looked.from(weighed)).toEqual(expected)
+    expect(Looked.from([weighed, weighed]).map(row => row.fromTable)).toEqual(['Final', 'Final'])
   })
 
   it('a fhirType outside the model is a compile error', () => {

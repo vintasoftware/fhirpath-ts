@@ -26,6 +26,13 @@ export function recordNumberSource(holder: object, key: string, source: string):
   sources.set(key, source)
 }
 
+export function copyNumberSources(from: object, to: object): void {
+  const sources = NUMBER_SOURCES.get(from)
+  if (sources !== undefined) {
+    NUMBER_SOURCES.set(to, new Map(sources))
+  }
+}
+
 /**
  * The JSON value at `holder[key]`. A number whose text `parseFhirJson` recorded
  * there comes back as the Decimal that text gives, so `1.50` keeps both decimal

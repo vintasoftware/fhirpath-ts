@@ -33,10 +33,10 @@ import {
   type ColumnCustomFunction,
   type Compiler,
   type CustomFunction,
-  declarationOf,
   envOverlay,
   type EvaluateOptions,
   type SingleCustomFunction,
+  snapshotEnv,
 } from './compile.ts'
 import type { FhirPathEngine } from './engine.ts'
 import type { ColumnOptions, ColumnResult, ProjectionColumn, ProjectOptions, ProjectOptionsFor } from './project.ts'
@@ -389,8 +389,19 @@ export class DtoBase<
       return undefined
     }
     // `required` is a claim about the input type; the recorded column is a plain one.
-    const { required: _required, ...spec } = options as ColumnOptions & { required?: true }
-    return mark(this, { path, ...spec })
+    const { required: _required, ...raw } = options as ColumnOptions & { required?: true }
+    const spec: ColumnSpec = {
+      path,
+      ...raw,
+      ...('choices' in raw &&
+        raw.choices !== undefined && {
+          choices: Array.isArray(raw.choices)
+            ? raw.choices.map(row => ({ ...(row as { code: string }) }))
+            : { ...raw.choices },
+        }),
+      ...('enum' in raw && raw.enum !== undefined && { enum: [...raw.enum] }),
+    } as ColumnSpec
+    return mark(this, spec)
   }
 
   /**
@@ -842,9 +853,10 @@ function baseDefinition(
     }
   }
   const normalizedEnv = compact({ ...inherited?.env, ...ownEnv })
+  const snapshottedEnv = normalizedEnv === undefined ? undefined : snapshotEnv(normalizedEnv)
   const callerEnvNames = [...(inherited?.callerEnvNames ?? []), ...ownCallerEnvNames]
   // The DTO's own value always wins, so a caller value under the same name would never be read.
-  const shadowed = callerEnvNames.find(name => normalizedEnv !== undefined && Object.hasOwn(normalizedEnv, name))
+  const shadowed = callerEnvNames.find(name => snapshottedEnv !== undefined && Object.hasOwn(snapshottedEnv, name))
   if (shadowed !== undefined) {
     throw new FhirPathTypeError(`${call}: callerEnv names '${shadowed}', which the DTO's own env already binds`)
   }
@@ -858,7 +870,7 @@ function baseDefinition(
   // A row's env holds these names, and the engine refuses a var that overrides one on every row.
   const rowEnvNames = new Set([
     ...Object.keys(engineEnv),
-    ...Object.keys(normalizedEnv ?? {}),
+    ...Object.keys(snapshottedEnv ?? {}),
     ...callerEnvNames,
     ...RESERVED_VARIABLE_NAMES,
     'rowIndex',
@@ -871,13 +883,14 @@ function baseDefinition(
     )
   }
   const { model } = engine.defaults
+  const mergedColumnEnv = compact({ ...engineEnv, ...snapshottedEnv })
   return {
     engine,
     kind,
     fhirType,
     resource: model !== undefined && derivesFrom(model, fhirType, 'Resource'),
-    env: normalizedEnv,
-    columnEnv: compact({ ...engineEnv, ...normalizedEnv }),
+    env: snapshottedEnv,
+    columnEnv: mergedColumnEnv === undefined ? undefined : snapshotEnv(mergedColumnEnv),
     vars: compact({ ...inherited?.vars, ...vars }),
     callerEnvNames,
     callerEnvTypes: compact({ ...inherited?.callerEnvTypes, ...(callerEnvIsNames ? undefined : callerEnv) }),
@@ -1071,11 +1084,10 @@ const columnOrigins = new WeakMap<object, { dto: DtoClass; column: string }>()
 /**
  * Which DTO column a function-table entry is, or undefined for a function the
  * host supplied. The column compiler reads it to call the column's compiled
- * form. An engine that registers the DTO holds a frozen copy of the column
- * (`declarationOf`), which is the same column.
+ * form.
  */
 export function columnOrigin(fn: object): { dto: DtoClass; column: string } | undefined {
-  return columnOrigins.get(declarationOf(fn))
+  return columnOrigins.get(fn)
 }
 
 /**
@@ -1203,21 +1215,21 @@ function columnFunction(
 ): ColumnCustomFunction {
   const { fhirType, columnEnv: env } = dto
   if ('test' in spec) {
-    return {
+    return Object.freeze({
       expression: compile(spec.test),
       criteria: true,
       signature: criteriaSignature(fhirType),
       ...(env !== undefined && { env }),
       [COLUMN_FUNCTIONS]: functions,
-    }
+    })
   }
   const signature = columnSignature(spec, fhirType)
-  return {
+  return Object.freeze({
     expression: compile(spec.path),
     ...(signature !== undefined && { signature }),
     ...(env !== undefined && { env }),
     [COLUMN_FUNCTIONS]: functions,
-  }
+  })
 }
 
 /**
@@ -1305,85 +1317,23 @@ export function dtoCallOptions(
 
 /**
  * The env table a DTO projection reads, as a function that builds it for one
- * call. `dtoCallOptions` and the engine's merge lay the engine's values, then
- * the call's, then the definition's (`columnEnv`). This gives the same names
- * and values without merging the records on every call:
- *
- * - The definition's record is converted once (`envOverlay`). A column called
- *   as a function reads the same table.
- * - A name the definition leaves free takes the call's value, or else the
- *   engine's. Callers own both records, so both are read on every call.
- * - A definition value that is an object is converted again on every call and
- *   laid over the kept table, because its owner may have changed it.
- *
- * Undefined when a name starts with `%%`. Each merge strips one `%`, so the
- * layers would not name that variable as the merges do; the caller then takes
- * `dtoCallOptions`.
+ * call. The DTO's snapshotted `columnEnv` (which already layers the DTO's own
+ * env over the engine's) is converted once (`envOverlay`), matching function
+ * calls; any name left free reads the call's `env` afresh on every call.
  */
-export function dtoEnv(
-  dto: DtoClass,
-  engineEnv: Record<string, unknown> | undefined,
-  callEnv: Record<string, unknown> | undefined
-): (() => NameTable<TypedValue[]>) | undefined {
+export function dtoEnv(dto: DtoClass, callEnv: Record<string, unknown> | undefined): () => NameTable<TypedValue[]> {
   const { columnEnv } = dtoDefinition(dto)
-  const shape = columnEnv === undefined ? undefined : columnEnvShape(columnEnv)
-  if (shape?.bare === false || stripsTwice(engineEnv) || stripsTwice(callEnv)) {
-    return undefined
-  }
   return () => {
     const fixed = columnEnv === undefined ? EMPTY_TABLE : envOverlay(columnEnv)
-    // In the merged record's order: the engine's names, then the call's.
-    let free: Map<string, unknown> | undefined
-    for (const env of [engineEnv, callEnv]) {
-      for (const [name, value] of env === undefined ? [] : normalizedEntries(env)) {
-        if (!fixed.has(name)) {
-          ;(free ??= new Map()).set(name, value)
-        }
+    if (callEnv === undefined) {
+      return fixed
+    }
+    let free: Map<string, TypedValue[]> | undefined
+    for (const [name, value] of normalizedEntries(callEnv)) {
+      if (!fixed.has(name)) {
+        ;(free ??= new Map()).set(name, envCollection(name, value))
       }
     }
-    let table = fixed
-    if (free !== undefined) {
-      const collections = new Map<string, TypedValue[]>()
-      for (const [name, value] of free) {
-        collections.set(name, envCollection(name, value))
-      }
-      table = overlaid(collections, fixed)
-    }
-    if (columnEnv !== undefined && shape !== undefined && shape.live.length > 0) {
-      const current = new Map<string, TypedValue[]>()
-      for (const name of shape.live) {
-        current.set(name, envCollection(name, columnEnv[name]))
-      }
-      table = overlaid(table, current)
-    }
-    return table
+    return free === undefined ? fixed : overlaid(free, fixed)
   }
-}
-
-/** What `dtoEnv` reads of a `columnEnv` record, once per record. */
-interface ColumnEnvShape {
-  /** No name starts with `%`, so the record's names are the names a context binds. */
-  readonly bare: boolean
-  /** The names whose value is an object, which its owner can change after the definition was made. */
-  readonly live: readonly string[]
-}
-
-const columnEnvShapes = new WeakMap<object, ColumnEnvShape>()
-
-function columnEnvShape(columnEnv: Record<string, unknown>): ColumnEnvShape {
-  let shape = columnEnvShapes.get(columnEnv)
-  if (shape === undefined) {
-    const names = Object.keys(columnEnv)
-    shape = {
-      bare: names.every(name => !name.startsWith('%')),
-      live: names.filter(name => typeof columnEnv[name] === 'object' && columnEnv[name] !== null),
-    }
-    columnEnvShapes.set(columnEnv, shape)
-  }
-  return shape
-}
-
-/** Whether a record has a name starting with `%%`, which two normalizations would strip twice. */
-function stripsTwice(env: Record<string, unknown> | undefined): boolean {
-  return env !== undefined && Object.keys(env).some(name => name.startsWith('%%'))
 }

@@ -37,7 +37,6 @@ export type {
   ViewColumnOptions,
 } from './api/dto.ts'
 export type {
-  EngineDefaults,
   EngineDtoContext,
   EngineExpression,
   EngineInput,

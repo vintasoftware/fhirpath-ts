@@ -26,11 +26,12 @@ import {
   type declaredRoot,
   type Declaring,
   type EvaluateOptions,
-  fixFunctions,
-  fixRecord,
   type InferredExpressionResult,
   type PromisedAsyncOptions,
   type SingleCustomFunction,
+  snapshotEnv,
+  snapshotFunctions,
+  snapshotRecord,
 } from './compile.ts'
 import { type ConstraintCheckResult, evaluateConstraints, type FhirConstraint } from './constraints.ts'
 import {
@@ -302,23 +303,15 @@ function engineModel(model: ModelProvider | undefined, what: string): ModelProvi
 }
 
 /**
- * The defaults an engine was built with. Evaluation keeps tables built from
- * `functions` and `vars`, so the engine freezes both records (see `fixRecord`),
- * and their types are read-only to match.
- */
-export interface EngineDefaults extends Omit<EvaluateOptions, 'functions' | 'vars'> {
-  readonly functions?: Readonly<NonNullable<EvaluateOptions['functions']>>
-  readonly vars?: Readonly<NonNullable<EvaluateOptions['vars']>>
-}
-
-/**
  * A FHIRPath engine with shared model and evaluation defaults. Per-call values
- * replace defaults, while `env`, `vars`, and `functions` merge by name. Keep an
- * engine for reuse because its parse cache is private to that instance.
+ * replace defaults, while `env`, `vars`, and `functions` merge by name. Defaults
+ * are snapshotted when the engine is constructed, so later mutations to the
+ * passed-in objects have no effect. Keep an engine for reuse because its parse
+ * cache is private to that instance.
  */
 export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeContext> {
   /** The per-call options bound at construction, with registered DTO columns in `functions`. */
-  readonly defaults: EngineDefaults
+  readonly defaults: Readonly<EvaluateOptions>
   /**
    * The DTO classes registered on this engine and the engines it derives from,
    * in order. Kept so tooling can check them against this engine's own model,
@@ -327,24 +320,28 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
   readonly dtos: readonly DtoClass[]
   /** The engine `register()` derived this one from. */
   private readonly parent: FhirPathEngine | undefined
-  /** The options this engine was built from, which a derived engine reuses. */
-  private readonly options: EngineOptions
+  /** The snapshotted base defaults (without registered DTOs), which a derived engine reuses. */
+  private readonly baseDefaults: EvaluateOptions
   private readonly compileCached: Compiler
 
   constructor(options: Declaring<Defaults, EngineOptions> = {} as Declaring<Defaults, EngineOptions>) {
     const derivation = deriving
     deriving = undefined
-    const { cacheSize, ...defaults } = options
-    this.options = options
+    const { cacheSize, ...rawDefaults } = options
     this.parent = derivation?.parent
     // A derived engine shares its parent's parse cache, since its options are the same.
     this.compileCached = derivation?.compile ?? createCachedCompiler(cacheSize)
     this.dtos = derivation?.dtos ?? []
-    const built = this.precompiled(withDtos(defaults as EvaluateOptions, this.dtos, this.compileCached))
-    // precompiled() built these two records for this engine alone, and nothing changes them.
-    if (built.functions !== undefined) fixFunctions(built.functions)
-    if (built.vars !== undefined) fixRecord(built.vars)
-    this.defaults = built
+    const base = this.precompiled(rawDefaults as EvaluateOptions)
+    if (base.env !== undefined) base.env = snapshotEnv(base.env)
+    if (base.functions !== undefined) base.functions = snapshotFunctions(base.functions)
+    if (base.vars !== undefined) base.vars = snapshotRecord(base.vars)
+    this.baseDefaults = Object.freeze(base)
+    const built = withDtos(this.baseDefaults, this.dtos, this.compileCached)
+    if (built !== this.baseDefaults && built.functions !== undefined) {
+      built.functions = snapshotFunctions(built.functions)
+    }
+    this.defaults = built === this.baseDefaults ? this.baseDefaults : Object.freeze(built)
     recordEngine(this.untyped())
   }
 
@@ -364,7 +361,9 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
       }
     }
     deriving = { parent: this.untyped(), dtos: [...this.dtos, ...dtos], compile: this.compileCached }
-    return new FhirPathEngine(this.options) as unknown as FhirPathEngine<RegisteredOptions<Defaults, Added>>
+    return new FhirPathEngine(this.baseDefaults as Declaring<Defaults, EngineOptions>) as unknown as FhirPathEngine<
+      RegisteredOptions<Defaults, Added>
+    >
   }
 
   /**
@@ -715,11 +714,7 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
   ): { merged: AsyncEvaluateOptions; env?: () => NameTable<TypedValue[]> } {
     const merged: AsyncEvaluateOptions = { ...this.defaults, ...options }
     // Strict evaluation analyzes each column against the merged env record.
-    const env =
-      'functions' in options || 'vars' in options || merged.strict === true
-        ? undefined
-        : dtoEnv(dto, this.defaults.env, options.env)
-    if (env === undefined) {
+    if ('functions' in options || 'vars' in options || merged.strict === true) {
       return { merged: this.merged(dtoCallOptions(dto, options, this.compileCached)) }
     }
     const { functions, vars } = this.dtoTables(dto)
@@ -727,7 +722,7 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     if (vars !== undefined) {
       merged.vars = vars
     }
-    return { merged, env }
+    return { merged, env: dtoEnv(dto, options.env) }
   }
 
   /** The `functions` and `vars` a DTO projects with when the call passes neither, built once per engine and DTO. */
@@ -741,8 +736,8 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     if (tables === undefined) {
       const merged = this.merged(dtoCallOptions(dto, {}, this.compileCached))
       tables = {
-        functions: fixRecord(merged.functions ?? {}),
-        vars: dtoDefinition(dto).vars === undefined ? undefined : fixRecord(merged.vars ?? {}),
+        functions: snapshotFunctions(merged.functions ?? {}),
+        vars: dtoDefinition(dto).vars === undefined ? undefined : snapshotRecord(merged.vars ?? {}),
       }
       byDto.set(dto, tables)
     }
