@@ -51,6 +51,7 @@ import {
   DTO_VAR,
   evaluationVariables,
   isRuntimeAnalyzerVariable,
+  PROJECT_ROW_VARIABLES,
   runtimeAnalyzerEnvironmentVariables,
   type VarBinding,
 } from './declarations.ts'
@@ -1080,10 +1081,10 @@ class Analyzer {
   /**
    * Infer a literal expression-function body under its call focus and
    * temporary local environment declarations. A static analysis drops the
-   * body's diagnostics, whose spans index the body's source, except an
-   * undefined variable in a DTO column's body: the call fails on every row, so
-   * it is reported once, at the call, when the focus chose this declaration
-   * (`reportsUnbound`).
+   * body's diagnostics, whose spans index the body's source. In a DTO
+   * column's body, an undefined name that a row of the column's class binds is
+   * reported once, at the call, when the focus chose this declaration
+   * (`reportsUnbound`; see `reportUnboundColumnName`).
    */
   private walkExpressionFunction(
     node: AstNode & { kind: 'call' },
@@ -1142,11 +1143,11 @@ class Analyzer {
 
   /**
    * Reports, at a call to a DTO column, the first name its body reads that the
-   * call leaves unbound and that the column's class declares: a var, which
-   * binds only on the class's own rows, or a `callerEnv` name, which the
-   * caller supplies. A name the class never declares is the class's own
-   * error, reported on the class. A var report from a column this one calls
-   * keeps its message.
+   * call leaves unbound and that a row of the column's class binds: a var,
+   * which binds only on the class's own rows, or a name the caller supplies,
+   * a `callerEnv` name or a row name (`PROJECT_ROW_VARIABLES`). Any other
+   * unbound name is the class's own error, reported on the class. A var
+   * report from a column this one calls keeps its message.
    */
   private reportUnboundColumnName(
     node: AstNode & { kind: 'call' },
@@ -1175,6 +1176,17 @@ class Analyzer {
           'unknown-variable',
           `${column} from its caller's env, which does not declare it; ` +
             `declare '${variable}' in the calling class's callerEnv or env, or pass it in the call's env`,
+          node.span,
+          'error',
+          variable
+        )
+        return
+      }
+      // A calling class's row binds these, so only a call outside a projection reaches here.
+      if (names !== undefined && Object.hasOwn(PROJECT_ROW_VARIABLES, variable)) {
+        this.report(
+          'unknown-variable',
+          `${column}, which a projection row binds; outside a projection, pass '${variable}' in the call's env`,
           node.span,
           'error',
           variable

@@ -1642,6 +1642,7 @@ describe('analyzeDto', () => {
     }) {
       label = this.column('%st')
       region = this.column('%region', { type: 'string' })
+      position = this.column('%rowIndex', { type: 'integer' })
       typo = this.column('%regoin')
     }
     const withLabel = engine.register(Label)
@@ -1664,6 +1665,21 @@ describe('analyzeDto', () => {
     ).toEqual([
       "Column 'region()' reads %region from its caller's env, which does not declare it; declare 'region' in the calling class's callerEnv or env, or pass it in the call's env",
     ])
+    // A row binds %rowIndex; an expression's call binds it only through its env.
+    expect(
+      analyzeExpression('position()', { inputType: 'Observation', functions: withLabel.defaults.functions ?? {} }).map(
+        f => f.message
+      )
+    ).toEqual([
+      "Column 'position()' reads %rowIndex, which a projection row binds; outside a projection, pass 'rowIndex' in the call's env",
+    ])
+    expect(
+      analyzeExpression('position()', {
+        inputType: 'Observation',
+        functions: withLabel.defaults.functions ?? {},
+        env: { rowIndex: 7 },
+      })
+    ).toEqual([])
   })
 
   it('leaves a column alone when the analyzer cannot see the result type', () => {

@@ -1337,7 +1337,9 @@ column reads. `analyzeDto()` and `fhirpath-check` report a call to a column that
 reads a DTO var. A column that reads a `callerEnv` name reads it from its
 caller's env, so a class that calls the column declares that name in its own
 `callerEnv` (or binds it in its `env`), and an expression that calls it passes
-the name in its `env`; the checker reports the call otherwise.
+the name in its `env`; the checker reports the call otherwise. The same holds for
+`%rowIndex` and `%rowTotal` in a column called outside a projection, where no
+row binds them.
 A DTO's `env` is copied when the class is defined, as an engine's is, and its
 `choices` and `enum` tables when the class first projects.
 

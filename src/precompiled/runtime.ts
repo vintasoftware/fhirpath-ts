@@ -360,8 +360,8 @@ interface Linked {
 
 /**
  * The class's linked columns, built once. A call to a registered class's
- * column reads only these, so the class's column options are read and its
- * tables copied at its own first projection (`planOf`), as the engine does.
+ * column reads only these, so the class's tables are copied at its own first
+ * projection (`planOf`), as the engine does.
  */
 function linked(cls: DtoClass): Linked {
   const cached = links.get(cls)

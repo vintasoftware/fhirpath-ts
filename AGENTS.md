@@ -254,10 +254,12 @@ registered function call has a focus but no row.
 
 A called DTO column starts with no variables (`ownVariables`, set where a
 column carries its function table). At a call, the analyzer reports a name
-the column reads that the call leaves unbound when the column's class
-declares it: a var, or a `callerEnv` name the caller must supply.
-`COLUMN_NAMES` carries the class's bare var and `callerEnv` names for this. A
-name the class never declares is reported on the class, not at each call. Variables resolve before env, so a
+the column reads that the call leaves unbound when a row of the column's
+class binds it: a var, a `callerEnv` name the caller must supply, or
+`%rowIndex`/`%rowTotal` (`PROJECT_ROW_VARIABLES`), which a call outside a
+projection must pass in its env. `COLUMN_NAMES` carries the
+class's bare var and `callerEnv` names for this. Any other unbound name is
+reported on the class, not at each call. Variables resolve before env, so a
 caller's `vars` or `defineVariable()` would otherwise hide the DTO's own env
 value that the column's type was inferred from, and give one declaration two
 answers. Engine-level expression functions keep seeing the caller's variables.
