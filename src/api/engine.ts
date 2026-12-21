@@ -1,4 +1,4 @@
-import { mergeEnvKeys } from '../engine/context.ts'
+import { mergeEnvKeys, type NameTable } from '../engine/context.ts'
 import { FhirPathTypeError } from '../errors.ts'
 import { type JsonElement, jsonElement, toFhirJson } from '../fhir/fhir-json.ts'
 import type { ModelProvider } from '../model/provider.ts'
@@ -26,6 +26,8 @@ import {
   type declaredRoot,
   type Declaring,
   type EvaluateOptions,
+  fixFunctions,
+  fixRecord,
   type InferredExpressionResult,
   type PromisedAsyncOptions,
   type SingleCustomFunction,
@@ -44,6 +46,7 @@ import {
   type DtoContext,
   dtoDefinition,
   type DtoDefinitionOptions,
+  dtoEnv,
   type DtoOptions,
   type DtoProjection,
   type DtoProjectionInput,
@@ -54,11 +57,15 @@ import {
   withDtos,
 } from './dto.ts'
 import {
+  planColumns,
+  planFixedColumns,
+  type PlannedColumns,
   type Projection,
   type ProjectionColumns,
   type ProjectOptions,
   type ProjectOptionsFor,
   projectRows,
+  rowRecord,
 } from './project.ts'
 import { toTyped, type ToTypedOptions } from './to-typed.ts'
 import { CompiledXFhirQuery } from './x-fhir-query.ts'
@@ -228,6 +235,15 @@ export type ViewBaseClass<
     ? DtoBaseClass<Root, EngineDtoContext<Defaults, Options>, Fields, 'view', DtoContext<Options>>
     : never
 
+/** What `dtoOptions` reuses across calls: a DTO's merged `functions` and, when it declares any, `vars`. */
+interface DtoTables {
+  readonly functions: Record<string, CustomFunction>
+  readonly vars: Record<string, AnyExpression | readonly TypedValue[]> | undefined
+}
+
+/** DTO tables by engine and DTO class (see `dtoOptions`). */
+const dtoTables = new WeakMap<FhirPathEngine, WeakMap<DtoClass, DtoTables>>()
+
 /** Engines created during the current recording session. */
 let session: FhirPathEngine[] | undefined
 
@@ -286,13 +302,23 @@ function engineModel(model: ModelProvider | undefined, what: string): ModelProvi
 }
 
 /**
+ * The defaults an engine was built with. Evaluation keeps tables built from
+ * `functions` and `vars`, so the engine freezes both records (see `fixRecord`),
+ * and their types are read-only to match.
+ */
+export interface EngineDefaults extends Omit<EvaluateOptions, 'functions' | 'vars'> {
+  readonly functions?: Readonly<NonNullable<EvaluateOptions['functions']>>
+  readonly vars?: Readonly<NonNullable<EvaluateOptions['vars']>>
+}
+
+/**
  * A FHIRPath engine with shared model and evaluation defaults. Per-call values
  * replace defaults, while `env`, `vars`, and `functions` merge by name. Keep an
  * engine for reuse because its parse cache is private to that instance.
  */
 export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeContext> {
   /** The per-call options bound at construction, with registered DTO columns in `functions`. */
-  readonly defaults: EvaluateOptions
+  readonly defaults: EngineDefaults
   /**
    * The DTO classes registered on this engine and the engines it derives from,
    * in order. Kept so tooling can check them against this engine's own model,
@@ -314,7 +340,11 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     // A derived engine shares its parent's parse cache, since its options are the same.
     this.compileCached = derivation?.compile ?? createCachedCompiler(cacheSize)
     this.dtos = derivation?.dtos ?? []
-    this.defaults = this.precompiled(withDtos(defaults as EvaluateOptions, this.dtos, this.compileCached))
+    const built = this.precompiled(withDtos(defaults as EvaluateOptions, this.dtos, this.compileCached))
+    // precompiled() built these two records for this engine alone, and nothing changes them.
+    if (built.functions !== undefined) fixFunctions(built.functions)
+    if (built.vars !== undefined) fixRecord(built.vars)
+    this.defaults = built
     recordEngine(this.untyped())
   }
 
@@ -630,18 +660,93 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     }
     const rows =
       typeof columns === 'function'
-        ? projectRows(
-            input,
-            dtoDefinition(columns).columns,
-            this.merged(dtoCallOptions(columns, options, this.compileCached)),
-            this.compileCached,
-            onRowError && { onRowError, checkSubject: subjectMatchesDto(columns) }
-          )
-            // Materialize each row as a class instance, so the DTO's own methods
-            // and getters see the projected values.
-            .map(row => Object.assign(new columns(), row))
-        : projectRows(input, columns, this.merged(options), this.compileCached, onRowError && { onRowError })
+        ? this.projectDto(input, columns, options, onRowError)
+        : this.projectColumns(input, columns, options, onRowError)
     return Array.isArray(input) || isBundle(input) ? rows : rows[0]
+  }
+
+  /** `project()` with plain columns, planned on every call since the caller owns the record. */
+  private projectColumns(
+    input: unknown,
+    columns: ProjectionColumns,
+    options: EvaluateOptions,
+    onRowError: ProjectOptions['onRowError']
+  ): Record<string, unknown>[] {
+    const merged = this.merged(options)
+    const planned = planColumns(columns, this.compileCached)
+    return projectRows(input, planned, merged, onRowError && { onRowError }).map(values => rowRecord(planned, values))
+  }
+
+  /** `project()` with a DTO: its columns plan once per compiler, and each row becomes a class instance. */
+  private projectDto(
+    input: unknown,
+    dto: DtoClass,
+    options: EvaluateOptions,
+    onRowError: ProjectOptions['onRowError']
+  ): unknown[] {
+    const { merged, env } = this.dtoOptions(dto, options)
+    const planned = planFixedColumns(dtoDefinition(dto).columns, this.compileCached)
+    return (
+      projectRows(input, planned, merged, onRowError && { onRowError, checkSubject: subjectMatchesDto(dto) }, env)
+        // Materialize each row as a class instance, so the DTO's own methods
+        // and getters see the projected values. The instance already holds
+        // every column field, so the writes keep its fast property layout.
+        .map(values => {
+          const row = new dto() as unknown as Record<string, unknown>
+          for (let index = 0; index < planned.length; index++) {
+            row[(planned[index] as PlannedColumns[number])[0]] = values[index]
+          }
+          return row
+        })
+    )
+  }
+
+  /**
+   * The options a DTO projection evaluates with, `merged(dtoCallOptions(dto,
+   * options))`, by one of two routes. A call that passes `functions` or `vars`,
+   * evaluates strictly, or names a variable `dtoEnv` cannot lay takes that
+   * merge as it is. Any other call reuses the `functions` and `vars` built for
+   * this engine and DTO, and reads its env from `env`, the table the merge
+   * would give; `merged.env` is then not read.
+   */
+  private dtoOptions(
+    dto: DtoClass,
+    options: EvaluateOptions
+  ): { merged: AsyncEvaluateOptions; env?: () => NameTable<TypedValue[]> } {
+    const merged: AsyncEvaluateOptions = { ...this.defaults, ...options }
+    // Strict evaluation analyzes each column against the merged env record.
+    const env =
+      'functions' in options || 'vars' in options || merged.strict === true
+        ? undefined
+        : dtoEnv(dto, this.defaults.env, options.env)
+    if (env === undefined) {
+      return { merged: this.merged(dtoCallOptions(dto, options, this.compileCached)) }
+    }
+    const { functions, vars } = this.dtoTables(dto)
+    merged.functions = functions
+    if (vars !== undefined) {
+      merged.vars = vars
+    }
+    return { merged, env }
+  }
+
+  /** The `functions` and `vars` a DTO projects with when the call passes neither, built once per engine and DTO. */
+  private dtoTables(dto: DtoClass): DtoTables {
+    let byDto = dtoTables.get(this.untyped())
+    if (byDto === undefined) {
+      byDto = new WeakMap()
+      dtoTables.set(this.untyped(), byDto)
+    }
+    let tables = byDto.get(dto)
+    if (tables === undefined) {
+      const merged = this.merged(dtoCallOptions(dto, {}, this.compileCached))
+      tables = {
+        functions: fixRecord(merged.functions ?? {}),
+        vars: dtoDefinition(dto).vars === undefined ? undefined : fixRecord(merged.vars ?? {}),
+      }
+      byDto.set(dto, tables)
+    }
+    return tables
   }
 
   /**

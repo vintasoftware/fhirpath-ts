@@ -7,7 +7,7 @@ import {
   unsatisfiedInput,
 } from '../values/type-compat.ts'
 import { OBJECT_TYPE, systemTypeOf, type TypedValue, typeLocalName } from '../values/typed-value.ts'
-import type { EvaluationContext, HostFunction, HostSingleFunction } from './context.ts'
+import { declaredInputTypes, type EvaluationContext, type HostFunction, type HostSingleFunction } from './context.ts'
 
 // `Quantity` is left out: FHIR's Quantity is a complex type whose subtypes
 // (Age, Duration, ...) `as` and `ofType` return, as `is` does.
@@ -15,9 +15,20 @@ const SYSTEM_PRIMITIVE_NAMES_LOWER = new Set(
   [...SYSTEM_TYPE_LOCAL_NAMES].filter(name => name !== 'Quantity').map(name => name.toLowerCase())
 )
 
+/** Answers of isSystemAmbiguousName by name; type names come from expressions, so a cap bounds them. */
+const ambiguousNames = new Map<string, boolean>()
+const MAX_AMBIGUOUS_NAMES = 4096
+
 /** True when an unqualified name may mean a System primitive and requires exact `as`/`ofType` matching. */
 function isSystemAmbiguousName(name: string): boolean {
-  return SYSTEM_PRIMITIVE_NAMES_LOWER.has(name.toLowerCase())
+  let ambiguous = ambiguousNames.get(name)
+  if (ambiguous === undefined) {
+    ambiguous = SYSTEM_PRIMITIVE_NAMES_LOWER.has(name.toLowerCase())
+    if (ambiguousNames.size < MAX_AMBIGUOUS_NAMES) {
+      ambiguousNames.set(name, ambiguous)
+    }
+  }
+  return ambiguous
 }
 
 /** Does an item satisfy a type specifier, for the `is`, `ofType`, or `as` test? See `typeMatches`. */
@@ -107,10 +118,11 @@ export function resolveHostCall(
     // `unsatisfiedInput` handles an undeclared input too. Returning first is
     // what stops the many host functions that declare no types from walking the
     // focus at all.
-    if (host.inputTypes === undefined) {
+    const declared = declaredInputTypes(host)
+    if (declared === undefined) {
       return host
     }
-    const unsatisfied = unsatisfiedInput(context.model, host.inputTypes, focusTypes(input))
+    const unsatisfied = unsatisfiedInput(context.model, declared, focusTypes(input))
     if (unsatisfied === undefined) {
       return host
     }
@@ -119,7 +131,7 @@ export function resolveHostCall(
   const resolution = resolveByInput(
     context.model,
     host.overloads,
-    overload => overload.inputTypes,
+    declaredInputTypes,
     input.map(item => item.type)
   )
   if ('resolved' in resolution) {

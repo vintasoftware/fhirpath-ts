@@ -1,11 +1,12 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
+import { analyzeExpression } from '../analyzer/analyze.ts'
 import { FhirPathRuntimeError, FhirPathSyntaxError, ProjectionRowError } from '../errors.ts'
 import type { Bundle, Condition, Observation, Patient } from '../r4/generated/type-maps.ts'
 import { r4, r4Model } from '../r4/index.ts'
 import type { TerminologyProvider } from '../terminology/provider.ts'
 import type { TypedValue } from '../values/typed-value.ts'
-import { compile, CompiledExpression } from './compile.ts'
+import { type AnyExpression, compile, CompiledExpression, type SingleCustomFunction } from './compile.ts'
 import { BoundExpression, FhirPathEngine, recordEngines } from './engine.ts'
 import type { Projection } from './project.ts'
 import { fhirpath } from './tagged.ts'
@@ -840,6 +841,21 @@ describe('vars: per-call FHIRPath bindings', () => {
     )
   })
 
+  it('a variable defined inside a var or a column stays there', () => {
+    const vars = { inner: "defineVariable('t', status).select(%t)" }
+    expect(() => r4.evaluate('%t', weighed, { vars })).toThrow('Undefined environment variable %t')
+    expect(() => r4.evaluate('%later', weighed, { vars: { ...vars, later: '%t' } })).toThrow(
+      'Undefined environment variable %t'
+    )
+    expect(() => r4.project(weighed, { inner: "defineVariable('t', status).select(%t)", later: '%t' })).toThrow(
+      'Undefined environment variable %t'
+    )
+    expect(r4.project(weighed, { inner: "defineVariable('t', status).select(%t)", same: '%inner' }, { vars })).toEqual({
+      inner: 'final',
+      same: 'final',
+    })
+  })
+
   it('merges engine-bound vars with per-call vars per name', () => {
     const engine = new FhirPathEngine({ model: r4Model, vars: { kind: 'code.text', status: 'status' } })
     expect(engine.evaluate('%kind & %status', weighed, { vars: { status: "'overridden'" } })).toEqual([
@@ -894,6 +910,123 @@ describe('vars: per-call FHIRPath bindings', () => {
       { id: 'sr1', reportStatus: 'final', reportId: 'dr1' },
       { id: 'sr2', reportStatus: 'waiting', reportId: null },
     ])
+  })
+})
+
+describe('engine defaults', () => {
+  // Evaluation keeps tables built from these records; a write would leave them out of date.
+  it('freezes the functions and vars records it built, and per-call records still apply on every call', () => {
+    const vars = { label: "id & '!'" }
+    const engine = new FhirPathEngine({
+      model: r4Model,
+      functions: { shout: { expression: "id & '!!'" } },
+      vars,
+    })
+    expect(Object.isFrozen(engine.defaults.functions)).toBe(true)
+    expect(Object.isFrozen(engine.defaults.vars)).toBe(true)
+    expect(Object.isFrozen(vars)).toBe(false)
+    expect(() => Object.assign(engine.defaults.functions ?? {}, { other: { expression: 'id' } })).toThrow(TypeError)
+    // The types refuse the write the freeze would throw for.
+    expect(() => {
+      // @ts-expect-error -- the functions record is read-only
+      engine.defaults.functions!['other'] = { expression: 'id' }
+    }).toThrow(TypeError)
+    expect(() => {
+      // @ts-expect-error -- the vars record is read-only
+      engine.defaults.vars!['label'] = 'id'
+    }).toThrow(TypeError)
+
+    expect(engine.evaluate('shout() | %label', patient)).toEqual(['example!!', 'example!'])
+    expect(
+      engine.evaluate('shout() | %label', patient, {
+        functions: { shout: { expression: "id & '?'" } },
+        vars: { label: "id & '?!'" },
+      })
+    ).toEqual(['example?', 'example?!'])
+    const callFunctions = { shout: { expression: "id & '1'" } }
+    expect(engine.evaluate('shout()', patient, { functions: callFunctions })).toEqual(['example1'])
+    callFunctions.shout = { expression: "id & '2'" }
+    expect(engine.evaluate('shout()', patient, { functions: callFunctions })).toEqual(['example2'])
+    expect(engine.evaluate('shout() | %label', patient)).toEqual(['example!!', 'example!'])
+  })
+
+  it('calls a native function through the object the caller passed', () => {
+    const types = ['Patient']
+    const functions = {
+      typed: { fn: (): unknown => 'a', signature: { input: { types } } },
+      untyped: { fn: (): unknown => 'a' },
+    }
+    const engine = new FhirPathEngine({ model: r4Model, functions })
+    expect(engine.defaults.functions?.['typed']).toBe(functions.typed)
+    expect(engine.evaluate('typed() | untyped()', patient)).toEqual(['a'])
+    // A replaced implementation, such as a test spy, runs on the next call.
+    functions.typed.fn = () => 'b'
+    functions.untyped.fn = () => 'c'
+    expect(engine.evaluate('typed() | untyped()', patient)).toEqual(['b', 'c'])
+    // So does a changed input type list.
+    types[0] = 'Observation'
+    expect(() => engine.evaluate('typed()', patient)).toThrow(
+      "Function 'typed' expects FHIR.Observation as input, but the focus is FHIR.Patient"
+    )
+  })
+
+  it('reads a function declared with an expression when the engine is built', () => {
+    const fromText = { expression: "id & '!'" }
+    const fromCompiled: { expression: AnyExpression } = { expression: compile("id & '!'") }
+    const engine = new FhirPathEngine({ model: r4Model, functions: { fromText, fromCompiled } })
+    expect(engine.evaluate('fromText() | fromCompiled()', patient)).toEqual(['example!'])
+    // The engine holds a frozen copy of each declaration, so the caller's object is not frozen.
+    fromText.expression = "id & '?'"
+    fromCompiled.expression = compile("id & '?'")
+    expect(engine.evaluate('fromText() | fromCompiled()', patient)).toEqual(['example!'])
+    expect(Object.isFrozen(engine.defaults.functions?.['fromCompiled'])).toBe(true)
+    expect(() => Object.assign(engine.defaults.functions?.['fromCompiled'] ?? {}, { expression: 'id' })).toThrow(
+      TypeError
+    )
+  })
+
+  it('reads the signature and overload list of an expression function when the engine is built', () => {
+    const tag = { expression: "id & '!'", signature: { input: { types: ['Patient'] } } }
+    const overloads = [{ expression: "'observation'", signature: { input: { types: ['Observation'] } } }]
+    const engine = new FhirPathEngine({ model: r4Model, functions: { tag, kind: { overloads } } })
+    const errors = (expression: string): string[] =>
+      analyzeExpression(expression, {
+        model: r4Model,
+        inputType: 'Patient',
+        functions: engine.defaults.functions ?? {},
+      }).map(found => found.code)
+    const refused = "Function 'kind' expects FHIR.Observation as input, but the focus is FHIR.Patient"
+
+    // A change to the caller's declaration has no effect, before the first call or after it.
+    tag.signature.input = { types: ['Observation'] }
+    overloads.push({ expression: "'patient'", signature: { input: { types: ['Patient'] } } })
+    expect(engine.evaluate('tag()', patient)).toEqual(['example!'])
+    expect(() => engine.evaluate('kind()', patient)).toThrow(refused)
+    tag.signature.input.types = ['Condition']
+    overloads.length = 0
+    expect(engine.evaluate('tag()', patient)).toEqual(['example!'])
+    expect(() => engine.evaluate('kind()', patient)).toThrow(refused)
+
+    // The analyzer reads the declaration evaluation reads, so the two agree.
+    expect(errors('tag()')).toEqual([])
+    expect(engine.evaluate('tag()', patient, { strict: true })).toEqual(['example!'])
+    expect(errors('kind()')).toEqual(['input-type'])
+
+    // A write through the engine's own copy fails where it happens.
+    const owned = engine.defaults.functions ?? {}
+    expect(() => {
+      Object.assign(owned['tag']?.signature?.input ?? {}, { types: ['Observation'] })
+    }).toThrow(TypeError)
+    expect(() => {
+      Object.assign(owned['tag']?.signature ?? {}, { input: { types: ['Observation'] } })
+    }).toThrow(TypeError)
+    expect(() => {
+      const kind = owned['kind']
+      if (kind !== undefined && 'overloads' in kind) {
+        ;(kind.overloads as SingleCustomFunction[]).push({ expression: "'patient'" })
+      }
+    }).toThrow(TypeError)
+    expect(engine.evaluate('tag()', patient)).toEqual(['example!'])
   })
 })
 

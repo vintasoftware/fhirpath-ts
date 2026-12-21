@@ -298,6 +298,11 @@ describe('defineVariable', () => {
     expect(() =>
       evaluate("defineVariable('n1', 'v1').active | defineVariable('n2', 'v2').select(%n1)", patient)
     ).toThrow('Undefined environment variable %n1')
+    // An operand that defines nothing shares its parent's scope, which still holds only the chain's variables.
+    expect(() => evaluate("defineVariable('n1', 'v1').active | %n1", patient)).toThrow(
+      'Undefined environment variable %n1'
+    )
+    expect(evaluate("defineVariable('n1', 'v1').select(%n1 & (%n1 & 'w'))", patient)).toEqual(['v1v1w'])
   })
 
   it('variables defined inside a lambda do not leak out', () => {
@@ -329,6 +334,9 @@ describe('defineVariable', () => {
         patient
       )
     ).toEqual(['bbb'])
+    expect(() => evaluate("'aaa'.replace(defineVariable('param', 'aaa').select(%param), %param)", patient)).toThrow(
+      'Undefined environment variable %param'
+    )
   })
 
   it('the name argument must be a string', () => {

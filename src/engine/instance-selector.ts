@@ -25,7 +25,7 @@ import {
   type TypedValue,
   typeLocalName,
 } from '../values/typed-value.ts'
-import { type EvaluationContext, forkVariables } from './context.ts'
+import { type EvaluationContext, scopeFor } from './context.ts'
 
 /**
  * The type an instance selector builds, or why the name names none. `name` is
@@ -326,8 +326,8 @@ export function evaluateInstanceSelector(
     // A selector written as an element's value may build that element's backbone type.
     const values =
       element.value.kind === 'instance' && info !== undefined
-        ? evaluateInstanceSelector(element.value, forkVariables(context), input, evaluateNode, info.types)
-        : evaluateNode(element.value, forkVariables(context), input)
+        ? evaluateInstanceSelector(element.value, scopeFor(context, element.value), input, evaluateNode, info.types)
+        : evaluateNode(element.value, scopeFor(context, element.value), input)
     if (values.length === 0) {
       continue
     }

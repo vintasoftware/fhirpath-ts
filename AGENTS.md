@@ -711,6 +711,53 @@ when the engine is in the output.
   the runtime and compares the rows. Add every new compiler rule to its corpus,
   and every refusal to its refusal table.
 
+## Evaluation caches
+
+Evaluation keeps work across calls, keyed by object identity. Keep only what
+is derived from something that cannot change: a record the engine or a DTO
+definition built, an expression's text, or a primitive value. Read what a
+caller still owns when it is used, so a change to it takes effect on the next
+call. Each cache rests on one rule:
+
+- `fixRecord` in `src/api/compile.ts` freezes the `functions` and `vars`
+  records the engine builds (its defaults and each DTO's tables), and context
+  factories keep the tables and var plans derived from them. Those tables hold
+  the parsed body and input types of a function declared with an `expression`,
+  and the members of an overload set, so `fixFunctions` replaces each one in
+  the engine's defaults with a frozen copy, its `signature` copied and frozen
+  with it. The analyzer reads that same copy through `engine.defaults`, so the
+  two agree on its body and input types. A table keyed by the caller's
+  declaration reads an engine's copy through `declarationOf`, as `columnOrigin`
+  does for a registered DTO's columns. The record an `env` names stays the
+  caller's and is the one exception to reading it when used: it is converted
+  the first time any evaluation uses that record, on any engine or call
+  (`envOverlay` keys the table by the record), and that table is kept, while
+  strict evaluation analyzes the body against the record as it is at that
+  call.
+  A native function stays the caller's object: `declaredInputTypes` and the
+  call read its input types and its `fn` every time, so a replaced `fn`, such
+  as a test spy, runs. A record a caller passes per call is read afresh on
+  every call. `engine defaults` in `src/api/engine.test.ts` pins this.
+- `planFixedColumns` in `src/api/project.ts` keeps the plan of a DTO column,
+  except a column with a `choices` table or an `enum` list. Planning indexes
+  that table and checks `pick` against it, and the caller owns the table, so
+  such a column is planned on every call. "reads a view's lookup tables on
+  every call" in `src/api/dto.test.ts` pins this.
+- `dtoEnv` in `src/api/dto.ts` lays a DTO's env over the engine's and the
+  call's without merging records, and gives the names and values that
+  `dtoCallOptions` and the engine's merge give. It converts the definition's
+  record once and reads the engine's and the call's records on every call. A
+  definition value that is an object is converted again on every projection.
+  `FhirPathEngine.dtoOptions` takes the merge itself for call `functions` or
+  `vars`, strict evaluation, and `%%` keys. `src/api/dto-env.test.ts` pins
+  this. A column called as a function is the `env` exception above: it reads
+  the record as `envOverlay` converted it the first time.
+- `scopeFor` in `src/engine/context.ts` gives an operand or argument its own
+  defineVariable() scope only when `definesVariables` finds a
+  `defineVariable()` call under it. A function that writes `context.variables`
+  must be counted there as well. The scoping cases in
+  `src/functions/functions-advanced.test.ts` pin this.
+
 ## Required checks
 
 Run the checks that match the change:

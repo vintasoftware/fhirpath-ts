@@ -1,4 +1,4 @@
-import type { ModelProvider } from '../model/provider.ts'
+import type { ElementInfo, ModelProvider } from '../model/provider.ts'
 import { Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
 import { jsonValue } from '../values/json-numbers.ts'
@@ -7,6 +7,61 @@ import { childValue } from './element-origin.ts'
 
 export function isFhirPrimitiveType(typeName: string): boolean {
   return FHIR_PRIMITIVE_TO_SYSTEM[typeName] !== undefined
+}
+
+/**
+ * Names built from model names, kept so each read reuses one string instead of
+ * concatenating a new one. The model bounds what reaches them; the cap keeps a
+ * model that names types without end from growing them without end.
+ */
+const MAX_CACHED_NAMES = 4096
+
+function cachedName(cache: Map<string, string>, name: string, build: (name: string) => string): string {
+  const known = cache.get(name)
+  if (known !== undefined) {
+    return known
+  }
+  const built = build(name)
+  if (cache.size < MAX_CACHED_NAMES) {
+    cache.set(name, built)
+  }
+  return built
+}
+
+const siblingKeys = new Map<string, string>()
+const fhirTypeNames = new Map<string, string>()
+
+/** The JSON key of a primitive's `_field` sibling: `_birthDate` for `birthDate`. */
+function siblingKey(key: string): string {
+  return cachedName(siblingKeys, key, name => `_${name}`)
+}
+
+/** The canonical name of a model type: `FHIR.HumanName` for `HumanName`. */
+function fhirTypeName(typeName: string): string {
+  return cachedName(fhirTypeNames, typeName, name => `FHIR.${name}`)
+}
+
+/** One type of a choice element with the JSON keys it is written under: `valueQuantity` and `_valueQuantity`. */
+interface ChoiceKey {
+  type: string
+  key: string
+  sibling: string
+}
+
+/** The choice keys of each element info, for the element name they were built for. */
+const choiceKeyCache = new WeakMap<ElementInfo, { name: string; keys: readonly ChoiceKey[] }>()
+
+function choiceKeys(info: ElementInfo, name: string): readonly ChoiceKey[] {
+  const cached = choiceKeyCache.get(info)
+  if (cached?.name === name) {
+    return cached.keys
+  }
+  const keys = info.types.map(type => {
+    const key = name + type.charAt(0).toUpperCase() + type.slice(1)
+    return { type, key, sibling: `_${key}` }
+  })
+  choiceKeyCache.set(info, { name, keys })
+  return keys
 }
 
 /**
@@ -31,14 +86,14 @@ export function readModelProperty(model: ModelProvider, item: TypedValue, name: 
   }
   const record = container as Record<string, unknown>
   if (info.isChoice) {
-    for (const typeName of info.types) {
-      const key = name + typeName.charAt(0).toUpperCase() + typeName.slice(1)
-      if (record[key] !== undefined && record[key] !== null) {
-        return convertValues(record[key], record[`_${key}`], typeName, item, name, key)
+    for (const { type: typeName, key, sibling: siblingName } of choiceKeys(info, name)) {
+      const raw = record[key]
+      if (raw !== undefined && raw !== null) {
+        return convertValues(raw, record[siblingName], typeName, item, name, key)
       }
       // A choice primitive may be present through its `_field` sibling alone,
       // e.g. { _valueString: { extension: [...] } } with no valueString.
-      const sibling = record[`_${key}`]
+      const sibling = record[siblingName]
       if (sibling !== undefined && sibling !== null && isFhirPrimitiveType(typeName)) {
         return convertValues(undefined, sibling, typeName, item, name, key)
       }
@@ -48,13 +103,13 @@ export function readModelProperty(model: ModelProvider, item: TypedValue, name: 
   const raw = record[name]
   if (raw === undefined || raw === null) {
     // A primitive may be present through its `_field` sibling alone.
-    const sibling = record[`_${name}`]
+    const sibling = record[siblingKey(name)]
     if (sibling !== undefined && sibling !== null && isFhirPrimitiveType(info.types[0] as string)) {
       return convertValues(undefined, sibling, info.types[0] as string, item, name, name)
     }
     return []
   }
-  return convertValues(raw, record[`_${name}`], info.types[0] as string, item, name, name)
+  return convertValues(raw, record[siblingKey(name)], info.types[0] as string, item, name, name)
 }
 
 /** `id` and `extension` on an already-navigated primitive come from its `_field` sibling. */
@@ -123,7 +178,7 @@ export function convertSingle(raw: unknown, sibling: unknown, typeName: string):
     if (typeName === 'Resource' || typeName === 'DomainResource') {
       return toTypedValue(raw)
     }
-    return { type: `FHIR.${typeName}`, value: raw }
+    return { type: fhirTypeName(typeName), value: raw }
   }
   // FHIR primitives keep their FHIR type (the official type() and is() tests rely
   // on it) while the value itself parses into the System representation.
@@ -131,7 +186,7 @@ export function convertSingle(raw: unknown, sibling: unknown, typeName: string):
   // A decimal no Decimal holds, such as the Infinity JSON.parse reads for
   // 1e999, stays opaque, as it does without a model (toTypedValue).
   const opaque = systemType === 'System.Decimal' && value !== undefined && !(value instanceof Decimal)
-  const typed: TypedValue = { type: opaque ? OBJECT_TYPE : `FHIR.${typeName}`, value }
+  const typed: TypedValue = { type: opaque ? OBJECT_TYPE : fhirTypeName(typeName), value }
   if (sibling !== undefined && sibling !== null) {
     typed.primitiveElement = sibling
   }

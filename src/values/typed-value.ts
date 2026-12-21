@@ -86,15 +86,41 @@ export function systemTypeOf(item: TypedValue): string | undefined {
   return systemTypeOfName(item.type)
 }
 
+/**
+ * Answers already worked out for a type name. Operators ask these questions
+ * of every item they compare, and the names repeat, so each name is answered
+ * once. Data can name types without end (`FHIR.<resourceType>`), so past the
+ * cap a name is answered without being kept.
+ */
+const MAX_CACHED_TYPES = 4096
+const systemTypes = new Map<string, string | null>()
+const localNames = new Map<string, string>()
+
 /** The System type a type name behaves as, by the same rule as systemTypeOf(). */
 export function systemTypeOfName(type: string): string | undefined {
-  return type.startsWith('System.') ? type : FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(type)]
+  const known = systemTypes.get(type)
+  if (known !== undefined) {
+    return known ?? undefined
+  }
+  const system = type.startsWith('System.') ? type : FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(type)]
+  if (systemTypes.size < MAX_CACHED_TYPES) {
+    systemTypes.set(type, system ?? null)
+  }
+  return system
 }
 
 /** The local part of a qualified type name: `System.Boolean` → `Boolean`. */
 export function typeLocalName(type: string): string {
+  const known = localNames.get(type)
+  if (known !== undefined) {
+    return known
+  }
   const separator = type.lastIndexOf('.')
-  return separator === -1 ? type : type.slice(separator + 1)
+  const local = separator === -1 ? type : type.slice(separator + 1)
+  if (localNames.size < MAX_CACHED_TYPES) {
+    localNames.set(type, local)
+  }
+  return local
 }
 
 /** True for a whole number in FHIRPath's 32-bit Integer range. */
@@ -127,9 +153,27 @@ export function toTypedValue(value: unknown): TypedValue {
     return { type: SYSTEM_DECIMAL, value }
   }
   if (isResource(value)) {
-    return { type: `FHIR.${value.resourceType}`, value }
+    return { type: resourceTypeName(value.resourceType), value }
   }
   return { type: OBJECT_TYPE, value }
+}
+
+const resourceTypeNames = new Map<string, string>()
+
+/**
+ * `FHIR.<resourceType>`, one string per resource type, so each wrapped resource
+ * shares it rather than building its own. The data names the types, so a cap
+ * bounds how many are kept.
+ */
+function resourceTypeName(resourceType: string): string {
+  let name = resourceTypeNames.get(resourceType)
+  if (name === undefined) {
+    name = `FHIR.${resourceType}`
+    if (resourceTypeNames.size < MAX_CACHED_TYPES) {
+      resourceTypeNames.set(resourceType, name)
+    }
+  }
+  return name
 }
 
 /**
@@ -155,9 +199,27 @@ export function toCollection(value: unknown): TypedValue[] {
     return []
   }
   if (Array.isArray(value)) {
-    return value.flatMap((_, index) => toCollection(jsonValue(value, index)))
+    const collection: TypedValue[] = []
+    appendCollection(collection, value)
+    return collection
   }
   return [toTypedValue(value)]
+}
+
+/**
+ * Appends the items of `values` as `toCollection` wraps them, flattening nested
+ * arrays. Each item is read with `jsonValue`, so a number `parseFhirJson` read
+ * keeps its text.
+ */
+function appendCollection(collection: TypedValue[], values: readonly unknown[]): void {
+  for (let index = 0; index < values.length; index++) {
+    const value = jsonValue(values, index)
+    if (Array.isArray(value)) {
+      appendCollection(collection, value)
+    } else if (value !== undefined && value !== null) {
+      collection.push(toTypedValue(value))
+    }
+  }
 }
 
 /**
@@ -166,7 +228,13 @@ export function toCollection(value: unknown): TypedValue[] {
  * no item; `evaluateTyped()` keeps it.
  */
 export function unwrapAll(collection: readonly TypedValue[]): unknown[] {
-  return collection.filter(item => item.value !== undefined).map(unwrap)
+  const values: unknown[] = []
+  for (const item of collection) {
+    if (item.value !== undefined) {
+      values.push(unwrap(item))
+    }
+  }
+  return values
 }
 
 /** Unwrap one item: internal value objects become plain JS values. */

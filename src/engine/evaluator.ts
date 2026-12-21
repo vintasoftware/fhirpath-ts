@@ -23,13 +23,11 @@ import {
 } from '../values/typed-value.ts'
 import { alsoCollecting } from './async.ts'
 import {
+  bodyContext,
   type EvaluationContext,
-  forkVariables,
   type HostFunction,
   resolveEnvironmentVariable,
-  withEnvOverlay,
-  withFrame,
-  withFunctionOverlay,
+  scopeFor,
 } from './context.ts'
 import { evaluateInstanceSelector } from './instance-selector.ts'
 import { navigateIdentifier } from './navigation.ts'
@@ -41,8 +39,7 @@ function evaluateArgument(node: AstNode, context: EvaluationContext, _input: Typ
   // Arguments evaluate against $this (the current context item), not the function's
   // input collection: `name.given.combine(name.family)` resolves name.family on the
   // Patient. Lambda-style functions bind their own frame first, so they see each item.
-  const forked = forkVariables(context)
-  return evaluateNode(node, forked, forked.frame.thisValue)
+  return evaluateNode(node, scopeFor(context, node), context.frame.thisValue)
 }
 
 /**
@@ -69,13 +66,10 @@ function evaluateHostFunction(
     }
     context.activeExpressionFunctions.add(name)
     try {
-      // Keep the function's environment local and recursion detection active.
-      const withEnv = host.env === undefined ? context : withEnvOverlay(context, host.env)
-      const withFunctions = host.functions === undefined ? withEnv : withFunctionOverlay(withEnv, host.functions)
-      const scoped = host.ownVariables === true ? { ...withFunctions, variables: new Map() } : withFunctions
-      // withFrame rebinds $this to the input and forks variables, so the
-      // body's defineVariable() bindings stay local to the body.
-      const result = withFrame(scoped, { thisValue: input }, forked => evaluateNode(host.ast, forked, input))
+      // The body sees the input as $this, its own environment and functions,
+      // and a variable scope of its own, so its defineVariable() bindings stay
+      // local to the body. A DTO column's scope starts empty (`ownVariables`).
+      const result = evaluateNode(host.ast, bodyContext(context, input, host), input)
       // Inside the try, so a body that returns several items still removes its
       // name from activeExpressionFunctions on the way out.
       return host.criteria === true ? wrapBoolean(criteriaBoolean(result)) : result
@@ -143,13 +137,13 @@ export function evaluateNode(node: AstNode, context: EvaluationContext, input: T
       // independent, a suspended left operand also collects the right's requests.
       let left: TypedValue[]
       try {
-        left = evaluateNode(node.left, forkVariables(context), input)
+        left = evaluateNode(node.left, scopeFor(context, node.left), input)
       } catch (error) {
-        throw alsoCollecting(error, () => evaluateNode(node.right, forkVariables(context), input))
+        throw alsoCollecting(error, () => evaluateNode(node.right, scopeFor(context, node.right), input))
       }
       return (
         decidedByLeft(node.operator, left) ??
-        evaluateBinary(context, node.operator, left, evaluateNode(node.right, forkVariables(context), input))
+        evaluateBinary(context, node.operator, left, evaluateNode(node.right, scopeFor(context, node.right), input))
       )
     }
     case 'typeOp':
