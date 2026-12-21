@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { Temporal } from './datetime.ts'
+import { rebuildTemporal, Temporal } from './datetime.ts'
 
 describe('date parsing', () => {
   it.each([
@@ -105,8 +105,10 @@ describe('literal form', () => {
   it('prints a zero offset it was built with as Z, and drops a written form from another offset', () => {
     const fields = { year: 2014, month: 1, day: 25, hour: 14 }
     expect(Temporal.fromFields('dateTime', { ...fields, timezoneOffsetMinutes: 0 })?.toString()).toBe('2014-01-25T14Z')
-    expect(
-      Temporal.fromFields('dateTime', { ...fields, timezoneOffsetMinutes: 60, zeroOffset: '+00:00' })?.toString()
-    ).toBe('2014-01-25T14+01:00')
+    const parsed = Temporal.parseDateTime('2014-01-25T14+00:00')!
+    expect(rebuildTemporal(parsed, 'dateTime', { ...fields, timezoneOffsetMinutes: 60 })?.toString()).toBe(
+      '2014-01-25T14+01:00'
+    )
+    expect('zeroOffset' in parsed).toBe(false)
   })
 })

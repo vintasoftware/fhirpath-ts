@@ -1,6 +1,6 @@
 import '../functions/install.ts'
 
-import { bareEnvironmentName, normalizeEnvKeys, RESERVED_VARIABLE_NAMES } from '../engine/context.ts'
+import { bareEnvironmentName, COLUMN_FUNCTIONS, normalizeEnvKeys, RESERVED_VARIABLE_NAMES } from '../engine/context.ts'
 import {
   acceptingElementType,
   literalValue,
@@ -1025,6 +1025,7 @@ class Analyzer {
             name,
             possible.expression,
             possible.variables,
+            possible.ownVariables === true,
             this.expressionBodyInput(possible, input),
             scope
           )
@@ -1035,14 +1036,35 @@ class Analyzer {
     const expression = declaration.expression
     const bodyInput = this.expressionBodyInput(declaration, input)
     if (declaration.criteria === true) {
-      this.walkExpressionFunction(name, expression, declaration.variables, bodyInput, scope)
+      this.walkExpressionFunction(
+        name,
+        expression,
+        declaration.variables,
+        declaration.ownVariables === true,
+        bodyInput,
+        scope
+      )
       return singleState(['System.Boolean'])
     }
     if (declaration.signature?.result === undefined) {
-      return this.walkExpressionFunction(name, expression, declaration.variables, bodyInput, scope)
+      return this.walkExpressionFunction(
+        name,
+        expression,
+        declaration.variables,
+        declaration.ownVariables === true,
+        bodyInput,
+        scope
+      )
     }
     if (this.runtime) {
-      this.walkExpressionFunction(name, expression, declaration.variables, bodyInput, scope)
+      this.walkExpressionFunction(
+        name,
+        expression,
+        declaration.variables,
+        declaration.ownVariables === true,
+        bodyInput,
+        scope
+      )
     }
     return undefined
   }
@@ -1074,6 +1096,7 @@ class Analyzer {
     name: string,
     expression: NonNullable<ResolvedDeclaration['expression']>,
     variables: ResolvedDeclaration['variables'],
+    ownVariables: boolean,
     input: StaticState,
     callerScope: VariableScope
   ): StaticState {
@@ -1088,7 +1111,9 @@ class Analyzer {
         return UNKNOWN
       }
     }
-    const functionScope = forkScope(callerScope)
+    // A DTO column starts with no variables (`ownVariables`), so caller defineVariable()
+    // bindings cannot shadow its own env or supply names it does not bind.
+    const functionScope: VariableScope = ownVariables ? { vars: new Map(), hasDynamic: false } : forkScope(callerScope)
     for (const [declaredName, variable] of Object.entries(variables ?? {})) {
       const bare = bareEnvironmentName(declaredName)
       // defineVariable() values have priority over environment overlays at runtime.
@@ -1936,6 +1961,7 @@ interface ResolvedDeclaration {
   signature?: CustomFunctionSignature
   expression?: { source: string; ast?: AstNode }
   criteria?: boolean
+  ownVariables?: boolean
   variables?: Readonly<Record<string, AnalyzerVariableState>>
   /** Expression declarations runtime dispatch may select when static focus is not exact. */
   possibleBodies?: readonly ResolvedDeclaration[]
@@ -1962,6 +1988,7 @@ function resolvedDeclaration(
     ...(declared.signature !== undefined && { signature: declared.signature }),
     ...(expression !== undefined && { expression }),
     ...(declared.criteria !== undefined && { criteria: declared.criteria }),
+    ...(COLUMN_FUNCTIONS in declared && { ownVariables: true }),
     ...((declared.env !== undefined || declared.envTypes !== undefined) && {
       variables: runtime
         ? runtimeAnalyzerEnvironmentVariables(declared.env, declared.envTypes, model)

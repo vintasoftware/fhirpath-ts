@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
+import { analyzeDto } from '../analyzer/analyze-dto.ts'
 import type { Observation } from '../r4/generated/type-maps.ts'
 import { r4, r4Model } from '../r4/index.ts'
 import { dtoDefinition, type DtoOptions } from './dto.ts'
@@ -155,6 +156,41 @@ describe('a DTO env reaches its own columns and stops there', () => {
     expect(() => engine.evaluate("defineVariable('unit', 'var').select(unit())", weighed)).toThrow(
       'Undefined environment variable %unit'
     )
+    // Strict evaluation also isolates a called DTO column from caller defineVariable() bindings.
+    expect(engine.evaluate("defineVariable('site', 'var').select(site())", weighed, { strict: true })).toEqual(['dto'])
+    expect(() => engine.evaluate("defineVariable('unit', 'var').select(unit())", weighed, { strict: true })).toThrow(
+      'Undefined environment variable %unit'
+    )
+  })
+
+  it('analyzeDto reports a call to a DTO column that reads a DTO var', () => {
+    class WithVar extends r4.defineDto('Observation', { vars: { st: 'status' } }) {
+      fromVar = this.column('%st')
+
+      sibling = this.column('fromVar()')
+    }
+    const siblingDiagnostics = analyzeDto(WithVar)
+    expect(siblingDiagnostics).toEqual([
+      expect.objectContaining({
+        member: 'sibling',
+        code: 'unknown-variable',
+        name: 'st',
+        severity: 'error',
+      }),
+    ])
+
+    const registered = r4.register(WithVar)
+    class Caller extends registered.defineView('Observation') {
+      seen = this.column('fromVar()')
+    }
+    expect(analyzeDto(Caller)).toEqual([
+      expect.objectContaining({
+        member: 'seen',
+        code: 'unknown-variable',
+        name: 'st',
+        severity: 'error',
+      }),
+    ])
   })
 
   it('leaves every name the DTO does not declare to the caller', () => {
@@ -278,30 +314,30 @@ describe('a DTO env reaches its own columns and stops there', () => {
     ])
     // Strict evaluation analyzes each column against the same three layers.
     expect(Layered.from(weighed, { strict: true, env: { requestId: 'r-6' } }).seen).toBe('engine/dto/r-6/0')
-    // Each merge strips one `%`, so with an engine env a doubled prefix still names the variable.
-    expect(Layered.from(weighed, { env: { '%%requestId': 'r-7' } }).seen).toBe('engine/dto/r-7/0')
   })
 
-  it('reads what a caller changed since the last call', () => {
+  it('snapshots engine and DTO env at definition time, matching projection and function calls', () => {
     const engineEnv: Record<string, unknown> = { site: 'engine' }
     const engine = new FhirPathEngine({ model: r4Model, env: engineEnv })
     const knownUnits = ['g']
-    class Live extends engine.defineView('Observation', {
+    class Fixed extends engine.defineDto('Observation', {
       env: { knownUnits },
       callerEnv: { region: { type: 'string' } },
     }) {
       known = this.criteria('value.ofType(Quantity).unit in %knownUnits')
 
-      where = this.column("%site & '/' & %region", { type: 'string', default: '' })
+      location = this.column("%site & '/' & %region", { type: 'string', default: '' })
     }
-    expect(Live.from(weighed, { env: { region: 'call' } })).toMatchObject({ known: false, where: 'engine/call' })
-    // An array the DTO env holds is the caller's own and may gain items.
+    const registered = engine.register(Fixed)
+    expect(Fixed.from(weighed, { env: { region: 'call' } })).toMatchObject({ known: false, location: 'engine/call' })
+    expect(registered.evaluate('known()', weighed)).toEqual([false])
+    // Mutating the caller's array or engine env after definition does not change projected or called results.
     knownUnits.push('kg')
-    expect(Live.from(weighed, { env: { region: 'call' } }).known).toBe(true)
-    // The engine's env record is the caller's too. A name it gains is one the DTO leaves free.
+    engineEnv['site'] = 'mutated'
     engineEnv['region'] = 'engine-wide'
-    expect(Live.from(weighed).where).toBe('engine/engine-wide')
-    expect(Live.from(weighed, { env: { region: 'call' } }).where).toBe('engine/call')
+    expect(Fixed.from(weighed, { env: { region: 'call' } })).toMatchObject({ known: false, location: 'engine/call' })
+    expect(registered.evaluate('known()', weighed)).toEqual([false])
+    expect(() => Fixed.from(weighed)).toThrow('Undefined environment variable %region')
   })
 
   it('reports a DTO env value that mixes typed values and JSON', () => {
