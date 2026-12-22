@@ -1814,7 +1814,7 @@ describe('%resource in a DTO column on a backbone element', () => {
     }
   })
 
-  // The checker types `%resource` as the Observation, which it is only in a call from an Observation view.
+  // `%resource` is the Observation only in a call from an Observation view, and in from() the component.
   it('compiles a call on a backbone root %resource only when it is narrowed', () => {
     const declare = (lib: Lib, path: string) => {
       const base = new lib.FhirPathEngine({ model: lib.r4Model })
