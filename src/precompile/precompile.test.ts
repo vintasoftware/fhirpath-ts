@@ -991,6 +991,12 @@ describe('expressions the compiler refuses', () => {
     )
   })
 
+  it('ofType() of a resource on a focus that may hold an element with its own resourceType', () => {
+    expect(refusal('ExampleScenario', '(instance | contained).ofType(Patient).id')).toMatch(
+      /ofType\(Patient\) on a focus only the data can tell apart$/
+    )
+  })
+
   // The JSON key alone does not say which element it holds: a property's
   // `valueQuantity` is a key of an extension's `value`, a Questionnaire's
   // `effectivePeriod` one of an Observation's `effective`, and an
@@ -1881,6 +1887,22 @@ describe('%resource in a DTO column on a backbone element', () => {
     }
   })
 
+  it('compiles ofType() of a resource on elements joined with resources', () => {
+    const { engine, precompiled } = both(lib => {
+      class Row extends new lib.FhirPathEngine({ model: lib.r4Model }).defineView('Observation') {
+        patient = this.column('component.combine(contained).ofType(Patient).id')
+      }
+      return { Row }
+    })
+    const contained = [
+      { resourceType: 'Patient', id: 'amy' },
+      { resourceType: 'Device', id: 'scale' },
+    ]
+    const subject = { ...weight, component: [{ id: 'c', code: { text: 'Systolic' } }], contained }
+    expect(outcome(engine.Row, subject)).toEqual({ patient: 'amy' })
+    expect(outcome(precompiled.Row, subject)).toEqual({ patient: 'amy' })
+  })
+
   it('compiles a call from a class on an element in between', () => {
     const { engine, precompiled } = both(lib => {
       const base = new lib.FhirPathEngine({ model: lib.r4Model })
@@ -1897,6 +1919,40 @@ describe('%resource in a DTO column on a backbone element', () => {
     const item = { linkId: 'q1', type: 'choice', answerOption: [{ valueString: 'yes' }] }
     for (const { ItemDto } of [engine, precompiled]) {
       expect(outcome(ItemDto, item)).toEqual({ itemLink: 'q1', itemUrl: undefined })
+    }
+  })
+
+  // `%resource` is the Observation only in a call from an Observation view, and in from() the component.
+  it('compiles a call on a backbone root %resource only when it is narrowed', () => {
+    const declare = (lib: Lib, path: string) => {
+      const base = new lib.FhirPathEngine({ model: lib.r4Model })
+      class ObservationDto extends base.defineDto('Observation') {
+        tag = this.column('status')
+      }
+      const tagged = base.register(ObservationDto)
+      class ComponentDto extends tagged.defineDto('Observation.component') {
+        holderTag = this.column(path)
+      }
+      class Row extends tagged.register(ComponentDto).defineView('Observation') {
+        tag = this.column('component.holderTag()')
+      }
+      return { ObservationDto, ComponentDto, Row }
+    }
+    const component = { code: { text: 'Systolic' } }
+    const observation = { resourceType: 'Observation', status: 'final', code: {}, component: [component] }
+
+    const direct = declare(ENGINE, '%resource.tag()').ComponentDto
+    expect(new DtoCompiler().compile(direct as DtoClass).unsupported.map(entry => entry.reason)).toEqual([
+      "the compiler does not translate 'tag()' on a focus that may hold a type other than Observation; narrow it with ofType()",
+    ])
+    expect(outcome(direct, component)).toMatchObject({
+      message: "Function 'tag' expects FHIR.Observation as input, but the focus is FHIR.Observation.component",
+    })
+
+    const { engine, precompiled } = both(lib => declare(lib, '%resource.ofType(Observation).tag()'))
+    for (const side of [engine, precompiled]) {
+      expect(outcome(side.ComponentDto, component)).toEqual({ holderTag: undefined })
+      expect(outcome(side.Row, observation)).toEqual({ tag: 'final' })
     }
   })
 })

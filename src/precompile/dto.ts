@@ -167,6 +167,12 @@ function jsonRuntimeTypes(
   return [...new Set(mapped)]
 }
 
+/** The types `%name` has where an expression is analyzed with `options`. */
+function externalTypes(name: string, options: AnalyzeOptions): string[] | undefined {
+  const span = { start: 0, end: 0, line: 1, column: 1 }
+  return analyzeAstStates({ kind: 'external', name, span }, options).result.types
+}
+
 /** Whether a function's declared input types take a focus of these types. */
 function accepts(model: ModelProvider | undefined, fn: SingleCustomFunction, focus: readonly string[]): boolean {
   return unsatisfiedInput(model, fn.signature?.input?.types, focus) === undefined
@@ -765,7 +771,7 @@ export class DtoCompiler {
       if (!this.active.has(origin.dto) && this.compile(origin.dto).compiled === undefined) {
         throw new Unsupported(`'${node.name}()', a column of ${origin.dto.name}, which is not compiled`, node.span)
       }
-      const context = this.contextOutside(definition, possible, current.expression.options, origin, use, node.span)
+      const context = this.contextOutside(definition, possible, current.expression.options, origin, use)
       if (context !== undefined) {
         throw new Unsupported(`'${node.name}()', ${context}`, node.span)
       }
@@ -797,22 +803,19 @@ export class DtoCompiler {
     possible: Unit['possible'],
     options: AnalyzeOptions,
     origin: { dto: DtoClass; column: string },
-    use: ContextUse,
-    span: SourceSpan
+    use: ContextUse
   ): string | undefined {
     const own = (this.analyzedColumn(origin) as Analyzed).expression.options
-    const typesOf = (name: string, where: AnalyzeOptions): string[] | undefined =>
-      analyzeAstStates({ kind: 'external', name, span }, where).result.types
     for (const name of [...use.subjects, ...use.callerEnv]) {
       if (use.callerEnv.has(name) && !definition.callerEnvNames.includes(name)) {
         return `a column that reads %${name} from its caller's env, which this class does not take from its caller`
       }
       // A column calls another class's column only where its types cover that
       // column's, so the types it was compiled for cover the columns it calls.
-      const compiled = typesOf(name, own)
+      const compiled = externalTypes(name, own)
       if (compiled !== undefined) {
         const covered = new Set(possible(compiled))
-        const here = typesOf(name, options)
+        const here = externalTypes(name, options)
         const outside = here === undefined ? 'a value of unknown type' : possible(here).find(type => !covered.has(type))
         if (outside !== undefined) {
           return `a column compiled for %${name} as ${compiled.join(' | ')}, which here may hold ${outside}`

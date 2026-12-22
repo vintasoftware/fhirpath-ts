@@ -696,11 +696,11 @@ engine is in the output.
   throws `Unsupported`. Do not add a rule that guesses a type or falls back at
   run time: a wrong column would differ from the engine only in a production
   build.
-- `ofType()` reads an element that only some focus types have when the types are
-  on one path (`onOnePath`), as a DTO's `%resource` holds. Do not widen this to
-  other mixes: a type may stand for resources that only the data names, store
-  another element under the same JSON key, or have elements the model does not
-  give, and each wider rule returned rows the engine does not.
+- `choiceOfType` reads a choice element that only some focus types have when the
+  types are on one path (`onOnePath`), as a DTO's `%resource` holds. Do not
+  widen this to other mixes: a type may stand for resources that only the data
+  names, store another element under the same JSON key, or have elements the
+  model does not give, and each wider rule returned rows the engine does not.
 - A date, dateTime, time, and Quantity stay their JSON values. They pass
   through, and every operation that would compare or compute with one is
   refused, because the engine does that with its own classes (precision,
