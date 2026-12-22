@@ -1,5 +1,8 @@
 import { FhirPathEngine } from '../api/engine.ts'
-import type { ElementInfo, ModelProvider } from '../model/provider.ts'
+// Through the root entry, not '../model/provider.ts': the declarations of a
+// project that imports only this entry then name engine and DTO types as
+// `fhirpath-ts` exports. Without it, TypeScript finds no exported name (TS2742).
+import type { ElementInfo, ModelProvider } from '../index.ts'
 import { R4_CODE_SYSTEMS } from './generated/code-systems-data.ts'
 import { R4_PRIMITIVE_PATTERNS } from './generated/primitive-patterns.ts'
 import { R4_RESOURCES_COMPACT } from './generated/resources-data.ts'
@@ -9,6 +12,8 @@ import { CompactTypeTable, type GeneratedElement, type GeneratedType } from './m
 // One canonical FHIR-primitive → System map lives in values/typed-value.ts;
 // re-exported here because the model subpath is where consumers look for it.
 export { FHIR_PRIMITIVE_TO_SYSTEM as PRIMITIVE_TO_SYSTEM } from '../values/typed-value.ts'
+/** The R4 types a result or a column holds, such as `HumanName`, which a project's declarations name. */
+export type * from './generated/type-maps.ts'
 export type { GeneratedElement, GeneratedType } from './model-data.ts'
 
 const NAMESPACE = 'FHIR'

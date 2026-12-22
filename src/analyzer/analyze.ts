@@ -373,7 +373,8 @@ export function analyzeSite(
   }
   const columns = Object.keys(site.functions ?? {})
   return diagnostics.filter(diagnostic => {
-    if (diagnostic.code === 'unknown-variable') {
+    // For `datatype-root`, see `checkDtoExpression`.
+    if (diagnostic.code === 'unknown-variable' || diagnostic.code === 'datatype-root') {
       return false
     }
     if (diagnostic.code !== 'unknown-function') {
@@ -596,7 +597,9 @@ class Analyzer {
       types: this.root.types,
       single: this.root.single,
       ordered: this.root.ordered,
-      rawInput: true,
+      // Strict evaluation gives a root a type only for data that has it: JSON says it in
+      // `resourceType`, a declared datatype root refuses JSON, and a DTO types its subject.
+      rawInput: !this.runtime,
       ...(this.root.exactTypes !== undefined && { exactTypes: this.root.exactTypes }),
     }
     this.frames = [this.rootFocus]

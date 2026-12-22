@@ -150,9 +150,10 @@ static validators:
   visible.
 
 The same command then installs the tarball into a temporary consumer, links the
-lockfile-installed optional peers, imports every public entry point, type-checks
-them without `skipLibCheck`, and runs the installed `fhirpath-check` binary
-through both source-only and loaded-DTO checks. It runs that consumer twice:
+lockfile-installed optional peers, imports every public entry point, emits
+declarations for a library that exports engines and DTOs, type-checks the entry
+points and those declarations without `skipLibCheck`, and runs the installed
+`fhirpath-check` binary through both source-only and loaded-DTO checks. It runs that consumer twice:
 once with the lockfile `typescript`, and once with the `typescript` peer range's
 floor linked in its place (see [Dependencies](#dependencies)). This covers
 emitted imports, `bin`, `dist/cli/ts-loader.mjs`, and peer resolution rather

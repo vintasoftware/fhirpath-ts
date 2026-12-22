@@ -1,6 +1,8 @@
 import { envCollection, type EvaluationContext, type NameTable, scopeFor } from '../engine/context.ts'
 import { evaluateNode } from '../engine/evaluator.ts'
 import { ProjectionRowError } from '../errors.ts'
+import { typedJson } from '../fhir/model-navigation.ts'
+import type { ModelProvider } from '../model/provider.ts'
 import type { R4TypeOf } from '../r4/generated/type-maps.ts'
 import type { EmptyFhirpathTypeContext, FhirpathResultForContext } from '../typed/infer.ts'
 import { criteriaBoolean } from '../values/collection.ts'
@@ -189,13 +191,25 @@ export function rowRecord(planned: PlannedColumns, values: readonly unknown[]): 
 }
 
 /**
+ * A row's root. A datatype or backbone subject takes its DTO's root type, so
+ * its choice elements, dates, and type tests read by the model.
+ */
+function subjectRoot(subject: unknown, type: string | undefined, model: ModelProvider | undefined): TypedValue[] {
+  const root = toCollection(subject)
+  return type === undefined || model === undefined
+    ? root
+    : root.map(item => typedJson(item.value, type, model) as TypedValue)
+}
+
+/**
  * Projects one row per input subject, as each column's value in column order.
  * Each row gets one shared context, so variables bind once and every column
  * reads the same values. Runtime `%rowIndex` and `%rowTotal` replace matching
  * environment entries. Every row is read before the caller builds row objects
  * from the values (`rowRecord`, or a DTO instance). `env`, when given, builds
  * the env table in place of `options.env` (see `ContextFactory`). `roots`, a
- * DTO's definition, gives the types strict evaluation checks each column on.
+ * DTO's definition, gives the type of a subject that states none, and the types
+ * strict evaluation checks each column on.
  */
 export function projectRows(
   input: unknown,
@@ -213,7 +227,7 @@ export function projectRows(
   const projectRow = (subject: unknown, index: number): unknown[] => {
     column = undefined
     rowErrors?.checkSubject?.(subject, index)
-    const root = toCollection(subject)
+    const root = subjectRoot(subject, roots?.fhirType, options.model)
     const at: RowPosition = { index, total }
     if (options.strict === true) {
       const strictOptions = { ...options, env: { ...options.env, rowIndex: index, rowTotal: total } }

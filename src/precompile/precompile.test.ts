@@ -536,6 +536,9 @@ const PATIENT_EXPRESSIONS = [
   'contained.ofType(Organization).name',
   'contained.ofType(Practitioner).id',
   'name.ofType(HumanName).family',
+  'id.ofType(System.String)',
+  'extension.url.ofType(uri)',
+  'gender.ofType(string)',
   'name.ofType(Address)',
   // Extensions
   `extension('${TIER_URL}').value.ofType(string)`,
@@ -1229,13 +1232,12 @@ describe('precompiled classes hand a decimal on as the engine does', () => {
     expect(outcome(precompiled.StringDto, texts)).toEqual(outcome(engine.StringDto, texts))
   })
 
-  // The documented difference: the engine reads the root of a datatype DTO's own from() without the model.
-  it('reads negative zero in a decimal element as zero, also where the engine reads an Integer', () => {
+  it('reads negative zero in a decimal element as zero', () => {
     const quantity = { value: -0 }
     const observation = { resourceType: 'Observation', status: 'final', code: {}, valueQuantity: quantity }
     expect(outcome(engine.MeasureRow, observation)).toMatchObject({ number: 0 })
     expect(outcome(precompiled.MeasureRow, observation)).toMatchObject({ number: 0 })
-    expect(outcome(engine.QuantityDto, quantity)).toEqual({ number: -0, text: '0' })
+    expect(outcome(engine.QuantityDto, quantity)).toEqual({ number: 0, text: '0' })
     expect(outcome(precompiled.QuantityDto, quantity)).toEqual({ number: 0, text: '0' })
   })
 
@@ -1594,6 +1596,116 @@ describe('precompiled classes', () => {
   })
 })
 
+// A datatype or backbone subject says no type of its own, so both runtimes give it the DTO's root type.
+describe('a from() subject takes the type of a root other than a resource', () => {
+  type Column = readonly [path: string, value: unknown[]]
+  const quantity = { value: 80.5, unit: 'kg', system: 'http://unitsofmeasure.org', code: 'kg' }
+  it.each<readonly [root: string, subject: unknown, columns: readonly Column[]]>([
+    [
+      'Observation.component',
+      { code: { text: 'Systolic' }, valueQuantity: quantity },
+      [
+        ['value.ofType(Quantity).value', [80.5]],
+        ['value.ofType(string)', []],
+        ['code.text.ofType(System.String)', []],
+        ['%context.value.ofType(Quantity).unit', ['kg']],
+      ],
+    ],
+    [
+      'Goal.target',
+      { detailQuantity: { value: 7 }, dueDate: '2026-03-01' },
+      [
+        ['detail.ofType(Quantity).value', [7]],
+        ['due.ofType(date)', ['2026-03-01']],
+        ['due.ofType(Duration).value', []],
+      ],
+    ],
+    [
+      'HumanName',
+      { id: 'n1', use: 'official', family: 'Shaw', given: ['Amy'] },
+      [
+        ['$this.ofType(HumanName).family', ['Shaw']],
+        ['family.ofType(System.String)', []],
+        ['use.ofType(string)', []],
+        ['use.ofType(code)', ['official']],
+        ['id.ofType(System.String)', []],
+      ],
+    ],
+    [
+      'Quantity',
+      quantity,
+      [
+        ['value.ofType(decimal)', [80.5]],
+        ['$this.ofType(Quantity).unit', ['kg']],
+      ],
+    ],
+    [
+      'Quantity',
+      { value: 2 },
+      [
+        ['value.ofType(decimal)', [2]],
+        ['value.ofType(System.Integer)', []],
+      ],
+    ],
+    ['Extension', { url: 'http://example.org/a', valueCode: 'a' }, [['value.ofType(code)', ['a']]]],
+    ['Period', { start: '2026-01-01' }, [['start.ofType(dateTime)', ['2026-01-01']]]],
+    ['string', 'Shaw', [['$this.ofType(System.String)', []]]],
+    ['date', '2026-01-01', [['$this.ofType(date)', ['2026-01-01']]]],
+  ])('%s from %o', (root, subject, columns) => {
+    const { engine, precompiled } = both(lib => {
+      const base = new lib.FhirPathEngine({ model: lib.r4Model }).defineView(root as 'HumanName')
+      return Object.fromEntries(
+        columns.map(([path], index) => {
+          class Row extends (base as unknown as new () => { column(path: string, options: object): unknown }) {
+            value = this.column(path, { collection: true })
+          }
+          return [`Row${index}`, Row]
+        })
+      )
+    })
+    columns.forEach(([path, value], index) => {
+      const name = `Row${index}`
+      for (const [side, cls] of Object.entries({ engine: engine[name], precompiled: precompiled[name] })) {
+        expect(outcome(cls as object, subject), `${side}: ${path}`).toEqual({ value })
+        expect(outcome(cls as object, [subject, subject]), `${side}: ${path}`).toEqual([{ value }, { value }])
+      }
+    })
+  })
+
+  // `is` does not compile, so only the engine answers it.
+  it('answers `is` on the engine as a call to the column does', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class NameDto extends engine.defineDto('HumanName') {
+      isString = this.column('family is string')
+      isName = this.column('$this is HumanName')
+      isSystem = this.column('family is System.String')
+    }
+    class Row extends engine.register(NameDto).defineView('Patient') {
+      isString = this.column('name.isString()')
+      isName = this.column('name.isName()')
+      isSystem = this.column('name.isSystem()')
+    }
+    const name = { family: 'Shaw' }
+    const expected = { isString: true, isName: true, isSystem: false }
+    expect(outcome(NameDto, name)).toEqual(expected)
+    expect(outcome(Row, { resourceType: 'Patient', name: [name] })).toEqual(expected)
+  })
+
+  // A JSON subject is its own `%resource` (docs/api.md, "Element contexts"), whatever type it takes.
+  it('leaves %resource and %rootResource on the subject', () => {
+    const { engine, precompiled } = both(lib => {
+      class ComponentRow extends new lib.FhirPathEngine({ model: lib.r4Model }).defineView('Observation.component') {
+        text = this.column('%resource.code.text')
+        status = this.column('%resource.status')
+      }
+      return { ComponentRow }
+    })
+    const component = { code: { text: 'Systolic' } }
+    expect(outcome(engine.ComponentRow, component)).toEqual({ text: 'Systolic', status: undefined })
+    expect(outcome(precompiled.ComponentRow, component)).toEqual({ text: 'Systolic', status: undefined })
+  })
+})
+
 describe('classes the compiler refuses', () => {
   const reasons = (cls: object): string[] =>
     new DtoCompiler().compile(cls as DtoClass).unsupported.map(entry => entry.reason)
@@ -1685,8 +1797,7 @@ describe('classes the compiler refuses', () => {
       { value: [] },
     ],
     ['string', '$this.ofType(uri)', 'url.read()', 'FHIR.uri', questionnaire, { value: ['http://example.org/q'] }],
-    // Resource.id is a System.String in the model, and so is what a function computes.
-    ['string', '$this.ofType(System.String)', 'id.read()', 'System.String', questionnaire, { value: ['q'] }],
+    // What a function computes is a System value.
     [
       'string',
       '$this.ofType(System.String)',

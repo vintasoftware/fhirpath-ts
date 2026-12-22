@@ -63,8 +63,8 @@ export const FHIR_PRIMITIVE_TO_SYSTEM: Readonly<Record<string, string>> = {
 
 /**
  * The FHIR primitive named after each System type: a System.String fills a
- * `string` choice, and the model's System-typed elements (`Resource.id`) are
- * written as these primitives.
+ * `string` choice, and an element the model types as a System type is written as
+ * these primitives.
  */
 export const PRIMITIVE_FOR_SYSTEM: Readonly<Record<string, string>> = {
   'System.Boolean': 'boolean',
@@ -191,7 +191,8 @@ export function toTypedChild(holder: object, key: string | number): TypedValue {
   return toTypedValue(jsonValue(holder, key))
 }
 
-function isResource(value: unknown): value is { resourceType: string } {
+/** JSON that states its own type through `resourceType`. */
+export function isResource(value: unknown): value is { resourceType: string } {
   return (
     typeof value === 'object' &&
     value !== null &&

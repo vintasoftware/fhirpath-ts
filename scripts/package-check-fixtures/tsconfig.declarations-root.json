@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.declarations.json",
+  "include": ["declarations-root.ts"]
+}

@@ -101,7 +101,7 @@ The package also runs tests from
 
 | Corpus | Passing | Skipped with a reason |
 | --- | ---: | ---: |
-| fhirpath.js cases plus fhirpath-py additions | 1,740 | 271 |
+| fhirpath.js cases plus fhirpath-py additions | 1,737 | 274 |
 
 The corpus's copies of the official suites (`fhir-r4.yaml` and `fhir-r5.yaml`)
 are left out: `official.test.ts` runs those suites directly, with their modes
@@ -113,7 +113,7 @@ Other cases disabled upstream run here. The skips, by category:
   alias. `%factory` is not in
   [FHIR R4's FHIRPath page](https://hl7.org/fhir/R4/fhirpath.html); FHIR R5 adds
   it in section 2.1.9.3, "Type Factory", as a draft (maturity 0).
-- 166 are intentional differences, including four disabled upstream whose
+- 169 are intentional differences, including four disabled upstream whose
   expected result is wrong.
 
 fhirpath.js's `{ base, expression }` cases run with the input typed by
@@ -188,6 +188,24 @@ lowercase, which names no System type here: System names are case-sensitive,
 so it is an unknown type name error. The official suites expect empty for the
 System twin (`testTypeNames11`, `15`, `16`, `19`, and `20`), and fhirpath.js
 gives empty for `as()`.
+
+`ofType()`, `as()`, and the `as` operator treat FHIR primitives as independent
+types: `Patient.gender.ofType(string)` is empty, because `gender` is a `code`.
+FHIR's FHIRPath page (R4 and R5) says of `ofType()` that "All primitives are
+considered to be independent types (so markdown is not a subclass of string)".
+It does not say so of `as()`, but the official suites expect empty from both
+(`testFHIRPathAsFunction11` and `16`, marked "Contested"), and both cases pass
+here. FHIRPath 3.0.0 defines `ofType()` and `as` with "or a subclass thereof",
+the FHIR R6 build makes `markdown` a subclass of `string`, and fhirpath.js
+returns the code. `is` does match a subtype, as `testFHIRPathIsFunction2`
+expects: `Patient.gender is string` is true. `ofType(uri)` and `as(uri)` are the
+exception: they also match `url`, `canonical`, `oid`, and `uuid`.
+
+R4 gives `Element.id`, `Resource.id`, and `Extension.url` the type code
+`System.String` and names their FHIR type in the
+`structuredefinition-fhir-type` extension: `string` for the ids and `uri` for
+the url. The model uses the FHIR type, so `Patient.id is string` is true and
+`Patient.id is System.String` false. fhirpath.js uses the type code.
 
 FHIR's FHIRPath page ("Use of FHIR Quantity", R4 and R5) maps a FHIR Quantity
 to a System.Quantity only when it has a UCUM system and code, and fhirpath.js

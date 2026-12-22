@@ -1,6 +1,6 @@
 import { EqualityIndex } from '../engine/operators/equality.ts'
 import { childValue } from '../fhir/element-origin.ts'
-import { readModelProperty } from '../fhir/model-navigation.ts'
+import { readModelProperty, readPrimitiveMetadata } from '../fhir/model-navigation.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import { toTypedChild, type TypedValue } from '../values/typed-value.ts'
 import { registerFunction } from './registry.ts'
@@ -13,7 +13,7 @@ export function childrenOf(item: TypedValue, model?: ModelProvider): TypedValue[
   const value = item.value
   if (typeof value !== 'object' || value === null) {
     // A primitive's children are its element id and extensions (FHIR spec).
-    return primitiveMetadataChildren(item)
+    return ['id', 'extension'].flatMap(name => readPrimitiveMetadata(item, name) ?? [])
   }
   // With a model, children keep their element types (so `code as Coding` works
   // downstream) and elements present only through a _field sibling still appear.
@@ -41,25 +41,6 @@ export function childrenOf(item: TypedValue, model?: ModelProvider): TypedValue[
     } else {
       result.push(childValue(toTypedChild(value, key), item, key))
     }
-  }
-  return result
-}
-
-function primitiveMetadataChildren(item: TypedValue): TypedValue[] {
-  const metadata = item.primitiveElement as { id?: unknown; extension?: unknown } | undefined
-  if (metadata === undefined || metadata === null) {
-    return []
-  }
-  const result: TypedValue[] = []
-  if (metadata.id !== undefined && metadata.id !== null) {
-    result.push(childValue({ type: 'System.String', value: metadata.id }, item, 'id'))
-  }
-  if (Array.isArray(metadata.extension)) {
-    result.push(
-      ...metadata.extension.map((extension, index) =>
-        childValue({ type: 'FHIR.Extension', value: extension }, item, 'extension', index)
-      )
-    )
   }
   return result
 }
