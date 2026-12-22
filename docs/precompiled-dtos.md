@@ -104,7 +104,9 @@ Development differs from production in three places:
   module's engine throws in development and runs in production.
 
 Give such development code or worker an engine from a module outside `dtos`, or
-set `dev: false`.
+set `dev: false`. Set it also when the project turns off `server.hmr`, which turns
+off these restarts, or when a tool rewrites a file that a DTO module imports after
+each server start, which would restart the server again.
 
 ## What a compiled module can use
 

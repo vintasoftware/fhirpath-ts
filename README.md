@@ -627,8 +627,9 @@ binding, through `EvaluateOptions.regex`. Review or sandbox user expressions as
 appropriate for the application.
 
 The `fhirpath-ts/vite` plugin turns expressions into JavaScript that the bundle
-runs, and it imports the DTO modules during the build to read them. Give it
-only the project's own DTO modules, never expressions that users write.
+runs. To read the DTO modules, it imports them during a build and when the
+development server starts, which runs their code. Give it only the project's own
+DTO modules, never expressions that users write.
 
 ### Narrative checking
 
