@@ -139,11 +139,12 @@ export function acceptingElementType(
   valueType: string
 ): string | undefined {
   const canonical = (type: string): string => (type.startsWith('System.') ? type : (model.resolveType(type) ?? type))
+  const systemOf = (type: string): string | undefined => systemTypeOfName(canonical(type))
   const exact = elementTypes.find(type => canonical(type) === valueType)
   if (exact !== undefined) {
     return exact
   }
-  const complex = elementTypes.filter(type => systemTypeOfName(type) === undefined)
+  const complex = elementTypes.filter(type => systemOf(type) === undefined)
   if (valueType === OBJECT_TYPE) {
     return elementTypes.length === 1 ? complex[0] : undefined
   }
@@ -161,17 +162,18 @@ export function acceptingElementType(
   const named = PRIMITIVE_FOR_SYSTEM[system]
   return (
     elementTypes.find(type => type === named) ??
-    elementTypes.find(type => systemTypeOfName(type) === system) ??
-    elementTypes.find(type => IMPLICIT_TARGETS[system]?.includes(systemTypeOfName(type) ?? '') === true)
+    elementTypes.find(type => systemOf(type) === system) ??
+    elementTypes.find(type => IMPLICIT_TARGETS[system]?.includes(systemOf(type) ?? '') === true)
   )
 }
 
 /**
  * The FHIR primitive whose value pattern a written value must match: the element
- * type that took it, or the selector's own type for a primitive's `value`.
+ * type that took it, or the selector's own type for a primitive's `value`. The
+ * model names a primitive element type without a dot, unlike a System or backbone type.
  */
 export function patternedType(selectorType: string, element: string, elementType: string): string | undefined {
-  if (systemTypeOfName(elementType) !== undefined && !elementType.startsWith('System.')) {
+  if (!elementType.includes('.') && systemTypeOfName(elementType) !== undefined) {
     return elementType
   }
   return element === 'value' && isFhirPrimitive(selectorType) ? selectorType : undefined

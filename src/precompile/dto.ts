@@ -149,7 +149,7 @@ function jsonRuntimeTypes(
 ): string[] {
   const mapped: string[] = []
   for (const raw of types) {
-    const type = raw.includes('.') ? raw : (model.resolveType(raw) ?? raw)
+    const type = model.resolveType(raw) ?? raw
     if (resources.has(type)) {
       mapped.push(type)
       continue

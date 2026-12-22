@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
+import type { ModelProvider } from '../model/provider.ts'
 import type { Observation, Patient } from '../r4/generated/type-maps.ts'
 import { r4, r4Model } from '../r4/index.ts'
 import { compile, type EvaluateOptions } from './compile.ts'
@@ -301,6 +302,22 @@ describe('strict evaluation', () => {
     const checked = strict.checkConstraints(patient, [{ key: 'pat-1', expression: 'Patient.nope' }])
     expect(checked.valid).toBe(false)
     expect(checked.issues[0]?.error).toMatch(/\[unknown-element\]/)
+  })
+
+  it('reads the primitives of a model whose namespace is not FHIR', () => {
+    const model: ModelProvider = {
+      namespace: 'CDA',
+      resolveType: name => (['Thing', 'string'].includes(name) ? `CDA.${name}` : undefined),
+      getElement: (type, name) =>
+        type.endsWith('.Thing') && name === 'label'
+          ? { types: ['string'], isCollection: false, isChoice: false }
+          : undefined,
+      isSubtypeOf: (type, base) => type === base,
+    }
+    const engine = new FhirPathEngine({ model, strict: true })
+    const thing = { resourceType: 'Thing', label: 'abc' }
+    expect(engine.evaluate('Thing.label.upper()', thing)).toEqual(['ABC'])
+    expect(() => engine.evaluate('Thing.upper()', thing)).toThrow('[operand-type]')
   })
 
   it('can reject model-independent type errors without a model', () => {
