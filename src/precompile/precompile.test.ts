@@ -1688,13 +1688,17 @@ describe('a from() subject takes the type of a root other than a resource', () =
       class Row extends base.register(ComponentDto).defineView('Observation') {
         status = this.column('component.first().reportStatus()')
       }
-      return { ComponentDto, Row }
+      class ComponentRow extends base.register(ComponentDto).defineView('Observation.component') {
+        status = this.column('reportStatus()')
+      }
+      return { ComponentDto, Row, ComponentRow }
     })
     const component = { code: { text: 'Systolic' } }
     const observation = { resourceType: 'Observation', status: 'final', code: {}, component: [component] }
-    for (const { ComponentDto, Row } of [engine, precompiled]) {
+    for (const { ComponentDto, Row, ComponentRow } of [engine, precompiled]) {
       expect(outcome(Row, observation)).toEqual({ status: 'final' })
       expect(outcome(ComponentDto, component)).toEqual({ reportStatus: undefined })
+      expect(outcome(ComponentRow, component)).toEqual({ status: undefined })
     }
   })
 })
@@ -1715,6 +1719,16 @@ describe('classes the compiler refuses', () => {
       status = this.column('%resource.status')
     }
     expect(reasons(Row)).toEqual(["the checker reports: Element 'status' is not defined on FHIR.Observation.component"])
+  })
+
+  // `source` is a uri in the group and a choice in the ConceptMap, so its JSON keys differ.
+  it('an element that a DTO root and its owning resource store differently, read from %resource', () => {
+    class GroupDto extends r4.defineDto('ConceptMap.group') {
+      source = this.column('%resource.source')
+    }
+    expect(reasons(GroupDto)).toEqual([
+      "the compiler does not translate 'source', which the focus types define differently",
+    ])
   })
 
   it('an engine with vars', () => {

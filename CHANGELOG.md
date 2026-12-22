@@ -167,11 +167,14 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   `analyzeDto()`, and `fhirpath-check` read `%resource` and `%rootResource` as
   the root element, which is what they hold at runtime. In a view on
   `Observation.component`, `%resource.status` was typed as the Observation's
-  status and was always empty. It now infers `unknown`, is an
-  `unknown-element` error, and is refused by a precompiled build;
-  `%resource.code` is typed as the component's code. Pass what a column needs
-  from the resource as a `callerEnv` value. `defineDto()` columns keep their
-  types, because a call from another expression does read the owning resource
+  status and was empty unless the call passed `env: { resource }`. It now
+  infers `unknown`, is an `unknown-element` error, and is refused by a
+  precompiled build; `%resource.code` is typed as the component's code. A view
+  that reads the resource from the call's `env` declares it with
+  `callerEnv: { resource: { type: 'Observation' } }`. In a `defineDto()` column
+  on a backbone element, `%resource` is typed as the owning resource, which a
+  call from another expression reads, or the element, which `from()` reads. A
+  precompiled build refuses a column that it cannot compile for both
   ([#185](https://github.com/vintasoftware/fhirpath-ts/issues/185)).
 
 ### Fixed

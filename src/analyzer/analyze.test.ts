@@ -1242,18 +1242,17 @@ describe('analyzeSite', () => {
     expect(analyzeSite({ expression: '%badge.label' }, options).map(d => d.code)).toEqual(['unknown-variable'])
   })
 
-  it('leaves %resource unjudged in a DTO column rooted at an element', () => {
-    // The element itself in a view, and the resource around it in a called DTO column.
-    const site = { inputType: 'Patient.contact', dto: true as const }
-    for (const expression of ['%resource.relationship', '%resource.gender', '%rootResource.birthDate']) {
-      expect(analyzeSite({ ...site, expression }, options)).toEqual([])
+  it('reads %resource in a DTO column rooted at an element as the element or the resource around it', () => {
+    // As the CLI does, which also reports a path it cannot check.
+    const codes = (inputType: string, expression: string) =>
+      analyzeSite({ inputType, dto: true, expression }, { ...options, reportUnchecked: true }).map(d => d.code)
+    for (const expression of ['%resource.relationship', '%resource.birthDate', '%rootResource.birthDate']) {
+      expect(codes('Patient.contact', expression)).toEqual([])
     }
-    expect(analyzeSite({ ...site, expression: '%context.birthDate' }, options).map(d => d.code)).toEqual([
-      'unknown-element',
-    ])
-    // A resource root is its own resource either way.
-    const patient = { inputType: 'Patient', dto: true as const, expression: '%resource.status' }
-    expect(analyzeSite(patient, options).map(d => d.code)).toEqual(['unknown-element'])
+    expect(codes('Patient.contact', '%resource.birthdate')).toEqual(['unknown-element'])
+    expect(codes('Patient.contact', '%context.birthDate')).toEqual(['unknown-element'])
+    expect(codes('HumanName', '%resource.birthDate')).toEqual([])
+    expect(codes('Patient', '%resource.status')).toEqual(['unknown-element'])
   })
 
   it('resolves calls into the columns the site file declares', () => {

@@ -14,6 +14,7 @@ import {
   type AnalyzerDiagnostic,
   type DeclaredFunction,
   type DeclaredVariable,
+  dtoResource,
   type EvaluationValueOption,
   type NodeStates,
   type StaticState,
@@ -204,9 +205,7 @@ export function forEachDtoExpression(
   }
   const analyze = (member: string, expression: string, column?: ColumnSpec, root: string = definition.fhirType) => {
     const inputType = context.inputType ?? root
-    // A view only projects JSON, which is its own `%resource`. A DTO column is
-    // also called at an element inside a resource, so it keeps the types a
-    // declared root gives.
+    // A view only projects JSON, which is its own `%resource`.
     const subject = { types: [inputType].flat(), single: true }
     return visit({
       member,
@@ -216,7 +215,9 @@ export function forEachDtoExpression(
         ...context,
         inputType,
         variables: {
-          ...(definition.kind === 'view' && { resource: subject, rootResource: subject }),
+          ...(definition.kind === 'view'
+            ? { resource: subject, rootResource: subject }
+            : dtoResource(context.model, inputType)),
           ...callerNames,
           ...context.variables,
           ...declared,

@@ -330,14 +330,16 @@ export function analyzeSite(
     options?.model?.resolveType(site.inputType) === undefined
       ? undefined
       : site.inputType
-  // `%resource` is the subject itself in a view, and the resource around the
-  // element in a called DTO column. The site does not say which one it is in.
-  const openResource = site.dto === true && inputType !== undefined && !isResourceType(options?.model, inputType)
   const merged: AnalyzeOptions = {
     ...options,
     ...(inputType !== undefined && { inputType }),
     functions: declared,
-    variables: { ...(openResource && { resource: {}, rootResource: {} }), ...variables },
+    // A site does not say whether it is in a DTO or a view. The types a DTO
+    // gives `%resource` include the root, which is all a view gives it.
+    variables: {
+      ...(site.dto === true && inputType !== undefined && dtoResource(options?.model, inputType)),
+      ...variables,
+    },
   }
   const diagnostics = analyzeExpression(site.expression, merged).filter(
     diagnostic => site.openFunctions !== true || diagnostic.code !== 'unknown-function'
@@ -385,9 +387,27 @@ export function analyzeSite(
   })
 }
 
-function isResourceType(model: ModelProvider | undefined, type: string): boolean {
-  const canonical = model?.resolveType(type)
-  return canonical !== undefined && model?.isSubtypeOf(canonical, `${model.namespace}.Resource`) === true
+/** The resource a canonical type's path starts with: `FHIR.Observation` for `FHIR.Observation.component`. */
+function owningResource(model: ModelProvider, type: string): string | undefined {
+  const owner = model.resolveType(type.slice(model.namespace.length + 1).split('.')[0] as string)
+  return owner !== undefined && model.isSubtypeOf(owner, `${model.namespace}.Resource`) ? owner : undefined
+}
+
+/**
+ * `%resource` in a `defineDto()` column on a backbone element: the resource
+ * around the element when another expression calls the column, and the element
+ * itself when `from()` projects its JSON. Any other root keeps the built-in
+ * `%resource`.
+ */
+export function dtoResource(
+  model: ModelProvider | undefined,
+  root: string | readonly string[]
+): Record<string, DeclaredVariable> {
+  const types = [root].flat().map(type => model?.resolveType(type) ?? type)
+  const owners = types.flatMap(type => (model && owningResource(model, type)) ?? [])
+  return owners.length === types.length
+    ? { resource: { types: [...new Set([...owners, ...types])], single: true } }
+    : {}
 }
 
 /** Recreate strict evaluation's vars prefix without flattening away engine/default insertion order. */
@@ -632,10 +652,7 @@ class Analyzer {
     const resource = `${model.namespace}.Resource`
     if (types.every(type => model.isSubtypeOf(type, resource))) return this.rootState()
     if (name === 'rootResource') return singleState(undefined)
-    const owners = types.map(type => {
-      const owner = model.resolveType(type.slice(model.namespace.length + 1).split('.')[0] as string)
-      return owner !== undefined && model.isSubtypeOf(owner, resource) ? owner : undefined
-    })
+    const owners = types.map(type => owningResource(model, type))
     return owners.every(owner => owner !== undefined) ? singleState([...new Set(owners)]) : singleState(undefined)
   }
 

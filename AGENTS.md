@@ -409,11 +409,14 @@ together:
 - `filter()`, `project()`, `checkConstraints()`, and DTO `from()` take JSON
   only.
 - A view only projects JSON, so its `%resource` and `%rootResource` are typed as
-  its root: `forEachDtoExpression` declares them for the analyzer and the
+  its root. A `defineDto()` column on a backbone element reads the owning
+  resource in a call and the element itself in `from()`, so its `%resource` is
+  typed as either (`dtoResource`). With the owner alone, the precompiler reads
+  an element both have, such as `ConceptMap.group`'s `source`, by the owner's
+  JSON keys. `forEachDtoExpression` declares these for the analyzer and the
   precompiler, and `EngineColumnContext` for the types, both under every other
-  declaration. A `defineDto()` column keeps the declared-root types, because a
-  call reads its caller's `%resource`. A source site does not say which of the
-  two it is in, so `analyzeSite` leaves both names untyped there.
+  declaration. A source site does not say which of the two it is in, so
+  `analyzeSite` reads a view's `%resource` as a DTO's.
 
 ## SDC scoring and the Smart Forms adapter
 

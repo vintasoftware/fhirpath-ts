@@ -2033,6 +2033,33 @@ describe('%resource in a class rooted at an element', () => {
     expect(ComponentRow.from(component, { env: { resource: weighed } })).toEqual({ status: weighed.status })
   })
 
+  it('has no type when the class only names it as a caller value', () => {
+    // The caller's Questionnaire has a Narrative as `text`, and the item a string.
+    class ItemRow extends r4.defineView('Questionnaire.item', { callerEnv: ['%resource'] }) {
+      text = this.column('%resource.text')
+      own = this.column('%rootResource.text')
+    }
+    class ItemDto extends r4.defineDto('Questionnaire.item', { callerEnv: ['resource'] }) {
+      text = this.column('%resource.text')
+    }
+    expectTypeOf(new ItemRow().text).toEqualTypeOf<unknown>()
+    expectTypeOf(new ItemRow().own).toEqualTypeOf<string | undefined>()
+    expectTypeOf(new ItemDto().text).toEqualTypeOf<unknown>()
+    expect(analyzeDto(ItemRow)).toEqual([])
+    expect(analyzeDto(ItemDto)).toEqual([])
+  })
+
+  it('is the element or the resource around it in a DTO', () => {
+    class LocationDto extends r4.defineDto('Encounter.location') {
+      state = this.column('%resource.status')
+      typo = this.column('%resource.statuss')
+    }
+    // 'arrived' is a status of the Encounter, and 'active' one of its location.
+    expectTypeOf<'arrived' | 'active'>().toExtend<LocationDto['state']>()
+    expect(LocationDto.from({ location: {}, status: 'active' })).toEqual({ state: 'active', typo: undefined })
+    expect(analyzeDto(LocationDto).map(f => [f.member, f.code])).toEqual([['typo', 'unknown-element']])
+  })
+
   it('is the resource around the element in a called DTO column', () => {
     class ComponentDto extends r4.defineDto('Observation.component') {
       reportStatus = this.column('%resource.status')
