@@ -13,7 +13,13 @@ import { resolve } from 'node:path'
 import { XMLParser } from 'fast-xml-parser'
 
 import type { OfficialGroup, OfficialTest } from '../src/testing/official-harness.ts'
-import { fetchText, readUpstreamManifest, testDataFile, writePlainJson } from './test-corpus-utils.ts'
+import {
+  fetchText,
+  readUpstreamManifest,
+  resolveContainedFile,
+  testDataFile,
+  writePlainJson,
+} from './test-corpus-utils.ts'
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -51,6 +57,7 @@ async function fetchSuite(release: 'r4' | 'r5'): Promise<void> {
 
 function convert(release: 'r4' | 'r5'): void {
   const directory = testDataFile('official', release)
+  const fixturesDir = resolve(directory, 'fixtures')
   const xml = readFileSync(resolve(directory, `tests-fhir-${release}.xml`), 'utf8')
   const document = parser.parse(xml) as { tests: { group: unknown } }
   const groups: OfficialGroup[] = []
@@ -77,7 +84,12 @@ function convert(release: 'r4' | 'r5'): void {
         outputs: [],
       }
       if (testNode['@_inputfile'] !== undefined) {
-        test.inputfile = String(testNode['@_inputfile'])
+        const inputfile = String(testNode['@_inputfile'])
+        resolveContainedFile(fixturesDir, inputfile, {
+          extensions: ['.xml', '.json'],
+          label: `official ${release} inputfile`,
+        })
+        test.inputfile = inputfile
       }
       if (testNode['@_predicate'] === 'true') {
         test.predicate = true

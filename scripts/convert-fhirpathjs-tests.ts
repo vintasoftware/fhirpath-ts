@@ -18,7 +18,7 @@ import yaml from 'js-yaml'
 
 import type { CorpusFile, CorpusTest } from '../src/testing/fhirpathjs-harness.ts'
 import { formatGeneratedJson } from './format-generated.ts'
-import { readUpstreamManifest, testDataFile, withGitHubArchive } from './test-corpus-utils.ts'
+import { readUpstreamManifest, resolveContainedFile, testDataFile, withGitHubArchive } from './test-corpus-utils.ts'
 
 async function writeFormattedJsonText(path: string, jsonText: string): Promise<void> {
   writeFileSync(path, await formatGeneratedJson(jsonText))
@@ -97,7 +97,11 @@ function convertCasesDirectory(casesDir: string, onlyFiles?: readonly string[]):
 
   const corpus: Record<string, CorpusFile> = {}
   for (const file of files) {
-    const doc = (yaml.load(readFileSync(join(casesDir, file), 'utf8')) ?? {}) as RawYamlDoc
+    const filePath = resolveContainedFile(casesDir, file, {
+      extensions: ['.yaml'],
+      label: 'YAML case file',
+    })
+    const doc = (yaml.load(readFileSync(filePath, 'utf8')) ?? {}) as RawYamlDoc
     corpus[file] = sortKeys({
       subject: doc.subject ?? null,
       tests: flattenTests(doc.tests),
@@ -112,6 +116,11 @@ function collectReferencedR4Resources(corpora: Record<string, CorpusFile>[]): st
     for (const data of Object.values(corpus)) {
       for (const test of data.tests) {
         if (test.inputfile !== undefined && (test.model === undefined || test.model === 'r4')) {
+          if (typeof test.inputfile !== 'string') {
+            throw new Error(
+              `Invalid R4 fixture inputfile ${JSON.stringify(test.inputfile)}: expected a non-empty plain file name`
+            )
+          }
           names.add(test.inputfile)
         }
       }
@@ -121,6 +130,18 @@ function collectReferencedR4Resources(corpora: Record<string, CorpusFile>[]): st
 }
 
 async function syncResources(sourceDir: string, names: string[], destDir: string): Promise<void> {
+  const entries = names.map(name => ({
+    name,
+    srcPath: resolveContainedFile(sourceDir, name, {
+      extensions: ['.json'],
+      label: 'R4 fixture inputfile',
+    }),
+    destPath: resolveContainedFile(destDir, name, {
+      extensions: ['.json'],
+      label: 'R4 fixture inputfile',
+    }),
+  }))
+
   mkdirSync(destDir, { recursive: true })
   const wanted = new Set(names)
   for (const existing of readdirSync(destDir)) {
@@ -128,14 +149,13 @@ async function syncResources(sourceDir: string, names: string[], destDir: string
       rmSync(join(destDir, existing))
     }
   }
-  for (const name of names) {
-    const srcPath = join(sourceDir, name)
+  for (const { name, srcPath, destPath } of entries) {
     if (!existsSync(srcPath)) {
       throw new Error(`Referenced R4 fixture ${name} not found in ${sourceDir}`)
     }
     const raw = readFileSync(srcPath, 'utf8')
     JSON.parse(raw)
-    await writeFormattedJsonText(join(destDir, name), raw)
+    await writeFormattedJsonText(destPath, raw)
   }
 }
 

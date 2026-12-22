@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 export interface UpstreamManifest {
   spec: {
@@ -31,6 +31,70 @@ export const REPO_ROOT = resolve(import.meta.dirname, '..')
 
 export function testDataFile(...segments: string[]): string {
   return resolve(REPO_ROOT, 'test-data', ...segments)
+}
+
+const PLAIN_FILENAME_RE = /^[A-Za-z0-9._-]+$/
+
+function isStrictlyInside(baseDir: string, targetPath: string): boolean {
+  const rel = relative(baseDir, targetPath)
+  return (
+    rel !== '' &&
+    rel !== '.' &&
+    rel !== '..' &&
+    !rel.startsWith(`..${sep}`) &&
+    !rel.includes('/') &&
+    !rel.includes('\\') &&
+    !isAbsolute(rel)
+  )
+}
+
+export interface ContainedFileOptions {
+  extensions: readonly string[]
+  label?: string
+}
+
+/**
+ * Validates an upstream-supplied file name and resolves it directly inside
+ * `baseDir`. Rejects non-plain names, leading dots, path separators, `..`,
+ * disallowed extensions, symbolic links, and any path that escapes `baseDir`.
+ */
+export function resolveContainedFile(baseDir: string, name: unknown, options: ContainedFileOptions): string {
+  const label = options.label ?? 'file name'
+  if (typeof name !== 'string' || name.length === 0) {
+    throw new Error(`Invalid ${label} ${JSON.stringify(name)}: expected a non-empty plain file name`)
+  }
+  const hasAllowedExtension = options.extensions.some(ext => name.endsWith(ext) && name.length > ext.length)
+  if (
+    !PLAIN_FILENAME_RE.test(name) ||
+    name.startsWith('.') ||
+    name.includes('..') ||
+    name.includes('/') ||
+    name.includes('\\') ||
+    !hasAllowedExtension
+  ) {
+    throw new Error(
+      `Invalid ${label} ${JSON.stringify(name)}: must be a plain file name ending in ${options.extensions.join(' or ')} without path separators or ".."`
+    )
+  }
+  const resolvedBase = resolve(baseDir)
+  const resolvedTarget = resolve(resolvedBase, name)
+  if (!isStrictlyInside(resolvedBase, resolvedTarget)) {
+    throw new Error(`Invalid ${label} ${JSON.stringify(name)}: resolved path escapes ${resolvedBase}`)
+  }
+  const targetStat = lstatSync(resolvedTarget, { throwIfNoEntry: false })
+  if (targetStat !== undefined) {
+    if (targetStat.isSymbolicLink()) {
+      throw new Error(`Invalid ${label} ${JSON.stringify(name)}: symbolic links are not allowed`)
+    }
+    if (existsSync(resolvedBase)) {
+      const realBase = realpathSync(resolvedBase)
+      const realTarget = realpathSync(resolvedTarget)
+      if (!isStrictlyInside(realBase, realTarget)) {
+        throw new Error(`Invalid ${label} ${JSON.stringify(name)}: real path escapes ${realBase}`)
+      }
+    }
+  }
+  return resolvedTarget
 }
 
 export function readUpstreamManifest(): UpstreamManifest {
