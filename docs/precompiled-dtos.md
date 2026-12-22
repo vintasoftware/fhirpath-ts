@@ -214,8 +214,8 @@ columns it calls, that:
 A call from a class with the column's root, or a root FHIR derives from it,
 compiles: a `Resource` DTO's `%resource.id` runs on a `Patient` view.
 
-In a class on a backbone element, such as `Observation.component`, `%resource`
-is the component in `from()` and the Observation in a call from an Observation
+In a DTO on a backbone element, such as `Observation.component`, `%resource` is
+the component in `from()` and the Observation in a call from an Observation
 view. A build refuses what the two types would read differently, such as
 `%resource.tag()` for a column of an `Observation` DTO. Write
 `%resource.ofType(Observation).tag()`.

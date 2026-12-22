@@ -335,7 +335,12 @@ export function analyzeSite(
     ...options,
     ...(inputType !== undefined && { inputType }),
     functions: declared,
-    ...(variables !== undefined && { variables }),
+    // A site does not say whether it is in a DTO or a view. The types a DTO
+    // gives `%resource` include the root, which is all a view gives it.
+    variables: {
+      ...(site.dto === true && inputType !== undefined && dtoResource(options?.model, inputType)),
+      ...variables,
+    },
   }
   const diagnostics = analyzeExpression(site.expression, merged).filter(
     diagnostic => site.openFunctions !== true || diagnostic.code !== 'unknown-function'
@@ -382,6 +387,34 @@ export function analyzeSite(
     }
     return diagnostic.name !== undefined && nearestName(diagnostic.name, columns) !== undefined
   })
+}
+
+/** The resource a canonical type's path starts with: `FHIR.Observation` for `FHIR.Observation.component`. */
+function owningResource(model: ModelProvider, type: string): string | undefined {
+  const owner = model.resolveType(type.slice(model.namespace.length + 1).split('.')[0] as string)
+  return owner !== undefined && model.isSubtypeOf(owner, `${model.namespace}.Resource`) ? owner : undefined
+}
+
+/**
+ * `%resource` in a `defineDto()` column on a backbone element: the JSON a class
+ * projects, which is the element itself or, when another class calls the
+ * column, the resource or an element around it. Any other root keeps the
+ * built-in `%resource`.
+ */
+export function dtoResource(
+  model: ModelProvider | undefined,
+  root: string | readonly string[]
+): Record<string, DeclaredVariable> {
+  const types = [root].flat().map(type => model?.resolveType(type) ?? type)
+  return model !== undefined && types.every(type => owningResource(model, type) !== undefined)
+    ? { resource: { types: [...new Set(types.flatMap(pathTypes))], single: true } }
+    : {}
+}
+
+/** Each type on a canonical type's path: `FHIR.A`, `FHIR.A.b`, and `FHIR.A.b.c` for `FHIR.A.b.c`. */
+function pathTypes(type: string): string[] {
+  const names = type.split('.')
+  return names.slice(1).map((_, index) => names.slice(0, index + 2).join('.'))
 }
 
 /** Recreate strict evaluation's vars prefix without flattening away engine/default insertion order. */
@@ -632,10 +665,7 @@ class Analyzer {
     const resource = `${model.namespace}.Resource`
     if (types.every(type => model.isSubtypeOf(type, resource))) return this.rootState()
     if (name === 'rootResource') return singleState(undefined)
-    const owners = types.map(type => {
-      const owner = model.resolveType(type.slice(model.namespace.length + 1).split('.')[0] as string)
-      return owner !== undefined && model.isSubtypeOf(owner, resource) ? owner : undefined
-    })
+    const owners = types.map(type => owningResource(model, type))
     return owners.every(owner => owner !== undefined) ? singleState([...new Set(owners)]) : singleState(undefined)
   }
 

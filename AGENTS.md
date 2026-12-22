@@ -428,6 +428,16 @@ together:
   the runtime owner types through `AnalyzerRoot.resources`.
 - `filter()`, `project()`, `checkConstraints()`, and DTO `from()` take JSON
   only.
+- A view only projects JSON, so its `%resource` and `%rootResource` are typed as
+  its root. A `defineDto()` column on a backbone element reads the element
+  itself in `from()`, and in a call what the calling class projects: the
+  resource or an element around it. Its `%resource` is typed as every type on
+  the root's path (`dtoResource`). With the resource alone, the precompiler
+  reads an element several of them have, such as `ConceptMap.group`'s `source`,
+  by the resource's JSON keys. `forEachDtoExpression` declares these for the
+  analyzer and the precompiler, and `EngineColumnContext` for the types, both
+  under every other declaration. A source site does not say which of the two it
+  is in, so `analyzeSite` reads a view's `%resource` as a DTO's.
 
 ## SDC scoring and the Smart Forms adapter
 
@@ -664,6 +674,11 @@ engine is in the output.
   throws `Unsupported`. Do not add a rule that guesses a type or falls back at
   run time: a wrong column would differ from the engine only in a production
   build.
+- `choiceOfType` reads a choice element that only some focus types have when the
+  types are on one path (`onOnePath`), as a DTO's `%resource` holds. Do not
+  widen this to other mixes: a type may stand for resources that only the data
+  names, store another element under the same JSON key, or have elements the
+  model does not give, and each wider rule returned rows the engine does not.
 - A date, dateTime, time, and Quantity stay their JSON values. They pass
   through, and every operation that would compare or compute with one is
   refused, because the engine does that with its own classes (precision,

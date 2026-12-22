@@ -240,6 +240,14 @@ type CallerEnvTypes<Options> =
       : Declared
     : never
 
+/** The names a literal `callerEnv` list gives without a type, which hide the built-in variables. */
+export type ListedCallerEnv<Options> =
+  OptionField<Options, 'callerEnv'> extends readonly (infer Name extends string)[]
+    ? string extends Name
+      ? EmptyFhirpathTypeContext
+      : { [Key in Name]: unknown }
+    : EmptyFhirpathTypeContext
+
 /**
  * What a DTO's columns see: its own `env` and `vars`, the declared caller
  * environment, and the row variables `project()` binds. Runtime precedence is

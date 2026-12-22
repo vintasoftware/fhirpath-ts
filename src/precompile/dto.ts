@@ -479,19 +479,6 @@ export class DtoCompiler {
       }
       variables = next
     }
-    // In `from()` on a backbone root, `%resource` is the subject. A call from a
-    // view on the resource that holds the element gives the column that resource,
-    // the only type the checker gives it, so the column may read either.
-    const subject = model?.resolveType(definition.fhirType)
-    const holder = externalTypes('resource', options)
-    if (
-      subject !== undefined &&
-      holder !== undefined &&
-      !holder.includes(subject) &&
-      variables?.['resource'] === undefined
-    ) {
-      variables = { ...variables, resource: { types: [...holder, subject], single: true } }
-    }
     let functions = options.functions
     if (functions !== undefined) {
       const next: Record<string, DeclaredFunction> = { ...functions }
