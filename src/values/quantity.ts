@@ -11,6 +11,7 @@ import {
   convertUnitValue,
   isSpecialUnit,
   sameDimensions,
+  usesUnitAtom,
 } from './ucum.ts'
 
 /**
@@ -35,31 +36,45 @@ const FHIR_QUANTITY_TYPES: ReadonlySet<string> = new Set(FHIR_QUANTITY_TYPE_NAME
  * calendar values. Year and month UCUM forms are equivalent only.
  */
 interface CalendarUnit {
-  plural: string
-  family: 'month' | 'second'
-  factor: string
-  ucum: string
-  exact: boolean
+  readonly plural: string
+  readonly family: 'month' | 'second'
+  readonly factor: Decimal
+  /** Spec conversion factor in seconds (1 year = 365 days, 1 month = 30 days) for explicit toQuantity(). */
+  readonly seconds: Decimal
+  readonly ucum: string
   /** FHIR's FHIRPath page maps a FHIR Quantity with this UCUM code to this keyword. */
-  fhirMapped: boolean
+  readonly fhirMapped: boolean
 }
 
+function calendarUnit(
+  plural: string,
+  family: 'month' | 'second',
+  factor: string,
+  ucum: string,
+  fhirMapped: boolean,
+  seconds = factor
+): CalendarUnit {
+  return {
+    plural,
+    family,
+    factor: Decimal.fromString(factor) as Decimal,
+    seconds: Decimal.fromString(seconds) as Decimal,
+    ucum,
+    fhirMapped,
+  }
+}
+
+const DECIMAL_ONE = new Decimal(1n, 0)
+
 const CALENDAR_UNITS: Readonly<Record<string, CalendarUnit>> = {
-  year: { plural: 'years', family: 'month', factor: '12', ucum: 'a', exact: false, fhirMapped: true },
-  month: { plural: 'months', family: 'month', factor: '1', ucum: 'mo', exact: false, fhirMapped: true },
-  week: { plural: 'weeks', family: 'second', factor: '604800', ucum: 'wk', exact: true, fhirMapped: false },
-  day: { plural: 'days', family: 'second', factor: '86400', ucum: 'd', exact: true, fhirMapped: true },
-  hour: { plural: 'hours', family: 'second', factor: '3600', ucum: 'h', exact: true, fhirMapped: true },
-  minute: { plural: 'minutes', family: 'second', factor: '60', ucum: 'min', exact: true, fhirMapped: true },
-  second: { plural: 'seconds', family: 'second', factor: '1', ucum: 's', exact: true, fhirMapped: true },
-  millisecond: {
-    plural: 'milliseconds',
-    family: 'second',
-    factor: '0.001',
-    ucum: 'ms',
-    exact: true,
-    fhirMapped: false,
-  },
+  year: calendarUnit('years', 'month', '12', 'a', true, '31536000'),
+  month: calendarUnit('months', 'month', '1', 'mo', true, '2592000'),
+  week: calendarUnit('weeks', 'second', '604800', 'wk', false),
+  day: calendarUnit('days', 'second', '86400', 'd', true),
+  hour: calendarUnit('hours', 'second', '3600', 'h', true),
+  minute: calendarUnit('minutes', 'second', '60', 'min', true),
+  second: calendarUnit('seconds', 'second', '1', 's', true),
+  millisecond: calendarUnit('milliseconds', 'second', '0.001', 'ms', false),
 }
 
 const CALENDAR_UNIT_ENTRIES = Object.entries(CALENDAR_UNITS)
@@ -74,27 +89,9 @@ const SINGULAR_CALENDAR_UNITS: Readonly<Record<string, string>> = Object.fromEnt
   CALENDAR_UNIT_ENTRIES.map(([singular, unit]) => [unit.plural, singular])
 )
 
-/** Year/month family, factor in months. */
-const MONTH_FAMILY: Readonly<Record<string, string>> = Object.fromEntries(
-  CALENDAR_UNIT_ENTRIES.filter(([, unit]) => unit.family === 'month').map(([singular, unit]) => [singular, unit.factor])
-)
-
-/** Week-and-below family, factor in seconds (all exact). */
-const SECOND_FAMILY: Readonly<Record<string, string>> = Object.fromEntries(
-  CALENDAR_UNIT_ENTRIES.filter(([, unit]) => unit.family === 'second').map(([singular, unit]) => [
-    singular,
-    unit.factor,
-  ])
-)
-
-/** Calendar words that equal their UCUM twin (week and below). */
-const CALENDAR_TO_UCUM_EXACT: Readonly<Record<string, string>> = Object.fromEntries(
-  CALENDAR_UNIT_ENTRIES.filter(([, unit]) => unit.exact).map(([singular, unit]) => [singular, unit.ucum])
-)
-
-/** Every calendar word to its UCUM twin (equivalence-only for year/month). */
-const CALENDAR_TO_UCUM_LOOSE: Readonly<Record<string, string>> = Object.fromEntries(
-  CALENDAR_UNIT_ENTRIES.map(([singular, unit]) => [singular, unit.ucum])
+/** UCUM time codes that do not align with calendar durations in `+` / `-` (`a`, `mo`). */
+const INEXACT_UCUM_TIME: ReadonlySet<string> = new Set(
+  CALENDAR_UNIT_ENTRIES.filter(([, unit]) => unit.family === 'month').map(([, unit]) => unit.ucum)
 )
 
 /**
@@ -214,18 +211,8 @@ export function normalizeCalendarUnit(unit: string): string {
   return SINGULAR_CALENDAR_UNITS[unit] ?? unit
 }
 
-function calendarFamily(unit: string): { family: 'month' | 'second'; factor: Decimal } | undefined {
-  const singular = normalizeCalendarUnit(unit)
-  const monthFactor = MONTH_FAMILY[singular]
-  if (monthFactor !== undefined) {
-    return { family: 'month', factor: Decimal.fromString(monthFactor) as Decimal }
-  }
-  const secondFactor = SECOND_FAMILY[singular]
-  if (secondFactor !== undefined) {
-    return { family: 'second', factor: Decimal.fromString(secondFactor) as Decimal }
-  }
-  /* v8 ignore next 2 -- the lexer only produces the units above */
-  return undefined
+function calendarUnitOf(unit: string): CalendarUnit | undefined {
+  return CALENDAR_UNITS[normalizeCalendarUnit(unit)]
 }
 
 /**
@@ -235,20 +222,20 @@ function calendarFamily(unit: string): { family: 'month' | 'second'; factor: Dec
  */
 export function compareQuantities(a: QuantityValue, b: QuantityValue): -1 | 0 | 1 | undefined {
   if (a.calendar && b.calendar) {
-    const familyA = calendarFamily(a.unit)
-    const familyB = calendarFamily(b.unit)
-    if (!(familyA && familyB) || familyA.family !== familyB.family) {
+    const unitA = calendarUnitOf(a.unit)
+    const unitB = calendarUnitOf(b.unit)
+    if (!(unitA && unitB) || unitA.family !== unitB.family) {
       return undefined
     }
-    return a.value.multiply(familyA.factor).compare(b.value.multiply(familyB.factor))
+    return a.value.multiply(unitA.factor).compare(b.value.multiply(unitB.factor))
   }
   if (a.calendar || b.calendar) {
     const [calendar, ucum] = a.calendar ? [a, b] : [b, a]
-    const exactTwin = CALENDAR_TO_UCUM_EXACT[normalizeCalendarUnit(calendar.unit)]
-    if (exactTwin === undefined) {
+    const unit = calendarUnitOf(calendar.unit)
+    if (unit?.family !== 'second') {
       return undefined
     }
-    const comparison = compareUcum({ ...calendar, unit: exactTwin, calendar: false }, ucum)
+    const comparison = compareUcum({ ...calendar, unit: unit.ucum, calendar: false }, ucum)
     return comparison === undefined ? undefined : a.calendar ? comparison : (-comparison as -1 | 0 | 1)
   }
   return compareUcum(a, b)
@@ -261,14 +248,12 @@ export function compareQuantities(a: QuantityValue, b: QuantityValue): -1 | 0 | 
  */
 export function quantityEqualityKey(quantity: QuantityValue): string {
   if (quantity.calendar) {
-    const singular = normalizeCalendarUnit(quantity.unit)
-    const months = MONTH_FAMILY[singular]
-    if (months !== undefined) {
-      return `M${decimalKey(quantity.value.multiply(Decimal.fromString(months) as Decimal))}`
+    const unit = calendarUnitOf(quantity.unit) as CalendarUnit
+    if (unit.family === 'month') {
+      return `M${decimalKey(quantity.value.multiply(unit.factor))}`
     }
-    // Every calendar word below a month has an exact twin.
-    const twin = CALENDAR_TO_UCUM_EXACT[singular] as string
-    return quantityEqualityKey({ value: quantity.value, unit: twin, calendar: false })
+    // Every calendar word below a month has an exact UCUM twin.
+    return quantityEqualityKey({ value: quantity.value, unit: unit.ucum, calendar: false })
   }
   const canonical = canonicalizeUnit(quantity.unit)
   if (canonical === undefined) {
@@ -354,7 +339,7 @@ export function calendarWordFor(quantity: QuantityValue): string {
   if (unit === undefined) {
     return quantity.unit
   }
-  return quantity.value.abs().equals(new Decimal(1n, 0)) ? singular : unit.plural
+  return quantity.value.abs().equals(DECIMAL_ONE) ? singular : unit.plural
 }
 
 /**
@@ -376,35 +361,30 @@ export function addQuantities(a: QuantityValue, b: QuantityValue, sign: 1 | -1 =
   return withCalendarWord({ value, unit: aligned.unit, calendar: aligned.calendar })
 }
 
-/** A calendar duration as its loose UCUM twin (`1 year` → `1 'a'`); UCUM passes through. */
-export function calendarToUcumLoose(quantity: QuantityValue): QuantityValue {
-  return asUcum(quantity)
-}
-
 function asUcum(quantity: QuantityValue): QuantityValue {
   if (!quantity.calendar) {
     return quantity
   }
-  const twin = CALENDAR_TO_UCUM_LOOSE[normalizeCalendarUnit(quantity.unit)]
+  const unit = calendarUnitOf(quantity.unit)
   /* v8 ignore next 3 -- every calendar word has a loose twin */
-  if (twin === undefined) {
+  if (unit === undefined) {
     return quantity
   }
-  return { ...quantity, unit: twin, calendar: false }
+  return { ...quantity, unit: unit.ucum, calendar: false }
 }
 
 /** True for `year`/`days`/... — never for UCUM codes like `wk` or `mo`. */
 function isCalendarWord(unit: string): boolean {
-  const singular = normalizeCalendarUnit(unit)
-  return MONTH_FAMILY[singular] !== undefined || SECOND_FAMILY[singular] !== undefined
+  return calendarUnitOf(unit) !== undefined
 }
 
 /**
  * Convert to another unit. UCUM↔UCUM converts through base dimensions; calendar
- * words convert within their family (`12 months` → `1 year`, `1 week` → `7 days`),
- * and week-and-below calendar words cross into UCUM through their exact twins
- * (`1 'wk'` → `7 days`). Year and month never convert to definite UCUM durations.
- * Undefined when no exact conversion exists.
+ * words convert within their family (`12 months` → `1 year`, `1 week` → `7 days`)
+ * and across year/month ↔ day/time via the spec conversion table (1 year = 365 days,
+ * 1 month = 30 days), and week-and-below calendar words cross into UCUM through
+ * their exact twins (`1 'wk'` → `7 days`). Calendar year/month never convert
+ * directly to UCUM units. Undefined when no conversion exists.
  */
 export function convertQuantity(quantity: QuantityValue, targetUnit: string): QuantityValue | undefined {
   if (quantity.unit === targetUnit && !quantity.calendar === !isCalendarWord(targetUnit)) {
@@ -427,31 +407,31 @@ function convertCalendar(
   targetUnit: string,
   targetIsCalendar: boolean
 ): QuantityValue | undefined {
-  const sourceFamily = quantity.calendar ? calendarFamily(quantity.unit) : undefined
-  const targetFamily = targetIsCalendar ? calendarFamily(normalizeCalendarUnit(targetUnit)) : undefined
+  const sourceUnit = quantity.calendar ? calendarUnitOf(quantity.unit) : undefined
+  const target = targetIsCalendar ? calendarUnitOf(targetUnit) : undefined
   if (quantity.calendar && targetIsCalendar) {
-    if (!(sourceFamily && targetFamily) || sourceFamily.family !== targetFamily.family) {
+    if (!(sourceUnit && target)) {
+      /* v8 ignore next 2 -- both sides are calendar words */
       return undefined
     }
-    const converted = quantity.value.multiply(sourceFamily.factor).divide(targetFamily.factor)
+    const [sourceFactor, targetFactor] =
+      sourceUnit.family === target.family ? [sourceUnit.factor, target.factor] : [sourceUnit.seconds, target.seconds]
+    const converted = quantity.value.multiply(sourceFactor).divide(targetFactor)
     return converted === undefined ? undefined : { value: converted, unit: targetUnit, calendar: true }
   }
   if (quantity.calendar) {
     // Calendar → UCUM: only week-and-below are definite; year/month stay calendar-only.
-    if (sourceFamily?.family !== 'second') {
+    if (sourceUnit?.family !== 'second') {
       return undefined
     }
-    const twin = CALENDAR_TO_UCUM_EXACT[normalizeCalendarUnit(quantity.unit)] as string
-    return convertQuantity({ value: quantity.value, unit: twin, calendar: false }, targetUnit)
+    return convertQuantity({ value: quantity.value, unit: sourceUnit.ucum, calendar: false }, targetUnit)
   }
   // UCUM → calendar word: cross through seconds; year/month targets are indefinite.
-  if (targetFamily?.family !== 'second') {
+  if (target?.family !== 'second') {
     return undefined
   }
   const source = canonicalizeUnit(quantity.unit)
-  const secondsPerTarget = canonicalizeUnit(
-    CALENDAR_TO_UCUM_EXACT[normalizeCalendarUnit(targetUnit)] as string
-  ) as NonNullable<ReturnType<typeof canonicalizeUnit>>
+  const secondsPerTarget = canonicalizeUnit(target.ucum) as NonNullable<ReturnType<typeof canonicalizeUnit>>
   if (!(source && sameDimensions(source, secondsPerTarget))) {
     return undefined
   }
@@ -474,23 +454,34 @@ export function alignQuantities(
     return { left: a.value, right: b.value, unit: a.unit, calendar: a.calendar }
   }
   if (a.calendar && b.calendar) {
-    const familyA = calendarFamily(a.unit)
-    const familyB = calendarFamily(b.unit)
-    if (!(familyA && familyB) || familyA.family !== familyB.family) {
+    const unitA = calendarUnitOf(a.unit)
+    const unitB = calendarUnitOf(b.unit)
+    if (!(unitA && unitB) || unitA.family !== unitB.family) {
       return undefined
     }
-    const smaller = familyA.factor.compare(familyB.factor) <= 0 ? a : b
-    const factor = calendarFamily(smaller.unit)?.factor as Decimal
+    const [smaller, factor] = unitA.factor.compare(unitB.factor) <= 0 ? [a, unitA.factor] : [b, unitB.factor]
     return {
-      left: a.value.multiply(familyA.factor).divide(factor) as Decimal,
-      right: b.value.multiply(familyB.factor).divide(factor) as Decimal,
+      left: a.value.multiply(unitA.factor).divide(factor) as Decimal,
+      right: b.value.multiply(unitB.factor).divide(factor) as Decimal,
       unit: normalizeCalendarUnit(smaller.unit),
       calendar: true,
     }
   }
   if (a.calendar || b.calendar) {
-    const exactA = a.calendar ? CALENDAR_TO_UCUM_EXACT[normalizeCalendarUnit(a.unit)] : a.unit
-    const exactB = b.calendar ? CALENDAR_TO_UCUM_EXACT[normalizeCalendarUnit(b.unit)] : b.unit
+    // Spec "+ (addition)": quantity addition with month or year units requires explicit conversion.
+    const ucum = a.calendar ? b : a
+    if (usesUnitAtom(ucum.unit, INEXACT_UCUM_TIME)) {
+      return undefined
+    }
+    const exactUnit = (quantity: QuantityValue): string | undefined => {
+      if (!quantity.calendar) {
+        return quantity.unit
+      }
+      const unit = calendarUnitOf(quantity.unit)
+      return unit?.family === 'second' ? unit.ucum : undefined
+    }
+    const exactA = exactUnit(a)
+    const exactB = exactUnit(b)
     if (exactA === undefined || exactB === undefined) {
       return undefined
     }

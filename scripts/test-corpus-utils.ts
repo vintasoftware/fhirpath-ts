@@ -54,6 +54,41 @@ export interface ContainedFileOptions {
 }
 
 /**
+ * Resolves a corpus directory at `root/...segments` and requires its real path
+ * to equal `join(realpathSync(root), ...segments)` so neither the directory nor
+ * any intermediate segment under `root` can be a symbolic link.
+ */
+export function resolveContainedDir(root: string, ...segments: string[]): string {
+  if (
+    segments.length === 0 ||
+    segments.some(segment => segment.length === 0 || segment === '.' || segment === '..' || /[\\/]/.test(segment))
+  ) {
+    throw new Error(`Invalid corpus directory segments ${JSON.stringify(segments)}: expected plain path segments`)
+  }
+  const resolvedRoot = resolve(root)
+  const realRoot = realpathSync(resolvedRoot)
+  const target = join(resolvedRoot, ...segments)
+  const expected = join(realRoot, ...segments)
+  let realTarget: string
+  try {
+    realTarget = realpathSync(target)
+  } catch (error) {
+    throw new Error(`Expected corpus directory ${segments.join('/')} not found under ${resolvedRoot}`, {
+      cause: error,
+    })
+  }
+  if (realTarget !== expected) {
+    throw new Error(
+      `Invalid corpus directory ${segments.join('/')}: real path ${realTarget} does not match expected ${expected} (symbolic links are not allowed)`
+    )
+  }
+  if (!lstatSync(realTarget).isDirectory()) {
+    throw new Error(`Invalid corpus directory ${segments.join('/')}: ${realTarget} is not a directory`)
+  }
+  return realTarget
+}
+
+/**
  * Validates an upstream-supplied file name and resolves it directly inside
  * `baseDir`. Rejects non-plain names, leading dots, path separators, `..`,
  * disallowed extensions, symbolic links, and any path that escapes `baseDir`.

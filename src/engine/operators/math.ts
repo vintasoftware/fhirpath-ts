@@ -6,7 +6,6 @@ import type { Decimal } from '../../values/decimal.ts'
 import { asNumeric, numericResult, widerKind } from '../../values/numeric.ts'
 import {
   addQuantities,
-  calendarToUcumLoose,
   coerceQuantity,
   composeUnits,
   promoteQuantity,
@@ -20,7 +19,7 @@ import {
   systemTypeOf,
   type TypedValue,
 } from '../../values/typed-value.ts'
-import { canonicalizeUnit, isSpecialUnit, ratioInBase, sameDimensions, toBase } from '../../values/ucum.ts'
+import { canonicalizeUnit, isSpecialUnit, toBase } from '../../values/ucum.ts'
 import type { BinaryOperatorTable, UnaryOperatorImpl } from './index.ts'
 
 type ArithmeticOperator = '+' | '-' | '*' | '/' | 'div' | 'mod'
@@ -88,34 +87,13 @@ function quantityArithmetic(operator: ArithmeticOperator, left: QuantityValue, r
 }
 
 /**
- * Calendar durations have no general unit algebra, but two cases are exact:
- * scaling by a dimensionless number (2 year * 3 = 6 years, 1 year / 2 = 6 months)
- * and the ratio of two same-family durations (185 months / 185 months = 1 '1').
- * Everything else is undefined → empty.
+ * Calendar durations have no general unit algebra (FHIRPath 3.0.0 "/ (division)"):
+ * only scaling by a dimensionless quantity is defined (2 year * 3 = 6 years,
+ * 1 year / 2 = 0.5 years). Everything else is undefined → empty.
  */
 function calendarMultiplicative(operator: '*' | '/', left: QuantityValue, right: QuantityValue): TypedValue[] {
-  if (operator === '/') {
-    if (left.calendar) {
-      const factor = right.calendar ? undefined : dimensionlessValue(right)
-      if (factor !== undefined) {
-        // Scaling a duration keeps its calendar unit: 1 year / 2 = 0.5 years.
-        const scaled = left.value.divide(factor)
-        return scaled === undefined
-          ? []
-          : [{ type: SYSTEM_QUANTITY, value: withCalendarWord({ ...left, value: scaled }) }]
-      }
-    }
-    // Ratios of durations are well defined; both sides drop to their UCUM twins
-    // (185 months / 185 'mo' = 1 '1'), computing through exact canonical factors.
-    const leftUcum = calendarAsUcum(left)
-    const rightUcum = calendarAsUcum(right)
-    const leftCanonical = canonicalizeUnit(leftUcum.unit)
-    const rightCanonical = canonicalizeUnit(rightUcum.unit)
-    if (leftCanonical && rightCanonical && sameDimensions(leftCanonical, rightCanonical)) {
-      const ratio = ratioInBase(leftUcum.value, leftCanonical, rightUcum.value, rightCanonical)
-      return ratio === undefined ? [] : [{ type: SYSTEM_QUANTITY, value: { value: ratio, unit: '1', calendar: false } }]
-    }
-    return quantityArithmetic('/', leftUcum, rightUcum)
+  if (operator === '/' && (!left.calendar || right.calendar)) {
+    return []
   }
   const [calendar, scalar] = left.calendar ? [left, right] : [right, left]
   if (scalar.calendar) {
@@ -126,8 +104,8 @@ function calendarMultiplicative(operator: '*' | '/', left: QuantityValue, right:
   if (factor === undefined) {
     return []
   }
-  const value = calendar.value.multiply(factor)
-  return [{ type: SYSTEM_QUANTITY, value: withCalendarWord({ ...calendar, value }) }]
+  const value = operator === '*' ? calendar.value.multiply(factor) : calendar.value.divide(factor)
+  return value === undefined ? [] : [{ type: SYSTEM_QUANTITY, value: withCalendarWord({ ...calendar, value }) }]
 }
 
 /** The scalar value of a dimensionless quantity (2000 'g/kg' → 2); else undefined. */
@@ -137,10 +115,6 @@ function dimensionlessValue(quantity: QuantityValue): Decimal | undefined {
     return undefined
   }
   return toBase(quantity.value, canonical)
-}
-
-function calendarAsUcum(quantity: QuantityValue): QuantityValue {
-  return quantity.calendar ? calendarToUcumLoose(quantity) : quantity
 }
 
 function isTemporalType(item: TypedValue): boolean {

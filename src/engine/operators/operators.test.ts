@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { evaluate } from '../../api/evaluate.ts'
 import { FhirPathRuntimeError, FhirPathTypeError } from '../../errors.ts'
 import { r4Model } from '../../r4/index.ts'
+import { jsonEqualityKey, jsonEquals } from '../../values/json-equality.ts'
+import { EqualityIndex, itemEquals } from './equality.ts'
 
 /** `{}` for empty, `true`/`false` for booleans — mirrors the spec's truth tables. */
 function triLiteral(value: boolean | undefined): string {
@@ -178,6 +180,218 @@ describe('equality (=, !=)', () => {
       expect(runNames('name[0] = name[3]')).toEqual([false])
       expect(runNames('name[0] = name[4]')).toEqual([true])
       expect(runNames('name.distinct().count()')).toEqual([3])
+    })
+
+    describe('value-less FHIR primitives (only _field children)', () => {
+      const dar = (code: string) => ({
+        extension: [{ url: 'http://hl7.org/fhir/StructureDefinition/data-absent-reason', valueCode: code }],
+      })
+      const masked = {
+        resourceType: 'Patient',
+        _birthDate: dar('unknown'),
+        _gender: dar('unknown'),
+        _deceasedBoolean: dar('asked-unknown'),
+        name: [
+          {
+            given: [null, null, null, null, 'Ada'],
+            _given: [
+              dar('unknown'),
+              {
+                extension: [
+                  { valueCode: 'unknown', url: 'http://hl7.org/fhir/StructureDefinition/data-absent-reason' },
+                ],
+              },
+              { id: 'g2', ...dar('unknown') },
+              dar('asked-unknown'),
+              null,
+            ],
+          },
+        ],
+      }
+      const runMasked = (expression: string) => evaluate(expression, masked, options)
+
+      it('compares child extensions and ids for = and !=, while never equaling a valued item', () => {
+        expect(runMasked('birthDate = birthDate')).toEqual([true])
+        expect(runMasked('birthDate != birthDate')).toEqual([false])
+        expect(runMasked('birthDate = gender')).toEqual([true])
+        expect(runMasked('birthDate = deceased')).toEqual([false])
+        expect(runMasked('birthDate != deceased')).toEqual([true])
+        expect(runMasked("gender = 'male'")).toEqual([false])
+        expect(runMasked("gender != 'male'")).toEqual([true])
+        // Key order in _field does not matter; id differences do.
+        expect(runMasked('name.given[0] = name.given[1]')).toEqual([true])
+        expect(runMasked('name.given[0] = name.given[2]')).toEqual([false])
+        expect(runMasked('name.given[0] = name.given[3]')).toEqual([false])
+        expect(runMasked('name.given[0] = name.given[4]')).toEqual([false])
+      })
+
+      it('keeps deduplication and membership consistent with =', () => {
+        expect(runMasked('birthDate.combine(birthDate).distinct().count()')).toEqual([1])
+        expect(runMasked('(birthDate | birthDate).count()')).toEqual([1])
+        expect(runMasked('birthDate.union(birthDate).count()')).toEqual([1])
+        expect(runMasked('birthDate.combine(birthDate).isDistinct()')).toEqual([false])
+        expect(runMasked('birthDate.combine(deceased).distinct().count()')).toEqual([2])
+        expect(runMasked('(birthDate | deceased).count()')).toEqual([2])
+        expect(runMasked('birthDate.combine(deceased).isDistinct()')).toEqual([true])
+        // name.given has 5 items: [0] and [1] are equal valueless, [2] has an id, [3] has another code, [4] is 'Ada'.
+        expect(runMasked('name.given.distinct().count()')).toEqual([4])
+        expect(runMasked('name.given.isDistinct()')).toEqual([false])
+        expect(runMasked('name.given.skip(1).isDistinct()')).toEqual([true])
+        expect(runMasked('birthDate in name.given')).toEqual([true])
+        expect(runMasked('name.given contains birthDate')).toEqual([true])
+        expect(runMasked('birthDate.subsetOf(name.given)')).toEqual([true])
+        expect(runMasked('name.given.supersetOf(birthDate)')).toEqual([true])
+        expect(runMasked('name.given.intersect(birthDate).count()')).toEqual([1])
+        expect(runMasked('name.given.exclude(birthDate).count()')).toEqual([3])
+        expect(runMasked('name.given.repeat($this).count()')).toEqual([4])
+        // descendants() keeps valueless primitives at deeper rounds when their `_field` children differ,
+        // and drops ones whose `_field` children match a prior round.
+        expect(runMasked("descendants().where($this.hasValue().not() and id = 'g2').count()")).toEqual([1])
+        expect(runMasked("descendants().where(extension.value = 'unknown').count()")).toEqual([3])
+        // A valueless primitive never equals a complex object with identical JSON.
+        expect(evaluate('(birthDate | %obj).count()', masked, { ...options, env: { obj: dar('unknown') } })).toEqual([
+          2,
+        ])
+        expect(evaluate('birthDate = %obj', masked, { ...options, env: { obj: dar('unknown') } })).toEqual([false])
+      })
+
+      it('leaves ~ unchanged (any two valueless primitives remain equivalent)', () => {
+        expect(runMasked('birthDate ~ birthDate')).toEqual([true])
+        expect(runMasked('birthDate ~ deceased')).toEqual([true])
+        expect(runMasked("gender ~ 'male'")).toEqual([false])
+      })
+
+      it('scales near-linearly to 10,000 value-less primitives and complex objects', () => {
+        const distinctValueless = {
+          resourceType: 'Patient',
+          name: [
+            {
+              given: Array.from({ length: 10_000 }, () => null),
+              _given: Array.from({ length: 10_000 }, (_, i) => dar(`code-${i}`)),
+            },
+          ],
+        }
+        expect(evaluate('name.given.distinct().count()', distinctValueless, options)).toEqual([10_000])
+        expect(evaluate('name.given.isDistinct()', distinctValueless, options)).toEqual([true])
+        expect(evaluate('name.given.repeat($this).count()', distinctValueless, options)).toEqual([10_000])
+
+        const repeatedValueless = {
+          resourceType: 'Patient',
+          name: [
+            {
+              given: Array.from({ length: 10_000 }, () => null),
+              _given: Array.from({ length: 10_000 }, (_, i) => dar(`code-${i % 5_000}`)),
+            },
+          ],
+        }
+        expect(evaluate('name.given.distinct().count()', repeatedValueless, options)).toEqual([5_000])
+        expect(evaluate('(name.given | name.given).count()', repeatedValueless, options)).toEqual([5_000])
+        expect(evaluate('name.given.isDistinct()', repeatedValueless, options)).toEqual([false])
+
+        const distinctComplex = {
+          resourceType: 'Patient',
+          name: Array.from({ length: 10_000 }, (_, i) => ({ family: `Family-${i}`, given: ['Ada'] })),
+        }
+        expect(evaluate('name.distinct().count()', distinctComplex, options)).toEqual([10_000])
+        expect(evaluate('(name | name).count()', distinctComplex, options)).toEqual([10_000])
+
+        const bundle = {
+          resourceType: 'Bundle',
+          entry: Array.from({ length: 4_000 }, (_, i) => ({
+            resource: {
+              resourceType: 'Patient',
+              _birthDate: dar(`bd-${i}`),
+              name: [{ _family: dar(`fam-${i}`) }],
+            },
+          })),
+        }
+        expect(
+          evaluate(
+            'entry.resource.descendants().where($this.hasValue().not() and extension.exists()).count()',
+            bundle,
+            options
+          )
+        ).toEqual([8_000])
+      })
+
+      it('keeps jsonEqualityKey and EqualityIndex aligned with jsonEquals and itemEquals on edge cases', () => {
+        const samples: unknown[] = [
+          {},
+          { _a: null },
+          { _a: undefined },
+          { _a: {} },
+          { _a: { _nested: null } },
+          { _a: [] },
+          { _a: [null, {}, undefined] },
+          { a: 1, b: -0 },
+          { b: 0, a: 1 },
+          { a: 'x', _a: { id: '1' } },
+          { _a: { id: '1' }, a: 'x' },
+          { _g: [null, { id: 'x' }] },
+          { _g: [null, { id: 'x' }, null, {}] },
+          { _g: [{ id: 'x' }, null] },
+          { _g: 'non-object-sidecar' },
+        ]
+        for (const a of samples) {
+          const keyA = jsonEqualityKey(a)
+          expect(keyA).toBeTypeOf('string')
+          for (const b of samples) {
+            const keyB = jsonEqualityKey(b)
+            expect(keyA === keyB).toBe(jsonEquals(a, b))
+          }
+        }
+
+        // Unkeyable non-JSON values return undefined and fall back cleanly in EqualityIndex.
+        const cyclic: Record<string, unknown> = {}
+        cyclic['self'] = cyclic
+        const sparse = new Array(2)
+        for (const unkeyable of [
+          Number.NaN,
+          { x: Number.NaN },
+          { x: undefined },
+          new Date(1),
+          sparse,
+          cyclic,
+          { _a: [null, { x: undefined }] },
+        ]) {
+          expect(jsonEqualityKey(unkeyable)).toBeUndefined()
+        }
+
+        // Non-transitive FHIR Quantity ↔ untyped object parity in both insertion orders.
+        const fhirMeters = {
+          type: 'FHIR.Quantity',
+          value: { value: 1, code: 'm', system: 'http://unitsofmeasure.org' },
+        }
+        const fhirCentimeters = {
+          type: 'FHIR.Quantity',
+          value: { value: 100, code: 'cm', system: 'http://unitsofmeasure.org' },
+        }
+        const untypedMeters = { type: 'Object', value: { value: 1, code: 'm', system: 'http://unitsofmeasure.org' } }
+        expect(itemEquals(fhirMeters, untypedMeters)).toBe(true)
+        expect(itemEquals(fhirMeters, fhirCentimeters)).toBe(true)
+        expect(itemEquals(fhirCentimeters, untypedMeters)).toBe(false)
+
+        const qtyFirst = new EqualityIndex([fhirMeters])
+        expect(qtyFirst.has(untypedMeters)).toBe(true)
+        expect(qtyFirst.has(fhirCentimeters)).toBe(true)
+
+        const untypedFirst = new EqualityIndex([untypedMeters])
+        expect(untypedFirst.has(fhirMeters)).toBe(true)
+        expect(untypedFirst.has(fhirCentimeters)).toBe(false)
+
+        // Non-plain object fallback and String-typed object fallback agree in both orders.
+        const plainEmpty = { type: 'Object', value: {} }
+        const dateObject = { type: 'Object', value: new Date(1) }
+        expect(new EqualityIndex([plainEmpty]).has(dateObject)).toBe(itemEquals(plainEmpty, dateObject))
+        expect(new EqualityIndex([dateObject]).has(plainEmpty)).toBe(itemEquals(dateObject, plainEmpty))
+
+        const stringObjA = { type: 'System.String', value: { a: 1 } }
+        const stringObjB = { type: 'System.String', value: { a: 1 } }
+        const untypedObj = { type: 'Object', value: { a: 1 } }
+        expect(new EqualityIndex([stringObjA]).has(stringObjB)).toBe(false)
+        expect(new EqualityIndex([stringObjA]).has(untypedObj)).toBe(true)
+        expect(new EqualityIndex([untypedObj]).has(stringObjA)).toBe(true)
+      })
     })
   })
 

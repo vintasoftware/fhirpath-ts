@@ -473,10 +473,12 @@ r4.evaluate('Patient.name.where(family.empty()).pathname()', patient)
   `Bundle.entry.resource`. `filter()`,
   `project()`, `checkConstraints()`, and DTO `from()` read a Bundle as its entry
   resources.
-- An element with only extensions, such as a `_gender` that holds a
-  data-absent-reason, is not equal to any value: `gender = 'male'` is `false`
-  and `gender != 'male'` is `true`. Test `hasValue()` first when the reason
-  matters. See [Read missing-data reasons](#read-missing-data-reasons).
+- An element with only extensions or an `id`, such as a `_gender` that holds a
+  data-absent-reason, never equals a valued item (`gender = 'male'` is `false`
+  and `gender != 'male'` is `true`), while two value-less elements compare their
+  child `id` and `extension` elements (`birthDate = birthDate` is `true`, and
+  `distinct()` and `|` deduplicate matching ones). Test `hasValue()` first when
+  the reason matters. See [Read missing-data reasons](#read-missing-data-reasons).
 - Inside `where()`, the focus is the item being scanned. Use `%context` or a
   `%var` when a join condition needs the outer resource.
 - `env` contains plain host values. `vars` contains FHIRPath expressions evaluated

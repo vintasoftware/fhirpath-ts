@@ -47,6 +47,23 @@ describe('corpus harness comparator', () => {
     }
     expect(run(test, '%context.active | %flag')).toBeUndefined()
   })
+
+  it('drops value-less primitives from rendered results, matching evaluate()', () => {
+    const file: CorpusFile = {
+      subject: {
+        resourceType: 'Patient',
+        _birthDate: { extension: [{ url: 'http://example.org/ext', valueCode: 'unknown' }] },
+        name: [{ given: [null, 'Peter'], _given: [{ id: 'g0' }, null] }],
+      },
+      tests: [],
+    }
+    expect(
+      runCorpusTest(file, { expression: 'Patient.birthDate', model: 'r4', result: [] }, 'Patient.birthDate')
+    ).toBeUndefined()
+    expect(
+      runCorpusTest(file, { expression: 'Patient.name.given', model: 'r4', result: ['Peter'] }, 'Patient.name.given')
+    ).toBeUndefined()
+  })
 })
 
 describe('corpus skip logic', () => {
