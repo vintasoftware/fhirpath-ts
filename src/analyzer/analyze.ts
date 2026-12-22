@@ -395,20 +395,25 @@ function owningResource(model: ModelProvider, type: string): string | undefined 
 }
 
 /**
- * `%resource` in a `defineDto()` column on a backbone element: the resource
- * around the element when another expression calls the column, and the element
- * itself when `from()` projects its JSON. Any other root keeps the built-in
- * `%resource`.
+ * `%resource` in a `defineDto()` column on a backbone element: the JSON a class
+ * projects, which is the element itself or, when another class calls the
+ * column, the resource or an element around it. Any other root keeps the
+ * built-in `%resource`.
  */
 export function dtoResource(
   model: ModelProvider | undefined,
   root: string | readonly string[]
 ): Record<string, DeclaredVariable> {
   const types = [root].flat().map(type => model?.resolveType(type) ?? type)
-  const owners = types.flatMap(type => (model && owningResource(model, type)) ?? [])
-  return owners.length === types.length
-    ? { resource: { types: [...new Set([...owners, ...types])], single: true } }
+  return model !== undefined && types.every(type => owningResource(model, type) !== undefined)
+    ? { resource: { types: [...new Set(types.flatMap(pathTypes))], single: true } }
     : {}
+}
+
+/** Each type on a canonical type's path: `FHIR.A`, `FHIR.A.b`, and `FHIR.A.b.c` for `FHIR.A.b.c`. */
+function pathTypes(type: string): string[] {
+  const names = type.split('.')
+  return names.slice(1).map((_, index) => names.slice(0, index + 2).join('.'))
 }
 
 /** Recreate strict evaluation's vars prefix without flattening away engine/default insertion order. */

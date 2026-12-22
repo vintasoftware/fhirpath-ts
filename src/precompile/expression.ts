@@ -844,6 +844,17 @@ class Compiler {
     if (matching.length === 0) {
       return { items: '[]' }
     }
+    const target = model.resolveType(parts.at(-1) as string)
+    const resource = model.resolveType('Resource')
+    if (
+      target !== undefined &&
+      resource !== undefined &&
+      model.isSubtypeOf(target, resource) &&
+      matching.every(type => type === target)
+    ) {
+      const name = JSON.stringify(typeLocalName(target))
+      return { items: `${this.unit.helper('ofResourceType')}(${this.items(focus, node)}, ${name})` }
+    }
     // A static type that only some of its values match: `Resource` for
     // `ofType(Patient)`, or `string` for `ofType(string)`, which a `code` is not.
     const partial = types.filter(type => {
@@ -853,18 +864,6 @@ class Compiler {
     })
     if (partial.length === 0) {
       throw new Unsupported(`ofType(${parts.join('.')}) after a step that mixes its types`, node.span)
-    }
-    const target = model.resolveType(parts.at(-1) as string)
-    const resource = model.resolveType('Resource')
-    if (
-      partial.length === types.length &&
-      target !== undefined &&
-      resource !== undefined &&
-      model.isSubtypeOf(target, resource) &&
-      matching.every(type => type === target)
-    ) {
-      const name = JSON.stringify(typeLocalName(target))
-      return { items: `${this.unit.helper('ofResourceType')}(${this.items(focus, node)}, ${name})` }
     }
     throw new Unsupported(`ofType(${parts.join('.')}) on a focus only the data can tell apart`, node.span)
   }
@@ -885,7 +884,10 @@ class Compiler {
     let decimal: string | undefined
     for (const type of types) {
       const element = model.getElement(type, left.name)
-      if (element === undefined || !element.isChoice) {
+      if (element === undefined) {
+        continue
+      }
+      if (!element.isChoice) {
         return undefined
       }
       const matching = element.types.filter(choice =>

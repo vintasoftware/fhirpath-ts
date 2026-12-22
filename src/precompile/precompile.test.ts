@@ -1699,6 +1699,50 @@ describe('a from() subject takes the type of a root other than a resource', () =
   })
 })
 
+describe('%resource in a DTO column on a backbone element', () => {
+  it('compiles ofType() on an element that only the resource has', () => {
+    const { engine, precompiled } = both(lib => {
+      const base = new lib.FhirPathEngine({ model: lib.r4Model })
+      class ComponentDto extends base.defineDto('Observation.component') {
+        when = this.column('%resource.effective.ofType(dateTime)')
+        reportStatus = this.column('%resource.ofType(Observation).status')
+      }
+      class Row extends base.register(ComponentDto).defineView('Observation') {
+        when = this.column('component.first().when()')
+        status = this.column('component.first().reportStatus()')
+      }
+      return { ComponentDto, Row }
+    })
+    const component = { code: { text: 'Systolic' } }
+    for (const { ComponentDto, Row } of [engine, precompiled]) {
+      expect(outcome(Row, { ...weight, component: [component] })).toEqual({
+        when: weight.effectiveDateTime,
+        status: weight.status,
+      })
+      expect(outcome(ComponentDto, component)).toEqual({ when: undefined, reportStatus: undefined })
+    }
+  })
+
+  it('compiles a call from a class on an element in between', () => {
+    const { engine, precompiled } = both(lib => {
+      const base = new lib.FhirPathEngine({ model: lib.r4Model })
+      class OptionDto extends base.defineDto('Questionnaire.item.answerOption') {
+        link = this.column('%resource.linkId')
+        url = this.column('%resource.url')
+      }
+      class ItemDto extends base.register(OptionDto).defineDto('Questionnaire.item') {
+        itemLink = this.column('answerOption.first().link()')
+        itemUrl = this.column('answerOption.first().url()')
+      }
+      return { OptionDto, ItemDto }
+    })
+    const item = { linkId: 'q1', type: 'choice', answerOption: [{ valueString: 'yes' }] }
+    for (const { ItemDto } of [engine, precompiled]) {
+      expect(outcome(ItemDto, item)).toEqual({ itemLink: 'q1', itemUrl: undefined })
+    }
+  })
+})
+
 describe('classes the compiler refuses', () => {
   const reasons = (cls: object): string[] =>
     new DtoCompiler().compile(cls as DtoClass).unsupported.map(entry => entry.reason)

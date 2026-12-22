@@ -602,9 +602,9 @@ The columns a view declares are typed and checked this way: in a view on
 `%resource.status` infers `unknown` and is an `unknown-element` error in
 `analyzeDto()` and `fhirpath-check`. A `defineDto()` column can also be called
 at an element, as in `component.reportStatus()`, where `%resource` is the
-caller's. Its `%resource` is typed as the Observation or the component, so
-`%resource.status` is accepted there, and it is still empty when `from()`
-projects the DTO.
+caller's. Its `%resource` is typed as any type on the root's path, here the
+Observation or the component, so `%resource.status` is accepted there, and it
+is still empty when `from()` projects the DTO.
 
 `toTyped()` types a JSON value the host found itself. With `{ in: resource }`
 it finds the value inside that resource by object identity, so the value keeps

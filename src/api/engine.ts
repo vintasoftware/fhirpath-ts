@@ -215,7 +215,12 @@ export type EngineProjection<Columns extends ProjectionColumns, Input, Defaults,
  * What columns of a DTO or view defined on an engine see: the engine's context,
  * then the DTO's own.
  */
-export type EngineDtoContext<Defaults, Options, Root extends string, Kind extends DtoKind> = MergeFhirpathTypeContexts<
+export type EngineDtoContext<
+  Defaults,
+  Options,
+  Root extends string = never,
+  Kind extends DtoKind = 'dto',
+> = MergeFhirpathTypeContexts<
   EngineColumnContext<FhirpathTypeContextOf<Defaults>, Root, Kind, Options>,
   DtoContext<Options>
 >
@@ -241,14 +246,19 @@ type EngineColumnContext<Context, Root extends string, Kind extends DtoKind, Opt
 /**
  * `%resource` and `%rootResource` on a root that is not a resource. A view only
  * projects JSON, which is its own `%resource`. A DTO column on a backbone
- * element also reads the resource around it, when another expression calls the
- * column.
+ * element also reads the resource or an element around it, when another class
+ * calls the column.
  */
 type SubjectVariables<Root extends string, Kind extends DtoKind> = Kind extends 'view'
   ? { resource: { type: Root }; rootResource: { type: Root } }
-  : Root extends `${infer Owner extends keyof R4Resources & string}.${string}`
-    ? { resource: { type: Owner | Root } }
+  : Root extends `${infer _Owner extends keyof R4Resources & string}.${string}`
+    ? { resource: { type: PathTypes<Root> } }
     : EmptyFhirpathTypeContext
+
+/** Each type on a type's path: `A`, `A.b`, and `A.b.c` for `A.b.c`. */
+type PathTypes<Path extends string> = Path extends `${infer Head}.${infer Rest}`
+  ? Head | `${Head}.${PathTypes<Rest>}`
+  : Path
 
 /**
  * The base class `engine.defineView(root, options)` returns, with `Fields` for

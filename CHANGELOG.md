@@ -167,9 +167,11 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   precompiled build; `%resource.code` is typed as the component's code. A view
   that reads the resource from the call's `env` declares it with
   `callerEnv: { resource: { type: 'Observation' } }`. In a `defineDto()` column
-  on a backbone element, `%resource` is typed as the owning resource, which a
-  call from another expression reads, or the element, which `from()` reads. A
-  precompiled build refuses a column that it cannot compile for both
+  on a backbone element, `%resource` is typed as any type on the root's path,
+  such as `Observation` or `Observation.component`: a call from another class
+  reads what that class projects, and `from()` reads the element. A precompiled
+  build refuses a column that reads an element those types define differently,
+  and a call from a class whose root is not on the path
   ([#185](https://github.com/vintasoftware/fhirpath-ts/issues/185)).
 
 ### Fixed

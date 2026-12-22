@@ -2043,6 +2043,28 @@ describe('%resource in a class rooted at an element', () => {
     expectTypeOf(new ItemDto().text).toEqualTypeOf<unknown>()
     expect(analyzeDto(ItemRow)).toEqual([])
     expect(analyzeDto(ItemDto)).toEqual([])
+
+    // A list of names the types cannot see hides nothing.
+    const names: string[] = ['tenant']
+    const limited = new FhirPathEngine({ model: r4Model, env: { limit: 1 } })
+    class LimitRow extends limited.defineView('Questionnaire.item', { callerEnv: names }) {
+      limit = this.column('%limit')
+    }
+    expectTypeOf(new LimitRow().limit).toEqualTypeOf<number | undefined>()
+  })
+
+  it('is any element on the root path in a DTO, as the calling class projects it', () => {
+    class OptionDto extends r4.defineDto('Questionnaire.item.answerOption') {
+      text = this.column('%resource.text')
+    }
+    class ItemDto extends r4.register(OptionDto).defineDto('Questionnaire.item') {
+      optionText = this.column('answerOption.first().text()')
+    }
+    const item = { linkId: 'q', type: 'choice', text: 'A question', answerOption: [{ valueString: 'yes' }] } as const
+    // The Questionnaire's text is a Narrative, and the item's a string.
+    expectTypeOf<string>().toExtend<OptionDto['text']>()
+    expectTypeOf<{ status: 'empty'; div: string }>().toExtend<OptionDto['text']>()
+    expect(ItemDto.from(item)).toEqual({ optionText: 'A question' })
   })
 
   it('is the element or the resource around it in a DTO', () => {
