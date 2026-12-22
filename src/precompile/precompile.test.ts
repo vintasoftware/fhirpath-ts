@@ -873,6 +873,7 @@ describe('expressions the compiler refuses', () => {
     ['$total', /\$total here/],
     ['name.select($total)', /\$total here/],
     ['contained.ofType(DomainResource)', /only the data can tell apart/],
+    ['contained.where(Patient.active)', /the type name 'Patient' on a focus that is not always that type/],
     ['telecom.rank.distinct().count() > 1 and birthDate.distinct().exists()', /distinct\(\) on/],
     // The engine checks a host function's input type against the items, which only the data holds.
     [
@@ -918,6 +919,12 @@ describe('expressions the compiler refuses', () => {
     ["gender.replace('a', 'b')", /translate replace\(\) with 2 arguments$/],
   ])('%s', (expression, reason) => {
     expect(refusal('Patient', expression)).toMatch(reason)
+  })
+
+  it('ofType() of a resource on a focus that may hold an element with its own resourceType', () => {
+    expect(refusal('ExampleScenario', '(instance | contained).ofType(Patient).id')).toMatch(
+      /ofType\(Patient\) on a focus only the data can tell apart$/
+    )
   })
 
   it.each(['(extension | component).value', '(extension | component).value.ofType(Attachment)'])(
@@ -1804,6 +1811,40 @@ describe('%resource in a DTO column on a backbone element', () => {
     const item = { linkId: 'q1', type: 'choice', answerOption: [{ valueString: 'yes' }] }
     for (const { ItemDto } of [engine, precompiled]) {
       expect(outcome(ItemDto, item)).toEqual({ itemLink: 'q1', itemUrl: undefined })
+    }
+  })
+
+  // The checker types `%resource` as the Observation, which it is only in a call from an Observation view.
+  it('compiles a call on a backbone root %resource only when it is narrowed', () => {
+    const declare = (lib: Lib, path: string) => {
+      const base = new lib.FhirPathEngine({ model: lib.r4Model })
+      class ObservationDto extends base.defineDto('Observation') {
+        tag = this.column('status')
+      }
+      const tagged = base.register(ObservationDto)
+      class ComponentDto extends tagged.defineDto('Observation.component') {
+        holderTag = this.column(path)
+      }
+      class Row extends tagged.register(ComponentDto).defineView('Observation') {
+        tag = this.column('component.holderTag()')
+      }
+      return { ObservationDto, ComponentDto, Row }
+    }
+    const component = { code: { text: 'Systolic' } }
+    const observation = { resourceType: 'Observation', status: 'final', code: {}, component: [component] }
+
+    const direct = declare(ENGINE, '%resource.tag()').ComponentDto
+    expect(new DtoCompiler().compile(direct as DtoClass).unsupported.map(entry => entry.reason)).toEqual([
+      "the compiler does not translate 'tag()' on a focus that may hold a type other than Observation; narrow it with ofType()",
+    ])
+    expect(outcome(direct, component)).toMatchObject({
+      message: "Function 'tag' expects FHIR.Observation as input, but the focus is FHIR.Observation.component",
+    })
+
+    const { engine, precompiled } = both(lib => declare(lib, '%resource.ofType(Observation).tag()'))
+    for (const side of [engine, precompiled]) {
+      expect(outcome(side.ComponentDto, component)).toEqual({ holderTag: undefined })
+      expect(outcome(side.Row, observation)).toEqual({ tag: 'final' })
     }
   })
 })

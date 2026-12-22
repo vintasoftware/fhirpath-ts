@@ -1,4 +1,4 @@
-import type { BinaryOperator } from '../parser/ast.ts'
+import type { BinaryOperator, UnaryOperator } from '../parser/ast.ts'
 import { type NumericKind, widerKind } from '../values/numeric.ts'
 import { itemKindOfTypeName, type ValueKind } from '../values/type-compat.ts'
 import { systemTypeOfName } from '../values/typed-value.ts'
@@ -165,25 +165,26 @@ function pairType(operator: BinaryOperator, left: string, right: string): string
 }
 
 /**
- * The types of a unary `-`, which builds a new System number from each number
- * and keeps a System.Quantity. Any other member throws or may hold either, so
- * the result is unknown.
+ * The types of a unary sign. Both signs read a Quantity as a System.Quantity.
+ * `-` builds a new System number, and `+` returns a number as it is. Any other
+ * member throws or may hold either, so the result is unknown.
  */
-export function negatedTypes(types: string[] | undefined): string[] | undefined {
+export function signedTypes(operator: UnaryOperator, types: string[] | undefined): string[] | undefined {
   if (types === undefined || types.length === 0) {
     return types
   }
-  const negated = new Set<string>()
+  const signed = new Set<string>()
   for (const type of types) {
-    if (type === 'System.Quantity') {
-      negated.add(type)
-    } else if (itemKindOfTypeName(type) === 'Numeric') {
-      negated.add(`System.${numericKindOf(type)}`)
+    const kind = itemKindOfTypeName(type)
+    if (kind === 'Quantity') {
+      signed.add('System.Quantity')
+    } else if (kind === 'Numeric') {
+      signed.add(operator === '-' ? `System.${numericKindOf(type)}` : type)
     } else {
       return undefined
     }
   }
-  return [...negated]
+  return [...signed]
 }
 
 /** The numeric kind a type name has, as the evaluator reads it (`asNumeric`). */

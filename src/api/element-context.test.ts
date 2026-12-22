@@ -136,6 +136,16 @@ describe('typed values as evaluation input', () => {
     expect(r4.evaluate('item.answer.value', [first!], { strict: true })).toHaveLength(2)
     expect(() => r4.evaluate('linkId - 1', [first!], { strict: true })).toThrow('Strict evaluation failed')
   })
+
+  it('accepts a resource name that filters an abstract focus under strict evaluation', () => {
+    const medication = { resourceType: 'Medication' as const, id: 'm', code: { text: 'aspirin' } }
+    const patient = { resourceType: 'Patient' as const, id: 'p' }
+    const request = { resourceType: 'MedicationRequest', contained: [medication, patient] }
+    expect(r4.evaluate('contained.where(Medication.code.exists()).id', request, { strict: true })).toEqual(['m'])
+    const named = r4.compile('Medication.code.text', 'Resource')
+    expect(named.evaluate(medication, { strict: true })).toEqual(['aspirin'])
+    expect(named.evaluate(patient, { strict: true })).toEqual([])
+  })
 })
 
 describe('typed values in env', () => {

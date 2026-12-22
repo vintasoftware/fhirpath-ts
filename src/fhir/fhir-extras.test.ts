@@ -142,6 +142,13 @@ describe('primitive extensions', () => {
     expect(evaluate('Patient.name.first().getValue()', patient, options)).toEqual([])
     expect(evaluate('{}.hasValue()', patient, options)).toEqual([])
   })
+
+  it('hasValue() is true for xhtml, which R4 defines as a primitive type', () => {
+    const div = '<div xmlns="http://www.w3.org/1999/xhtml"><p>Text</p></div>'
+    const resource = { resourceType: 'Patient', text: { status: 'generated', div } }
+    expect(evaluate('Patient.text.div.hasValue()', resource, options)).toEqual([true])
+    expect(evaluate('Patient.text.div.getValue()', resource, options)).toEqual([div])
+  })
 })
 
 describe('resolve()', () => {

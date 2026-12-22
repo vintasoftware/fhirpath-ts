@@ -305,8 +305,8 @@ Strict evaluation rejects every error-severity analyzer diagnostic. Warnings,
 including `regex-backtracking`, do not stop evaluation. It checks `vars` and
 expression-defined custom functions with the same model, functions, and
 environment declarations as the evaluator. The analysis starts at the input's
-resource type, or at the type a compiled expression declares, which also types
-input without a `resourceType`. FHIR member checks require a model; values
+resource type, or at the type a compiled expression, DTO, or view declares,
+which also types input without a `resourceType`. FHIR member checks require a model; values
 whose resource type is unknown to that model remain opaque.
 
 Runtime contracts still apply in lenient mode. Unknown functions and variables,
@@ -1404,8 +1404,8 @@ and getters, and a redeclared column overrides. It also inherits the base's
 `env`, `vars`, and `callerEnv`, and its own columns are inferred in the merged
 context. A name the base binds cannot be rebound, because the inherited columns
 were typed against the base's binding. A required column of the base is
-required by every subclass. `analyzeDto()` checks an inherited column against
-the root it was written for, so a column that dispatches on the resource type
+required by every subclass. `analyzeDto()` and strict projection check an
+inherited column against the root it was written for, so a column that dispatches on the resource type
 stays valid on every subclass.
 
 The rules: a DTO takes a DTO as base, a view takes a DTO or a view; the base root
