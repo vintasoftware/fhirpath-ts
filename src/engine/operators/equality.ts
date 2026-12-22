@@ -355,29 +355,48 @@ export function collectionEquals(left: TypedValue[], right: TypedValue[]): boole
   return hasEmpty ? undefined : true
 }
 
-/** Collection `~`: both empty → true; order-independent multiset matching. */
+/** Collection `~`: both empty → true; order-independent multiset matching (bipartite matching). */
 export function collectionEquivalent(left: TypedValue[], right: TypedValue[]): boolean {
-  if (left.length === 0 && right.length === 0) {
-    return true
-  }
   if (left.length !== right.length) {
     return false
   }
-  const used = new Array<boolean>(right.length).fill(false)
-  for (const item of left) {
-    let matched = false
-    for (let i = 0; i < right.length; i++) {
-      if (!used[i] && pairEquivalent(item, right[i] as TypedValue)) {
-        used[i] = true
-        matched = true
-        break
-      }
-    }
-    if (!matched) {
+  if (left.length === 0) {
+    return true
+  }
+  if (left.length === 1) {
+    return pairEquivalent(left[0] as TypedValue, right[0] as TypedValue)
+  }
+  // Kuhn's augmenting-path algorithm: matchRight[j] is the left index matched to right[j].
+  const matchRight = new Array<number>(right.length).fill(-1)
+  for (let i = 0; i < left.length; i++) {
+    const visited = new Array<boolean>(right.length).fill(false)
+    if (!augmentMatch(i, left, right, matchRight, visited)) {
       return false
     }
   }
   return true
+}
+
+function augmentMatch(
+  leftIndex: number,
+  left: TypedValue[],
+  right: TypedValue[],
+  matchRight: number[],
+  visited: boolean[]
+): boolean {
+  const item = left[leftIndex] as TypedValue
+  for (let j = 0; j < right.length; j++) {
+    if (visited[j] || !pairEquivalent(item, right[j] as TypedValue)) {
+      continue
+    }
+    visited[j] = true
+    const previous = matchRight[j] as number
+    if (previous === -1 || augmentMatch(previous, left, right, matchRight, visited)) {
+      matchRight[j] = leftIndex
+      return true
+    }
+  }
+  return false
 }
 
 function wrap(value: boolean | undefined): TypedValue[] {

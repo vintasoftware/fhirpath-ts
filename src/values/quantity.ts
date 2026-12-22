@@ -3,7 +3,15 @@ import { Decimal } from './decimal.ts'
 import { jsonValue } from './json-numbers.ts'
 import { asNumeric } from './numeric.ts'
 import { type QuantityValue, SYSTEM_QUANTITY, type TypedValue, typeLocalName } from './typed-value.ts'
-import { canonicalizeUnit, fromBase, isSpecialUnit, sameDimensions, toBase } from './ucum.ts'
+import {
+  baseEqualityKey,
+  canonicalizeUnit,
+  compareInBase,
+  compareRational,
+  convertUnitValue,
+  isSpecialUnit,
+  sameDimensions,
+} from './ucum.ts'
 
 /**
  * FHIR Quantity and its specializations coerce to System.Quantity for
@@ -271,7 +279,7 @@ export function quantityEqualityKey(quantity: QuantityValue): string {
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([dimension, exponent]) => `${dimension}${exponent}`)
     .join('.')
-  return `U${dimensions}|${decimalKey(toBase(quantity.value, canonical))}`
+  return `U${dimensions}|${baseEqualityKey(quantity.value, canonical)}`
 }
 
 function decimalKey(value: Decimal): string {
@@ -288,7 +296,7 @@ function compareUcum(a: QuantityValue, b: QuantityValue): -1 | 0 | 1 | undefined
   if (!(canonicalA && canonicalB && sameDimensions(canonicalA, canonicalB))) {
     return undefined
   }
-  return toBase(a.value, canonicalA).compare(toBase(b.value, canonicalB))
+  return compareInBase(a.value, canonicalA, b.value, canonicalB)
 }
 
 /**
@@ -308,7 +316,7 @@ export function quantitiesEquivalent(a: QuantityValue, b: QuantityValue): boolea
   if (!(canonicalA && canonicalB && sameDimensions(canonicalA, canonicalB))) {
     return false
   }
-  const factorOrder = canonicalA.factor.compare(canonicalB.factor)
+  const factorOrder = compareRational(canonicalA.factor, canonicalB.factor)
   if (factorOrder === 0) {
     if (canonicalA.offset === undefined && canonicalB.offset === undefined) {
       return ucumA.value.equivalent(ucumB.value)
@@ -322,14 +330,14 @@ export function quantitiesEquivalent(a: QuantityValue, b: QuantityValue): boolea
     // equal-precision ties symmetrically by converting into the offset unit.
     const keepA = scaleA < scaleB || (scaleA === scaleB && canonicalA.offset !== undefined)
     const [valueA, valueB] = keepA
-      ? [ucumA.value, fromBase(toBase(ucumB.value, canonicalB), canonicalA)]
-      : [fromBase(toBase(ucumA.value, canonicalA), canonicalB), ucumB.value]
+      ? [ucumA.value, convertUnitValue(ucumB.value, canonicalB, canonicalA)]
+      : [convertUnitValue(ucumA.value, canonicalA, canonicalB), ucumB.value]
     return valueA.round(scale).equals(valueB.round(scale))
   }
   const [valueA, valueB] =
     factorOrder > 0
-      ? [ucumA.value, fromBase(toBase(ucumB.value, canonicalB), canonicalA)]
-      : [fromBase(toBase(ucumA.value, canonicalA), canonicalB), ucumB.value]
+      ? [ucumA.value, convertUnitValue(ucumB.value, canonicalB, canonicalA)]
+      : [convertUnitValue(ucumA.value, canonicalA, canonicalB), ucumB.value]
   return valueA.equivalent(valueB)
 }
 
@@ -411,7 +419,7 @@ export function convertQuantity(quantity: QuantityValue, targetUnit: string): Qu
   if (!(source && target && sameDimensions(source, target))) {
     return undefined
   }
-  return { value: fromBase(toBase(quantity.value, source), target), unit: targetUnit, calendar: false }
+  return { value: convertUnitValue(quantity.value, source, target), unit: targetUnit, calendar: false }
 }
 
 function convertCalendar(
@@ -447,8 +455,7 @@ function convertCalendar(
   if (!(source && sameDimensions(source, secondsPerTarget))) {
     return undefined
   }
-  const converted = quantity.value.multiply(source.factor).divide(secondsPerTarget.factor)
-  return converted === undefined ? undefined : { value: converted, unit: targetUnit, calendar: true }
+  return { value: convertUnitValue(quantity.value, source, secondsPerTarget), unit: targetUnit, calendar: true }
 }
 
 /**
@@ -497,7 +504,7 @@ export function alignQuantities(
   if (!(canonicalA && canonicalB && sameDimensions(canonicalA, canonicalB))) {
     return undefined
   }
-  const order = canonicalA.factor.compare(canonicalB.factor)
+  const order = compareRational(canonicalA.factor, canonicalB.factor)
   // The spec picks the more granular unit; on a tie an annotated or named unit says more than `1`.
   const targetUnit = order < 0 || (order === 0 && a.unit !== '1') ? a.unit : b.unit
   const left = convertQuantity(a, targetUnit)

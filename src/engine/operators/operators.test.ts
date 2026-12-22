@@ -245,6 +245,33 @@ describe('equivalence (~, !~)', () => {
   ])('%s -> %j', (expression, expected) => {
     expect(evaluate(expression)).toEqual(expected)
   })
+
+  it('multi-item ~ is order-independent even when item equivalence is non-transitive', () => {
+    // 2 ~ 2.0, 2 ~ 1.5, and 1.6 ~ 2.0 are true, while 1.6 ~ 1.5 is false;
+    // greedy matching fails when 2 consumes 2.0 first.
+    for (const expression of [
+      '(2 | 1.6) ~ (2.0 | 1.5)',
+      '(2 | 1.6) ~ (1.5 | 2.0)',
+      '(1.6 | 2) ~ (2.0 | 1.5)',
+      '(1.6 | 2) ~ (1.5 | 2.0)',
+      '(2.0 | 1.5) ~ (2 | 1.6)',
+      '(1.5 | 2.0) ~ (2 | 1.6)',
+      "(5 'g' | 4.6 'g') ~ (5000 'mg' | 4500 'mg')",
+      "(5 'g' | 4.6 'g') ~ (4500 'mg' | 5000 'mg')",
+      "(4.6 'g' | 5 'g') ~ (5000 'mg' | 4500 'mg')",
+      "(5000 'mg' | 4500 'mg') ~ (5 'g' | 4.6 'g')",
+    ]) {
+      expect(evaluate(expression), expression).toEqual([true])
+    }
+    for (const expression of [
+      '(2 | 1.4) ~ (2.0 | 1.5)',
+      '(2 | 1.4) ~ (1.5 | 2.0)',
+      '(2 | 1.6).combine(1.6) ~ (2.0 | 1.5).combine(1.5)',
+      "(5 'g' | 4.4 'g') ~ (5000 'mg' | 4500 'mg')",
+    ]) {
+      expect(evaluate(expression), expression).toEqual([false])
+    }
+  })
 })
 
 describe('comparison (< > <= >=)', () => {

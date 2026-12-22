@@ -269,6 +269,12 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
     keys: ["5.6_string_manipulation.yaml||'\\\\1<2\\\\'.unescape('json')"],
   },
   {
+    name: 'round-empty-precision',
+    evidence:
+      'fhirpath.js treats an empty precision argument to round() as 0 decimal places. FHIRPath 3.0.0 "Propagating empty results" states that when a single-input operator or function is passed an empty collection as an argument, the result is an empty collection, and round() defines no exception.',
+    keys: ['5.7_math.yaml||Math.d2.round(n2)'],
+  },
+  {
     name: 'round-non-integer-precision',
     evidence:
       'fhirpath.js accepts an integer-valued Decimal or unitless Quantity as round() precision because JavaScript numbers do not distinguish Integer from Decimal. FHIRPath 3.0.0 "round([precision : Integer])" requires Integer, and implicit conversions only widen (Integer -> Long -> Decimal -> Quantity), never narrow.',

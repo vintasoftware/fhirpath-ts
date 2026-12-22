@@ -101,7 +101,7 @@ The package also runs tests from
 
 | Corpus | Passing | Skipped with a reason |
 | --- | ---: | ---: |
-| fhirpath.js cases plus fhirpath-py additions | 1,711 | 300 |
+| fhirpath.js cases plus fhirpath-py additions | 1,710 | 301 |
 
 The corpus's copies of the official suites (`fhir-r4.yaml` and `fhir-r5.yaml`)
 are left out: `official.test.ts` runs those suites directly, with their modes
@@ -113,7 +113,7 @@ Other cases disabled upstream run here. The skips, by category:
   alias. `%factory` is not in
   [FHIR R4's FHIRPath page](https://hl7.org/fhir/R4/fhirpath.html); FHIR R5 adds
   it in section 2.1.9.3, "Type Factory", as a draft (maturity 0).
-- 195 are intentional differences, including four disabled upstream whose
+- 196 are intentional differences, including four disabled upstream whose
   expected result is wrong.
 
 fhirpath.js's `{ base, expression }` cases run with the input typed by
@@ -198,6 +198,15 @@ too, with the unit rule in [Convert quantities](../README.md#convert-quantities)
   system, that UCUM knows converts, as code `min` from another system equals
   `240 's'`. FHIR R4/R5 and fhirpath.js do not convert these, and the FHIR R6
   build makes math that needs such a conversion empty.
+
+For quantity equivalence (`~`) between offset units of equal granularity
+(`K`/`Cel` and `[degR]`/`[degF]`), FHIRPath 3.0.0 ("Quantity Equivalence") says
+to convert into the left operand's unit. Converting into the left operand's unit
+breaks symmetry when the offset has fractional digits (`.15` or `.67`): a
+literal reading makes `0.4 'Cel' ~ 273.15 'K'` true and `273.15 'K' ~ 0.4 'Cel'`
+false. To keep `~` symmetric, this engine converts the more precise operand into
+the less precise operand's unit (breaking equal-precision ties by converting
+into the offset unit), so both directions evaluate to `false`.
 
 ## Property and differential tests
 
