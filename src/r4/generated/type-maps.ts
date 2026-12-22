@@ -14411,7 +14411,7 @@ export interface R4Elements {
     country: { t: 'string'; a: false }
     district: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     line: { t: 'string'; a: true }
     period: { t: 'Period'; a: false }
     postalCode: { t: 'string'; a: false }
@@ -14424,7 +14424,7 @@ export interface R4Elements {
     code: { t: 'code'; a: false }
     comparator: { t: 'code'; a: false; codes: '<' | '<=' | '>=' | '>' }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     system: { t: 'uri'; a: false }
     unit: { t: 'string'; a: false }
     value: { t: 'decimal'; a: false }
@@ -14432,7 +14432,7 @@ export interface R4Elements {
   Annotation: {
     author: { t: 'Reference' | 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     text: { t: 'markdown'; a: false }
     time: { t: 'dateTime'; a: false }
   }
@@ -14442,7 +14442,7 @@ export interface R4Elements {
     data: { t: 'base64Binary'; a: false }
     extension: { t: 'Extension'; a: true }
     hash: { t: 'base64Binary'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     language: { t: 'code'; a: false }
     size: { t: 'unsignedInt'; a: false }
     title: { t: 'string'; a: false }
@@ -14450,33 +14450,33 @@ export interface R4Elements {
   }
   BackboneElement: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   CodeableConcept: {
     coding: { t: 'Coding'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     text: { t: 'string'; a: false }
   }
   Coding: {
     code: { t: 'code'; a: false }
     display: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     system: { t: 'uri'; a: false }
     userSelected: { t: 'boolean'; a: false }
     version: { t: 'string'; a: false }
   }
   ContactDetail: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     name: { t: 'string'; a: false }
     telecom: { t: 'ContactPoint'; a: true }
   }
   ContactPoint: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     period: { t: 'Period'; a: false }
     rank: { t: 'positiveInt'; a: false }
     system: { t: 'code'; a: false; codes: 'phone' | 'fax' | 'email' | 'pager' | 'url' | 'sms' | 'other' }
@@ -14486,7 +14486,7 @@ export interface R4Elements {
   Contributor: {
     contact: { t: 'ContactDetail'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     name: { t: 'string'; a: false }
     type: { t: 'code'; a: false; codes: 'author' | 'editor' | 'reviewer' | 'endorser' }
   }
@@ -14494,7 +14494,7 @@ export interface R4Elements {
     code: { t: 'code'; a: false }
     comparator: { t: 'code'; a: false; codes: '<' | '<=' | '>=' | '>' }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     system: { t: 'uri'; a: false }
     unit: { t: 'string'; a: false }
     value: { t: 'decimal'; a: false }
@@ -14503,7 +14503,7 @@ export interface R4Elements {
     codeFilter: { t: 'DataRequirement.codeFilter'; a: true }
     dateFilter: { t: 'DataRequirement.dateFilter'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     limit: { t: 'positiveInt'; a: false }
     mustSupport: { t: 'string'; a: true }
     profile: { t: 'canonical'; a: true }
@@ -14731,14 +14731,14 @@ export interface R4Elements {
   'DataRequirement.codeFilter': {
     code: { t: 'Coding'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     path: { t: 'string'; a: false }
     searchParam: { t: 'string'; a: false }
     valueSet: { t: 'canonical'; a: false }
   }
   'DataRequirement.dateFilter': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     path: { t: 'string'; a: false }
     searchParam: { t: 'string'; a: false }
     value: { t: 'dateTime' | 'Period' | 'Duration'; a: false }
@@ -14746,14 +14746,14 @@ export interface R4Elements {
   'DataRequirement.sort': {
     direction: { t: 'code'; a: false; codes: 'ascending' | 'descending' }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     path: { t: 'string'; a: false }
   }
   Distance: {
     code: { t: 'code'; a: false }
     comparator: { t: 'code'; a: false; codes: '<' | '<=' | '>=' | '>' }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     system: { t: 'uri'; a: false }
     unit: { t: 'string'; a: false }
     value: { t: 'decimal'; a: false }
@@ -14763,7 +14763,7 @@ export interface R4Elements {
     asNeeded: { t: 'boolean' | 'CodeableConcept'; a: false }
     doseAndRate: { t: 'Dosage.doseAndRate'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     maxDosePerAdministration: { t: 'Quantity'; a: false }
     maxDosePerLifetime: { t: 'Quantity'; a: false }
     maxDosePerPeriod: { t: 'Ratio'; a: false }
@@ -14779,7 +14779,7 @@ export interface R4Elements {
   'Dosage.doseAndRate': {
     dose: { t: 'Range' | 'Quantity'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     rate: { t: 'Ratio' | 'Range' | 'Quantity'; a: false }
     type: { t: 'CodeableConcept'; a: false }
   }
@@ -14787,14 +14787,14 @@ export interface R4Elements {
     code: { t: 'code'; a: false }
     comparator: { t: 'code'; a: false; codes: '<' | '<=' | '>=' | '>' }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     system: { t: 'uri'; a: false }
     unit: { t: 'string'; a: false }
     value: { t: 'decimal'; a: false }
   }
   Element: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
   }
   ElementDefinition: {
     alias: { t: 'string'; a: true }
@@ -14916,7 +14916,7 @@ export interface R4Elements {
         | 'Meta'
       a: false
     }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     isModifier: { t: 'boolean'; a: false }
     isModifierReason: { t: 'string'; a: false }
     isSummary: { t: 'boolean'; a: false }
@@ -15002,7 +15002,7 @@ export interface R4Elements {
   }
   'ElementDefinition.base': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     max: { t: 'string'; a: false }
     min: { t: 'unsignedInt'; a: false }
     path: { t: 'string'; a: false }
@@ -15010,7 +15010,7 @@ export interface R4Elements {
   'ElementDefinition.binding': {
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     strength: { t: 'code'; a: false; codes: 'required' | 'extensible' | 'preferred' | 'example' }
     valueSet: { t: 'canonical'; a: false }
   }
@@ -15018,7 +15018,7 @@ export interface R4Elements {
     expression: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
     human: { t: 'string'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     key: { t: 'id'; a: false }
     requirements: { t: 'string'; a: false }
     severity: { t: 'code'; a: false; codes: 'error' | 'warning' }
@@ -15027,7 +15027,7 @@ export interface R4Elements {
   }
   'ElementDefinition.example': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     label: { t: 'string'; a: false }
     value: {
       t:
@@ -15087,7 +15087,7 @@ export interface R4Elements {
   'ElementDefinition.mapping': {
     comment: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identity: { t: 'id'; a: false }
     language: { t: 'code'; a: false }
     map: { t: 'string'; a: false }
@@ -15096,13 +15096,13 @@ export interface R4Elements {
     description: { t: 'string'; a: false }
     discriminator: { t: 'ElementDefinition.slicing.discriminator'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     ordered: { t: 'boolean'; a: false }
     rules: { t: 'code'; a: false; codes: 'closed' | 'open' | 'openAtEnd' }
   }
   'ElementDefinition.slicing.discriminator': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     path: { t: 'string'; a: false }
     type: { t: 'code'; a: false; codes: 'value' | 'exists' | 'pattern' | 'type' | 'profile' }
   }
@@ -15110,7 +15110,7 @@ export interface R4Elements {
     aggregation: { t: 'code'; a: true; codes: 'contained' | 'referenced' | 'bundled' }
     code: { t: 'uri'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     profile: { t: 'canonical'; a: true }
     targetProfile: { t: 'canonical'; a: true }
     versioning: { t: 'code'; a: false; codes: 'either' | 'independent' | 'specific' }
@@ -15119,15 +15119,15 @@ export interface R4Elements {
     description: { t: 'string'; a: false }
     expression: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     language: { t: 'code'; a: false }
     name: { t: 'id'; a: false }
     reference: { t: 'uri'; a: false }
   }
   Extension: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
-    url: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
+    url: { t: 'uri'; a: false }
     value: {
       t:
         | 'base64Binary'
@@ -15187,7 +15187,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     family: { t: 'string'; a: false }
     given: { t: 'string'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     period: { t: 'Period'; a: false }
     prefix: { t: 'string'; a: true }
     suffix: { t: 'string'; a: true }
@@ -15197,7 +15197,7 @@ export interface R4Elements {
   Identifier: {
     assigner: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     period: { t: 'Period'; a: false }
     system: { t: 'uri'; a: false }
     type: { t: 'CodeableConcept'; a: false }
@@ -15208,7 +15208,7 @@ export interface R4Elements {
     country: { t: 'CodeableConcept'; a: false }
     dateRange: { t: 'Period'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     restoreDate: { t: 'dateTime'; a: false }
@@ -15221,7 +15221,7 @@ export interface R4Elements {
     compartment: { t: 'Reference'; a: true }
     deleted: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     lastUpdated: { t: 'instant'; a: false }
     onBehalfOf: { t: 'Reference'; a: false }
     profile: { t: 'canonical'; a: true }
@@ -15417,20 +15417,20 @@ export interface R4Elements {
         | 'XAG'
     }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'decimal'; a: false }
   }
   MoneyQuantity: { _?: never }
   Narrative: {
     div: { t: 'xhtml'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     status: { t: 'code'; a: false; codes: 'generated' | 'extensions' | 'additional' | 'empty' }
   }
   ParameterDefinition: {
     documentation: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     max: { t: 'string'; a: false }
     min: { t: 'integer'; a: false }
     name: { t: 'code'; a: false }
@@ -15658,14 +15658,14 @@ export interface R4Elements {
   Period: {
     end: { t: 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     start: { t: 'dateTime'; a: false }
   }
   Population: {
     age: { t: 'Range' | 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
     gender: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     physiologicalCondition: { t: 'CodeableConcept'; a: false }
     race: { t: 'CodeableConcept'; a: false }
@@ -15676,7 +15676,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     externalDiameter: { t: 'Quantity'; a: false }
     height: { t: 'Quantity'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     image: { t: 'Attachment'; a: true }
     imprint: { t: 'string'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
@@ -15688,7 +15688,7 @@ export interface R4Elements {
   }
   ProductShelfLife: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Quantity'; a: false }
@@ -15699,7 +15699,7 @@ export interface R4Elements {
     code: { t: 'code'; a: false }
     comparator: { t: 'code'; a: false; codes: '<' | '<=' | '>=' | '>' }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     system: { t: 'uri'; a: false }
     unit: { t: 'string'; a: false }
     value: { t: 'decimal'; a: false }
@@ -15707,19 +15707,19 @@ export interface R4Elements {
   Range: {
     extension: { t: 'Extension'; a: true }
     high: { t: 'Quantity'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     low: { t: 'Quantity'; a: false }
   }
   Ratio: {
     denominator: { t: 'Quantity'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     numerator: { t: 'Quantity'; a: false }
   }
   Reference: {
     display: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     reference: { t: 'string'; a: false }
     type: { t: 'uri'; a: false }
@@ -15729,7 +15729,7 @@ export interface R4Elements {
     display: { t: 'string'; a: false }
     document: { t: 'Attachment'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     label: { t: 'string'; a: false }
     resource: { t: 'canonical'; a: false }
     type: {
@@ -15752,7 +15752,7 @@ export interface R4Elements {
     dimensions: { t: 'positiveInt'; a: false }
     extension: { t: 'Extension'; a: true }
     factor: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     lowerLimit: { t: 'decimal'; a: false }
     origin: { t: 'Quantity'; a: false }
     period: { t: 'decimal'; a: false }
@@ -15761,7 +15761,7 @@ export interface R4Elements {
   Signature: {
     data: { t: 'base64Binary'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     onBehalfOf: { t: 'Reference'; a: false }
     sigFormat: { t: 'code'; a: false }
     targetFormat: { t: 'code'; a: false }
@@ -15775,21 +15775,21 @@ export interface R4Elements {
     amountText: { t: 'string'; a: false }
     amountType: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     referenceRange: { t: 'SubstanceAmount.referenceRange'; a: false }
   }
   'SubstanceAmount.referenceRange': {
     extension: { t: 'Extension'; a: true }
     highLimit: { t: 'Quantity'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     lowLimit: { t: 'Quantity'; a: false }
   }
   Timing: {
     code: { t: 'CodeableConcept'; a: false }
     event: { t: 'dateTime'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     repeat: { t: 'Timing.repeat'; a: false }
   }
@@ -15804,7 +15804,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     frequency: { t: 'positiveInt'; a: false }
     frequencyMax: { t: 'positiveInt'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     offset: { t: 'unsignedInt'; a: false }
     period: { t: 'decimal'; a: false }
     periodMax: { t: 'decimal'; a: false }
@@ -15846,7 +15846,7 @@ export interface R4Elements {
     condition: { t: 'Expression'; a: false }
     data: { t: 'DataRequirement'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     name: { t: 'string'; a: false }
     timing: { t: 'Timing' | 'Reference' | 'date' | 'dateTime'; a: false }
     type: {
@@ -15866,107 +15866,106 @@ export interface R4Elements {
   UsageContext: {
     code: { t: 'Coding'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'CodeableConcept' | 'Quantity' | 'Range' | 'Reference'; a: false }
   }
   base64Binary: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.String'; a: false }
   }
   boolean: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.Boolean'; a: false }
   }
   canonical: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.String'; a: false }
   }
   code: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.String'; a: false }
   }
   date: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.Date'; a: false }
   }
   dateTime: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.DateTime'; a: false }
   }
   decimal: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.Decimal'; a: false }
   }
   id: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.String'; a: false }
   }
   instant: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.DateTime'; a: false }
   }
   integer: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.Integer'; a: false }
   }
   markdown: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.String'; a: false }
   }
   oid: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.String'; a: false }
   }
   positiveInt: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.String'; a: false }
   }
   string: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.String'; a: false }
   }
   time: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.Time'; a: false }
   }
   unsignedInt: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.String'; a: false }
   }
   uri: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.String'; a: false }
   }
   url: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.String'; a: false }
   }
   uuid: {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     value: { t: 'System.String'; a: false }
   }
   xhtml: {
     extension: { t: 'Extension'; a: false }
-    id: { t: 'System.String'; a: false }
     value: { t: 'System.String'; a: false }
   }
   Account: {
@@ -15975,7 +15974,7 @@ export interface R4Elements {
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
     guarantor: { t: 'Account.guarantor'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -15993,13 +15992,13 @@ export interface R4Elements {
   'Account.coverage': {
     coverage: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     priority: { t: 'positiveInt'; a: false }
   }
   'Account.guarantor': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     onHold: { t: 'boolean'; a: false }
     party: { t: 'Reference'; a: false }
@@ -16023,7 +16022,7 @@ export interface R4Elements {
     endorser: { t: 'ContactDetail'; a: true }
     experimental: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     intent: {
@@ -16096,13 +16095,13 @@ export interface R4Elements {
   'ActivityDefinition.dynamicValue': {
     expression: { t: 'Expression'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     path: { t: 'string'; a: false }
   }
   'ActivityDefinition.participant': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     role: { t: 'CodeableConcept'; a: false }
     type: { t: 'code'; a: false; codes: 'patient' | 'practitioner' | 'related-person' | 'device' }
@@ -16117,7 +16116,7 @@ export interface R4Elements {
     encounter: { t: 'Reference'; a: false }
     event: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -16140,7 +16139,7 @@ export interface R4Elements {
   'AdverseEvent.suspectEntity': {
     causality: { t: 'AdverseEvent.suspectEntity.causality'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     instance: { t: 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
@@ -16148,7 +16147,7 @@ export interface R4Elements {
     assessment: { t: 'CodeableConcept'; a: false }
     author: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     method: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     productRelatedness: { t: 'string'; a: false }
@@ -16162,7 +16161,7 @@ export interface R4Elements {
     criticality: { t: 'code'; a: false; codes: 'low' | 'high' | 'unable-to-assess' }
     encounter: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -16183,7 +16182,7 @@ export interface R4Elements {
     description: { t: 'string'; a: false }
     exposureRoute: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     manifestation: { t: 'CodeableConcept'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     note: { t: 'Annotation'; a: true }
@@ -16201,7 +16200,7 @@ export interface R4Elements {
     description: { t: 'string'; a: false }
     end: { t: 'instant'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -16240,7 +16239,7 @@ export interface R4Elements {
   'Appointment.participant': {
     actor: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Period'; a: false }
     required: { t: 'code'; a: false; codes: 'required' | 'optional' | 'information-only' }
@@ -16254,7 +16253,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     end: { t: 'instant'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -16271,7 +16270,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     entity: { t: 'AuditEvent.entity'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     meta: { t: 'Meta'; a: false }
@@ -16289,7 +16288,7 @@ export interface R4Elements {
   'AuditEvent.agent': {
     altId: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     location: { t: 'Reference'; a: false }
     media: { t: 'Coding'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -16305,7 +16304,7 @@ export interface R4Elements {
   'AuditEvent.agent.network': {
     address: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'code'; a: false; codes: '1' | '2' | '3' | '4' | '5' }
   }
@@ -16313,7 +16312,7 @@ export interface R4Elements {
     description: { t: 'string'; a: false }
     detail: { t: 'AuditEvent.entity.detail'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     lifecycle: { t: 'Coding'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
@@ -16325,14 +16324,14 @@ export interface R4Elements {
   }
   'AuditEvent.entity.detail': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'string'; a: false }
     value: { t: 'string' | 'base64Binary'; a: false }
   }
   'AuditEvent.source': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     observer: { t: 'Reference'; a: false }
     site: { t: 'string'; a: false }
@@ -16344,7 +16343,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     created: { t: 'date'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -16356,7 +16355,7 @@ export interface R4Elements {
   Binary: {
     contentType: { t: 'code'; a: false }
     data: { t: 'base64Binary'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     meta: { t: 'Meta'; a: false }
@@ -16367,7 +16366,7 @@ export interface R4Elements {
     collection: { t: 'BiologicallyDerivedProduct.collection'; a: false }
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -16388,14 +16387,14 @@ export interface R4Elements {
     collected: { t: 'dateTime' | 'Period'; a: false }
     collector: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     source: { t: 'Reference'; a: false }
   }
   'BiologicallyDerivedProduct.manipulation': {
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     time: { t: 'dateTime' | 'Period'; a: false }
   }
@@ -16403,7 +16402,7 @@ export interface R4Elements {
     additive: { t: 'Reference'; a: false }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     procedure: { t: 'CodeableConcept'; a: false }
     time: { t: 'dateTime' | 'Period'; a: false }
@@ -16412,7 +16411,7 @@ export interface R4Elements {
     description: { t: 'string'; a: false }
     duration: { t: 'Period'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     scale: { t: 'code'; a: false; codes: 'farenheit' | 'celsius' | 'kelvin' }
     temperature: { t: 'decimal'; a: false }
@@ -16422,7 +16421,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     image: { t: 'Attachment'; a: true }
     implicitRules: { t: 'uri'; a: false }
@@ -16437,7 +16436,7 @@ export interface R4Elements {
   }
   Bundle: {
     entry: { t: 'Bundle.entry'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -16464,7 +16463,7 @@ export interface R4Elements {
   'Bundle.entry': {
     extension: { t: 'Extension'; a: true }
     fullUrl: { t: 'uri'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     link: { t: 'Bundle.link'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     request: { t: 'Bundle.entry.request'; a: false }
@@ -16474,7 +16473,7 @@ export interface R4Elements {
   }
   'Bundle.entry.request': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     ifMatch: { t: 'string'; a: false }
     ifModifiedSince: { t: 'instant'; a: false }
     ifNoneExist: { t: 'string'; a: false }
@@ -16486,7 +16485,7 @@ export interface R4Elements {
   'Bundle.entry.response': {
     etag: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     lastModified: { t: 'instant'; a: false }
     location: { t: 'uri'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -16495,14 +16494,14 @@ export interface R4Elements {
   }
   'Bundle.entry.search': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     mode: { t: 'code'; a: false; codes: 'match' | 'include' | 'outcome' }
     modifierExtension: { t: 'Extension'; a: true }
     score: { t: 'decimal'; a: false }
   }
   'Bundle.link': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     relation: { t: 'string'; a: false }
     url: { t: 'uri'; a: false }
@@ -16544,7 +16543,7 @@ export interface R4Elements {
         | '4.0.1'
     }
     format: { t: 'code'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implementation: { t: 'CapabilityStatement.implementation'; a: false }
     implementationGuide: { t: 'canonical'; a: true }
     implicitRules: { t: 'uri'; a: false }
@@ -16572,7 +16571,7 @@ export interface R4Elements {
   'CapabilityStatement.document': {
     documentation: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     mode: { t: 'code'; a: false; codes: 'producer' | 'consumer' }
     modifierExtension: { t: 'Extension'; a: true }
     profile: { t: 'canonical'; a: false }
@@ -16581,7 +16580,7 @@ export interface R4Elements {
     custodian: { t: 'Reference'; a: false }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     url: { t: 'url'; a: false }
   }
@@ -16589,7 +16588,7 @@ export interface R4Elements {
     documentation: { t: 'markdown'; a: false }
     endpoint: { t: 'CapabilityStatement.messaging.endpoint'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     reliableCache: { t: 'unsignedInt'; a: false }
     supportedMessage: { t: 'CapabilityStatement.messaging.supportedMessage'; a: true }
@@ -16597,14 +16596,14 @@ export interface R4Elements {
   'CapabilityStatement.messaging.endpoint': {
     address: { t: 'url'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     protocol: { t: 'Coding'; a: false }
   }
   'CapabilityStatement.messaging.supportedMessage': {
     definition: { t: 'canonical'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     mode: { t: 'code'; a: false; codes: 'sender' | 'receiver' }
     modifierExtension: { t: 'Extension'; a: true }
   }
@@ -16612,7 +16611,7 @@ export interface R4Elements {
     compartment: { t: 'canonical'; a: true }
     documentation: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     interaction: { t: 'CapabilityStatement.rest.interaction'; a: true }
     mode: { t: 'code'; a: false; codes: 'client' | 'server' }
     modifierExtension: { t: 'Extension'; a: true }
@@ -16625,7 +16624,7 @@ export interface R4Elements {
     code: { t: 'code'; a: false; codes: 'transaction' | 'batch' | 'search-system' | 'history-system' }
     documentation: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'CapabilityStatement.rest.resource': {
@@ -16635,7 +16634,7 @@ export interface R4Elements {
     conditionalUpdate: { t: 'boolean'; a: false }
     documentation: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     interaction: { t: 'CapabilityStatement.rest.resource.interaction'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     operation: { t: 'CapabilityStatement.rest.resource.operation'; a: true }
@@ -16819,14 +16818,14 @@ export interface R4Elements {
     }
     documentation: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'CapabilityStatement.rest.resource.operation': {
     definition: { t: 'canonical'; a: false }
     documentation: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
   }
@@ -16834,7 +16833,7 @@ export interface R4Elements {
     definition: { t: 'canonical'; a: false }
     documentation: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     type: {
@@ -16847,13 +16846,13 @@ export interface R4Elements {
     cors: { t: 'boolean'; a: false }
     description: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     service: { t: 'CodeableConcept'; a: true }
   }
   'CapabilityStatement.software': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     releaseDate: { t: 'dateTime'; a: false }
@@ -16873,7 +16872,7 @@ export interface R4Elements {
     encounter: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     goal: { t: 'Reference'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     instantiatesCanonical: { t: 'canonical'; a: true }
@@ -16899,7 +16898,7 @@ export interface R4Elements {
   'CarePlan.activity': {
     detail: { t: 'CarePlan.activity.detail'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     outcomeCodeableConcept: { t: 'CodeableConcept'; a: true }
     outcomeReference: { t: 'Reference'; a: true }
@@ -16913,7 +16912,7 @@ export interface R4Elements {
     doNotPerform: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
     goal: { t: 'Reference'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     instantiatesCanonical: { t: 'canonical'; a: true }
     instantiatesUri: { t: 'uri'; a: true }
     kind: {
@@ -16958,7 +16957,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     encounter: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -16978,7 +16977,7 @@ export interface R4Elements {
   }
   'CareTeam.participant': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     member: { t: 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     onBehalfOf: { t: 'Reference'; a: false }
@@ -16992,7 +16991,7 @@ export interface R4Elements {
     classification: { t: 'CodeableConcept'; a: true }
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -17010,7 +17009,7 @@ export interface R4Elements {
   }
   'CatalogEntry.relatedEntry': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     item: { t: 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     relationtype: { t: 'code'; a: false; codes: 'triggers' | 'is-replaced-by' }
@@ -17028,7 +17027,7 @@ export interface R4Elements {
     enterer: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     factorOverride: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -17059,7 +17058,7 @@ export interface R4Elements {
     actor: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     function: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   ChargeItemDefinition: {
@@ -17075,7 +17074,7 @@ export interface R4Elements {
     effectivePeriod: { t: 'Period'; a: false }
     experimental: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     instance: { t: 'Reference'; a: true }
@@ -17099,14 +17098,14 @@ export interface R4Elements {
     description: { t: 'string'; a: false }
     expression: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     language: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'ChargeItemDefinition.propertyGroup': {
     applicability: { t: 'ChargeItemDefinition.applicability'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     priceComponent: { t: 'ChargeItemDefinition.propertyGroup.priceComponent'; a: true }
   }
@@ -17115,7 +17114,7 @@ export interface R4Elements {
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
     factor: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'code'; a: false; codes: 'base' | 'surcharge' | 'deduction' | 'discount' | 'tax' | 'informational' }
   }
@@ -17130,7 +17129,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     facility: { t: 'Reference'; a: false }
     fundsReserve: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     insurance: { t: 'Claim.insurance'; a: true }
@@ -17159,14 +17158,14 @@ export interface R4Elements {
   'Claim.accident': {
     date: { t: 'date'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     location: { t: 'Address' | 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
   }
   'Claim.careTeam': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     provider: { t: 'Reference'; a: false }
     qualification: { t: 'CodeableConcept'; a: false }
@@ -17177,7 +17176,7 @@ export interface R4Elements {
   'Claim.diagnosis': {
     diagnosis: { t: 'CodeableConcept' | 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     onAdmission: { t: 'CodeableConcept'; a: false }
     packageCode: { t: 'CodeableConcept'; a: false }
@@ -17190,7 +17189,7 @@ export interface R4Elements {
     coverage: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     focal: { t: 'boolean'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     preAuthRef: { t: 'string'; a: true }
@@ -17205,7 +17204,7 @@ export interface R4Elements {
     encounter: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
     factor: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     informationSequence: { t: 'positiveInt'; a: true }
     location: { t: 'CodeableConcept' | 'Address' | 'Reference'; a: false }
     modifier: { t: 'CodeableConcept'; a: true }
@@ -17226,7 +17225,7 @@ export interface R4Elements {
     category: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
     factor: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifier: { t: 'CodeableConcept'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     net: { t: 'Money'; a: false }
@@ -17243,7 +17242,7 @@ export interface R4Elements {
     category: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
     factor: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifier: { t: 'CodeableConcept'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     net: { t: 'Money'; a: false }
@@ -17257,7 +17256,7 @@ export interface R4Elements {
   }
   'Claim.payee': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     party: { t: 'Reference'; a: false }
     type: { t: 'CodeableConcept'; a: false }
@@ -17265,7 +17264,7 @@ export interface R4Elements {
   'Claim.procedure': {
     date: { t: 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     procedure: { t: 'CodeableConcept' | 'Reference'; a: false }
     sequence: { t: 'positiveInt'; a: false }
@@ -17275,7 +17274,7 @@ export interface R4Elements {
   'Claim.related': {
     claim: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     reference: { t: 'Identifier'; a: false }
     relationship: { t: 'CodeableConcept'; a: false }
@@ -17284,7 +17283,7 @@ export interface R4Elements {
     category: { t: 'CodeableConcept'; a: false }
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     reason: { t: 'CodeableConcept'; a: false }
     sequence: { t: 'positiveInt'; a: false }
@@ -17303,7 +17302,7 @@ export interface R4Elements {
     form: { t: 'Attachment'; a: false }
     formCode: { t: 'CodeableConcept'; a: false }
     fundsReserve: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     insurance: { t: 'ClaimResponse.insurance'; a: true }
@@ -17335,7 +17334,7 @@ export interface R4Elements {
     detailSequence: { t: 'positiveInt'; a: true }
     extension: { t: 'Extension'; a: true }
     factor: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     itemSequence: { t: 'positiveInt'; a: true }
     location: { t: 'CodeableConcept' | 'Address' | 'Reference'; a: false }
     modifier: { t: 'CodeableConcept'; a: true }
@@ -17355,7 +17354,7 @@ export interface R4Elements {
     adjudication: { t: 'ClaimResponse.item.adjudication'; a: true }
     extension: { t: 'Extension'; a: true }
     factor: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifier: { t: 'CodeableConcept'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     net: { t: 'Money'; a: false }
@@ -17369,7 +17368,7 @@ export interface R4Elements {
     adjudication: { t: 'ClaimResponse.item.adjudication'; a: true }
     extension: { t: 'Extension'; a: true }
     factor: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifier: { t: 'CodeableConcept'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     net: { t: 'Money'; a: false }
@@ -17382,7 +17381,7 @@ export interface R4Elements {
     code: { t: 'CodeableConcept'; a: false }
     detailSequence: { t: 'positiveInt'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     itemSequence: { t: 'positiveInt'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     subDetailSequence: { t: 'positiveInt'; a: false }
@@ -17393,7 +17392,7 @@ export interface R4Elements {
     coverage: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     focal: { t: 'boolean'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     sequence: { t: 'positiveInt'; a: false }
   }
@@ -17401,7 +17400,7 @@ export interface R4Elements {
     adjudication: { t: 'ClaimResponse.item.adjudication'; a: true }
     detail: { t: 'ClaimResponse.item.detail'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     itemSequence: { t: 'positiveInt'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     noteNumber: { t: 'positiveInt'; a: true }
@@ -17410,7 +17409,7 @@ export interface R4Elements {
     amount: { t: 'Money'; a: false }
     category: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     reason: { t: 'CodeableConcept'; a: false }
     value: { t: 'decimal'; a: false }
@@ -17419,7 +17418,7 @@ export interface R4Elements {
     adjudication: { t: 'ClaimResponse.item.adjudication'; a: true }
     detailSequence: { t: 'positiveInt'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     noteNumber: { t: 'positiveInt'; a: true }
     subDetail: { t: 'ClaimResponse.item.detail.subDetail'; a: true }
@@ -17427,7 +17426,7 @@ export interface R4Elements {
   'ClaimResponse.item.detail.subDetail': {
     adjudication: { t: 'ClaimResponse.item.adjudication'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     noteNumber: { t: 'positiveInt'; a: true }
     subDetailSequence: { t: 'positiveInt'; a: false }
@@ -17438,14 +17437,14 @@ export interface R4Elements {
     amount: { t: 'Money'; a: false }
     date: { t: 'date'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
   }
   'ClaimResponse.processNote': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     language: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     number: { t: 'positiveInt'; a: false }
@@ -17456,7 +17455,7 @@ export interface R4Elements {
     amount: { t: 'Money'; a: false }
     category: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   ClinicalImpression: {
@@ -17469,7 +17468,7 @@ export interface R4Elements {
     encounter: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     finding: { t: 'ClinicalImpression.finding'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     investigation: { t: 'ClinicalImpression.investigation'; a: true }
@@ -17492,7 +17491,7 @@ export interface R4Elements {
   'ClinicalImpression.finding': {
     basis: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     itemCodeableConcept: { t: 'CodeableConcept'; a: false }
     itemReference: { t: 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -17500,7 +17499,7 @@ export interface R4Elements {
   'ClinicalImpression.investigation': {
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     item: { t: 'Reference'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
   }
@@ -17519,7 +17518,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     filter: { t: 'CodeSystem.filter'; a: true }
     hierarchyMeaning: { t: 'code'; a: false; codes: 'grouped-by' | 'is-a' | 'part-of' | 'classified-with' }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
@@ -17547,13 +17546,13 @@ export interface R4Elements {
     designation: { t: 'CodeSystem.concept.designation'; a: true }
     display: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     property: { t: 'CodeSystem.concept.property'; a: true }
   }
   'CodeSystem.concept.designation': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     language: { t: 'code'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     use: { t: 'Coding'; a: false }
@@ -17562,7 +17561,7 @@ export interface R4Elements {
   'CodeSystem.concept.property': {
     code: { t: 'code'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     value: { t: 'code' | 'Coding' | 'string' | 'integer' | 'boolean' | 'dateTime' | 'decimal'; a: false }
   }
@@ -17570,7 +17569,7 @@ export interface R4Elements {
     code: { t: 'code'; a: false }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     operator: {
       t: 'code'
@@ -17583,7 +17582,7 @@ export interface R4Elements {
     code: { t: 'code'; a: false }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'code'; a: false; codes: 'code' | 'Coding' | 'string' | 'integer' | 'boolean' | 'dateTime' | 'decimal' }
     uri: { t: 'uri'; a: false }
@@ -17595,7 +17594,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     encounter: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     inResponseTo: { t: 'Reference'; a: true }
@@ -17636,7 +17635,7 @@ export interface R4Elements {
   'Communication.payload': {
     content: { t: 'string' | 'Attachment' | 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   CommunicationRequest: {
@@ -17649,7 +17648,7 @@ export interface R4Elements {
     encounter: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     groupIdentifier: { t: 'Identifier'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -17678,7 +17677,7 @@ export interface R4Elements {
   'CommunicationRequest.payload': {
     content: { t: 'string' | 'Attachment' | 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   CompartmentDefinition: {
@@ -17689,7 +17688,7 @@ export interface R4Elements {
     description: { t: 'markdown'; a: false }
     experimental: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     meta: { t: 'Meta'; a: false }
@@ -17861,7 +17860,7 @@ export interface R4Elements {
     }
     documentation: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     param: { t: 'string'; a: true }
   }
@@ -17876,7 +17875,7 @@ export interface R4Elements {
     encounter: { t: 'Reference'; a: false }
     event: { t: 'Composition.event'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -17892,7 +17891,7 @@ export interface R4Elements {
   }
   'Composition.attester': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     mode: { t: 'code'; a: false; codes: 'personal' | 'professional' | 'legal' | 'official' }
     modifierExtension: { t: 'Extension'; a: true }
     party: { t: 'Reference'; a: false }
@@ -17902,14 +17901,14 @@ export interface R4Elements {
     code: { t: 'CodeableConcept'; a: true }
     detail: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Period'; a: false }
   }
   'Composition.relatesTo': {
     code: { t: 'code'; a: false; codes: 'replaces' | 'transforms' | 'signs' | 'appends' }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     target: { t: 'Identifier' | 'Reference'; a: false }
   }
@@ -17920,7 +17919,7 @@ export interface R4Elements {
     entry: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
     focus: { t: 'Reference'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     mode: { t: 'code'; a: false; codes: 'working' | 'snapshot' | 'changes' }
     modifierExtension: { t: 'Extension'; a: true }
     orderedBy: { t: 'CodeableConcept'; a: false }
@@ -17937,7 +17936,7 @@ export interface R4Elements {
     experimental: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
     group: { t: 'ConceptMap.group'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
@@ -17959,7 +17958,7 @@ export interface R4Elements {
   'ConceptMap.group': {
     element: { t: 'ConceptMap.group.element'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     source: { t: 'uri'; a: false }
     sourceVersion: { t: 'string'; a: false }
@@ -17971,7 +17970,7 @@ export interface R4Elements {
     code: { t: 'code'; a: false }
     display: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     target: { t: 'ConceptMap.group.element.target'; a: true }
   }
@@ -17996,14 +17995,14 @@ export interface R4Elements {
         | 'disjoint'
     }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     product: { t: 'ConceptMap.group.element.target.dependsOn'; a: true }
   }
   'ConceptMap.group.element.target.dependsOn': {
     display: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     property: { t: 'uri'; a: false }
     system: { t: 'canonical'; a: false }
@@ -18013,7 +18012,7 @@ export interface R4Elements {
     code: { t: 'code'; a: false }
     display: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     mode: { t: 'code'; a: false; codes: 'provided' | 'fixed' | 'other-map' }
     modifierExtension: { t: 'Extension'; a: true }
     url: { t: 'canonical'; a: false }
@@ -18029,7 +18028,7 @@ export interface R4Elements {
     encounter: { t: 'Reference'; a: false }
     evidence: { t: 'Condition.evidence'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -18049,13 +18048,13 @@ export interface R4Elements {
     code: { t: 'CodeableConcept'; a: true }
     detail: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'Condition.stage': {
     assessment: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     summary: { t: 'CodeableConcept'; a: false }
     type: { t: 'CodeableConcept'; a: false }
@@ -18065,7 +18064,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     dateTime: { t: 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -18090,7 +18089,7 @@ export interface R4Elements {
   'Consent.policy': {
     authority: { t: 'uri'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     uri: { t: 'uri'; a: false }
   }
@@ -18102,7 +18101,7 @@ export interface R4Elements {
     data: { t: 'Consent.provision.data'; a: true }
     dataPeriod: { t: 'Period'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Period'; a: false }
     provision: { t: 'Consent.provision'; a: true }
@@ -18112,21 +18111,21 @@ export interface R4Elements {
   }
   'Consent.provision.actor': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     reference: { t: 'Reference'; a: false }
     role: { t: 'CodeableConcept'; a: false }
   }
   'Consent.provision.data': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     meaning: { t: 'code'; a: false; codes: 'instance' | 'related' | 'dependents' | 'authoredby' }
     modifierExtension: { t: 'Extension'; a: true }
     reference: { t: 'Reference'; a: false }
   }
   'Consent.verification': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     verificationDate: { t: 'dateTime'; a: false }
     verified: { t: 'boolean'; a: false }
@@ -18144,7 +18143,7 @@ export interface R4Elements {
     expirationType: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
     friendly: { t: 'Contract.friendly'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     instantiatesCanonical: { t: 'Reference'; a: false }
@@ -18197,7 +18196,7 @@ export interface R4Elements {
   'Contract.contentDefinition': {
     copyright: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     publicationDate: { t: 'dateTime'; a: false }
     publicationStatus: {
@@ -18227,24 +18226,24 @@ export interface R4Elements {
   'Contract.friendly': {
     content: { t: 'Attachment' | 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'Contract.legal': {
     content: { t: 'Attachment' | 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'Contract.rule': {
     content: { t: 'Attachment' | 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'Contract.signer': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     party: { t: 'Reference'; a: false }
     signature: { t: 'Signature'; a: true }
@@ -18256,7 +18255,7 @@ export interface R4Elements {
     asset: { t: 'Contract.term.asset'; a: true }
     extension: { t: 'Extension'; a: true }
     group: { t: 'Contract.term'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     issued: { t: 'dateTime'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -18272,7 +18271,7 @@ export interface R4Elements {
     contextLinkId: { t: 'string'; a: true }
     doNotPerform: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     intent: { t: 'CodeableConcept'; a: false }
     linkId: { t: 'string'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
@@ -18295,7 +18294,7 @@ export interface R4Elements {
   }
   'Contract.term.action.subject': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     reference: { t: 'Reference'; a: true }
     role: { t: 'CodeableConcept'; a: false }
@@ -18305,7 +18304,7 @@ export interface R4Elements {
     condition: { t: 'string'; a: false }
     context: { t: 'Contract.term.asset.context'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     linkId: { t: 'string'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Period'; a: true }
@@ -18323,7 +18322,7 @@ export interface R4Elements {
   'Contract.term.asset.context': {
     code: { t: 'CodeableConcept'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     reference: { t: 'Reference'; a: false }
     text: { t: 'string'; a: false }
@@ -18333,7 +18332,7 @@ export interface R4Elements {
     entity: { t: 'CodeableConcept' | 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     factor: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     linkId: { t: 'string'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
@@ -18352,7 +18351,7 @@ export interface R4Elements {
     decision: { t: 'CodeableConcept'; a: false }
     decisionMode: { t: 'CodeableConcept'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     linkId: { t: 'string'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
@@ -18364,7 +18363,7 @@ export interface R4Elements {
   }
   'Contract.term.offer.answer': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     value: {
       t:
@@ -18385,7 +18384,7 @@ export interface R4Elements {
   }
   'Contract.term.offer.party': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     reference: { t: 'Reference'; a: true }
     role: { t: 'CodeableConcept'; a: false }
@@ -18395,7 +18394,7 @@ export interface R4Elements {
     classification: { t: 'Coding'; a: false }
     control: { t: 'Coding'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     number: { t: 'unsignedInt'; a: true }
   }
@@ -18407,7 +18406,7 @@ export interface R4Elements {
     costToBeneficiary: { t: 'Coverage.costToBeneficiary'; a: true }
     dependent: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -18428,7 +18427,7 @@ export interface R4Elements {
   }
   'Coverage.class': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     type: { t: 'CodeableConcept'; a: false }
@@ -18437,14 +18436,14 @@ export interface R4Elements {
   'Coverage.costToBeneficiary': {
     exception: { t: 'Coverage.costToBeneficiary.exception'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
     value: { t: 'Quantity' | 'Money'; a: false }
   }
   'Coverage.costToBeneficiary.exception': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Period'; a: false }
     type: { t: 'CodeableConcept'; a: false }
@@ -18455,7 +18454,7 @@ export interface R4Elements {
     enterer: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     facility: { t: 'Reference'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     insurance: { t: 'CoverageEligibilityRequest.insurance'; a: true }
@@ -18478,7 +18477,7 @@ export interface R4Elements {
     coverage: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     focal: { t: 'boolean'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'CoverageEligibilityRequest.item': {
@@ -18487,7 +18486,7 @@ export interface R4Elements {
     diagnosis: { t: 'CoverageEligibilityRequest.item.diagnosis'; a: true }
     extension: { t: 'Extension'; a: true }
     facility: { t: 'Reference'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifier: { t: 'CodeableConcept'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     productOrService: { t: 'CodeableConcept'; a: false }
@@ -18499,13 +18498,13 @@ export interface R4Elements {
   'CoverageEligibilityRequest.item.diagnosis': {
     diagnosis: { t: 'CodeableConcept' | 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'CoverageEligibilityRequest.supportingInfo': {
     appliesToAll: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     information: { t: 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     sequence: { t: 'positiveInt'; a: false }
@@ -18517,7 +18516,7 @@ export interface R4Elements {
     error: { t: 'CoverageEligibilityResponse.error'; a: true }
     extension: { t: 'Extension'; a: true }
     form: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     insurance: { t: 'CoverageEligibilityResponse.insurance'; a: true }
@@ -18538,14 +18537,14 @@ export interface R4Elements {
   'CoverageEligibilityResponse.error': {
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'CoverageEligibilityResponse.insurance': {
     benefitPeriod: { t: 'Period'; a: false }
     coverage: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     inforce: { t: 'boolean'; a: false }
     item: { t: 'CoverageEligibilityResponse.insurance.item'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
@@ -18559,7 +18558,7 @@ export interface R4Elements {
     description: { t: 'string'; a: false }
     excluded: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifier: { t: 'CodeableConcept'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
@@ -18572,7 +18571,7 @@ export interface R4Elements {
   'CoverageEligibilityResponse.insurance.item.benefit': {
     allowed: { t: 'unsignedInt' | 'string' | 'Money'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
     used: { t: 'unsignedInt' | 'string' | 'Money'; a: false }
@@ -18584,7 +18583,7 @@ export interface R4Elements {
     detail: { t: 'string'; a: false }
     evidence: { t: 'DetectedIssue.evidence'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identified: { t: 'dateTime' | 'Period'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicated: { t: 'Reference'; a: true }
@@ -18603,7 +18602,7 @@ export interface R4Elements {
     code: { t: 'CodeableConcept'; a: true }
     detail: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'DetectedIssue.mitigation': {
@@ -18611,7 +18610,7 @@ export interface R4Elements {
     author: { t: 'Reference'; a: false }
     date: { t: 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   Device: {
@@ -18622,7 +18621,7 @@ export interface R4Elements {
     distinctIdentifier: { t: 'string'; a: false }
     expirationDate: { t: 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -18652,7 +18651,7 @@ export interface R4Elements {
   }
   'Device.deviceName': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     type: {
@@ -18664,7 +18663,7 @@ export interface R4Elements {
   }
   'Device.property': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
     valueCode: { t: 'CodeableConcept'; a: true }
@@ -18672,7 +18671,7 @@ export interface R4Elements {
   }
   'Device.specialization': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     systemType: { t: 'CodeableConcept'; a: false }
     version: { t: 'string'; a: false }
@@ -18683,7 +18682,7 @@ export interface R4Elements {
     deviceIdentifier: { t: 'string'; a: false }
     entryType: { t: 'code'; a: false; codes: 'barcode' | 'rfid' | 'manual' | 'card' | 'self-reported' | 'unknown' }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     issuer: { t: 'uri'; a: false }
     jurisdiction: { t: 'uri'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -18691,7 +18690,7 @@ export interface R4Elements {
   'Device.version': {
     component: { t: 'Identifier'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
     value: { t: 'string'; a: false }
@@ -18704,7 +18703,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     deviceName: { t: 'DeviceDefinition.deviceName'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -18733,20 +18732,20 @@ export interface R4Elements {
   'DeviceDefinition.capability': {
     description: { t: 'CodeableConcept'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
   }
   'DeviceDefinition.classification': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'id'; a: false }
     justification: { t: 'RelatedArtifact'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
   }
   'DeviceDefinition.deviceName': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     type: {
@@ -18760,13 +18759,13 @@ export interface R4Elements {
     allergenicIndicator: { t: 'boolean'; a: false }
     alternate: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     substance: { t: 'CodeableConcept'; a: false }
   }
   'DeviceDefinition.property': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
     valueCode: { t: 'CodeableConcept'; a: true }
@@ -18774,7 +18773,7 @@ export interface R4Elements {
   }
   'DeviceDefinition.specialization': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     systemType: { t: 'string'; a: false }
     version: { t: 'string'; a: false }
@@ -18782,7 +18781,7 @@ export interface R4Elements {
   'DeviceDefinition.udiDeviceIdentifier': {
     deviceIdentifier: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     issuer: { t: 'uri'; a: false }
     jurisdiction: { t: 'uri'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -18793,7 +18792,7 @@ export interface R4Elements {
     color: { t: 'code'; a: false; codes: 'black' | 'red' | 'green' | 'yellow' | 'blue' | 'magenta' | 'cyan' | 'white' }
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -18809,7 +18808,7 @@ export interface R4Elements {
   }
   'DeviceMetric.calibration': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     state: { t: 'code'; a: false; codes: 'not-calibrated' | 'calibration-required' | 'calibrated' | 'unspecified' }
     time: { t: 'instant'; a: false }
@@ -18823,7 +18822,7 @@ export interface R4Elements {
     encounter: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     groupIdentifier: { t: 'Identifier'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     instantiatesCanonical: { t: 'canonical'; a: true }
@@ -18869,7 +18868,7 @@ export interface R4Elements {
   'DeviceRequest.parameter': {
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     value: { t: 'CodeableConcept' | 'Quantity' | 'Range' | 'boolean'; a: false }
   }
@@ -18880,7 +18879,7 @@ export interface R4Elements {
     derivedFrom: { t: 'Reference'; a: true }
     device: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -18910,7 +18909,7 @@ export interface R4Elements {
     effective: { t: 'dateTime' | 'Period'; a: false }
     encounter: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     imagingStudy: { t: 'Reference'; a: true }
     implicitRules: { t: 'uri'; a: false }
@@ -18945,7 +18944,7 @@ export interface R4Elements {
   'DiagnosticReport.media': {
     comment: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     link: { t: 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
@@ -18956,7 +18955,7 @@ export interface R4Elements {
     created: { t: 'dateTime'; a: false }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -18973,7 +18972,7 @@ export interface R4Elements {
   }
   'DocumentManifest.related': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     ref: { t: 'Reference'; a: false }
@@ -18990,7 +18989,7 @@ export interface R4Elements {
     description: { t: 'string'; a: false }
     docStatus: { t: 'code'; a: false; codes: 'preliminary' | 'final' | 'amended' | 'entered-in-error' }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -19008,7 +19007,7 @@ export interface R4Elements {
     attachment: { t: 'Attachment'; a: false }
     extension: { t: 'Extension'; a: true }
     format: { t: 'Coding'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'DocumentReference.context': {
@@ -19016,7 +19015,7 @@ export interface R4Elements {
     event: { t: 'CodeableConcept'; a: true }
     extension: { t: 'Extension'; a: true }
     facilityType: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Period'; a: false }
     practiceSetting: { t: 'CodeableConcept'; a: false }
@@ -19026,14 +19025,14 @@ export interface R4Elements {
   'DocumentReference.relatesTo': {
     code: { t: 'code'; a: false; codes: 'replaces' | 'transforms' | 'signs' | 'appends' }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     target: { t: 'Reference'; a: false }
   }
   DomainResource: {
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     meta: { t: 'Meta'; a: false }
@@ -19056,7 +19055,7 @@ export interface R4Elements {
     exposure: { t: 'Reference'; a: false }
     exposureAlternative: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
@@ -19086,14 +19085,14 @@ export interface R4Elements {
   'EffectEvidenceSynthesis.certainty': {
     certaintySubcomponent: { t: 'EffectEvidenceSynthesis.certainty.certaintySubcomponent'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     note: { t: 'Annotation'; a: true }
     rating: { t: 'CodeableConcept'; a: true }
   }
   'EffectEvidenceSynthesis.certainty.certaintySubcomponent': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     note: { t: 'Annotation'; a: true }
     rating: { t: 'CodeableConcept'; a: true }
@@ -19102,7 +19101,7 @@ export interface R4Elements {
   'EffectEvidenceSynthesis.effectEstimate': {
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     precisionEstimate: { t: 'EffectEvidenceSynthesis.effectEstimate.precisionEstimate'; a: true }
     type: { t: 'CodeableConcept'; a: false }
@@ -19113,7 +19112,7 @@ export interface R4Elements {
   'EffectEvidenceSynthesis.effectEstimate.precisionEstimate': {
     extension: { t: 'Extension'; a: true }
     from: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     level: { t: 'decimal'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     to: { t: 'decimal'; a: false }
@@ -19123,7 +19122,7 @@ export interface R4Elements {
     description: { t: 'string'; a: false }
     exposureState: { t: 'code'; a: false; codes: 'exposure' | 'exposure-alternative' }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     riskEvidenceSynthesis: { t: 'Reference'; a: false }
     variantState: { t: 'CodeableConcept'; a: false }
@@ -19131,7 +19130,7 @@ export interface R4Elements {
   'EffectEvidenceSynthesis.sampleSize': {
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     numberOfParticipants: { t: 'integer'; a: false }
     numberOfStudies: { t: 'integer'; a: false }
@@ -19147,7 +19146,7 @@ export interface R4Elements {
     episodeOfCare: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
     hospitalization: { t: 'Encounter.hospitalization'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -19185,14 +19184,14 @@ export interface R4Elements {
   'Encounter.classHistory': {
     class: { t: 'Coding'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Period'; a: false }
   }
   'Encounter.diagnosis': {
     condition: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     rank: { t: 'positiveInt'; a: false }
     use: { t: 'CodeableConcept'; a: false }
@@ -19203,7 +19202,7 @@ export interface R4Elements {
     dietPreference: { t: 'CodeableConcept'; a: true }
     dischargeDisposition: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     origin: { t: 'Reference'; a: false }
     preAdmissionIdentifier: { t: 'Identifier'; a: false }
@@ -19213,7 +19212,7 @@ export interface R4Elements {
   }
   'Encounter.location': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     location: { t: 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Period'; a: false }
@@ -19222,7 +19221,7 @@ export interface R4Elements {
   }
   'Encounter.participant': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     individual: { t: 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Period'; a: false }
@@ -19230,7 +19229,7 @@ export interface R4Elements {
   }
   'Encounter.statusHistory': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Period'; a: false }
     status: {
@@ -19255,7 +19254,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
     header: { t: 'string'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -19275,7 +19274,7 @@ export interface R4Elements {
     coverage: { t: 'Reference'; a: false }
     created: { t: 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     insurer: { t: 'Reference'; a: false }
@@ -19291,7 +19290,7 @@ export interface R4Elements {
     created: { t: 'dateTime'; a: false }
     disposition: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -19310,7 +19309,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     diagnosis: { t: 'EpisodeOfCare.diagnosis'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -19333,14 +19332,14 @@ export interface R4Elements {
   'EpisodeOfCare.diagnosis': {
     condition: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     rank: { t: 'positiveInt'; a: false }
     role: { t: 'CodeableConcept'; a: false }
   }
   'EpisodeOfCare.statusHistory': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Period'; a: false }
     status: {
@@ -19362,7 +19361,7 @@ export interface R4Elements {
     endorser: { t: 'ContactDetail'; a: true }
     experimental: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
@@ -19401,7 +19400,7 @@ export interface R4Elements {
     exposureBackground: { t: 'Reference'; a: false }
     exposureVariant: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
@@ -19438,7 +19437,7 @@ export interface R4Elements {
     effectivePeriod: { t: 'Period'; a: false }
     endorser: { t: 'ContactDetail'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
@@ -19474,7 +19473,7 @@ export interface R4Elements {
     duration: { t: 'Quantity' | 'Range'; a: false }
     exclude: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     instances: { t: 'Quantity' | 'Range'; a: false }
     linkId: { t: 'id'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -19485,14 +19484,14 @@ export interface R4Elements {
     characteristic: { t: 'EvidenceVariable.characteristic'; a: true }
     code: { t: 'code'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     threshold: { t: 'positiveInt'; a: false }
   }
   'EvidenceVariable.characteristic.definitionByTypeAndValue': {
     device: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     method: { t: 'CodeableConcept'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     offset: { t: 'CodeableConcept'; a: false }
@@ -19503,7 +19502,7 @@ export interface R4Elements {
     description: { t: 'markdown'; a: false }
     event: { t: 'CodeableConcept' | 'Reference' | 'dateTime' | 'id'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     note: { t: 'Annotation'; a: true }
     quantity: { t: 'Quantity'; a: false }
@@ -19517,7 +19516,7 @@ export interface R4Elements {
     date: { t: 'dateTime'; a: false }
     experimental: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     instance: { t: 'ExampleScenario.instance'; a: true }
@@ -19540,7 +19539,7 @@ export interface R4Elements {
     actorId: { t: 'string'; a: false }
     description: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     type: { t: 'code'; a: false; codes: 'person' | 'entity' }
@@ -19549,7 +19548,7 @@ export interface R4Elements {
     containedInstance: { t: 'ExampleScenario.instance.containedInstance'; a: true }
     description: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     resourceId: { t: 'string'; a: false }
@@ -19710,7 +19709,7 @@ export interface R4Elements {
   }
   'ExampleScenario.instance.containedInstance': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     resourceId: { t: 'string'; a: false }
     versionId: { t: 'string'; a: false }
@@ -19718,14 +19717,14 @@ export interface R4Elements {
   'ExampleScenario.instance.version': {
     description: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     versionId: { t: 'string'; a: false }
   }
   'ExampleScenario.process': {
     description: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     postConditions: { t: 'markdown'; a: false }
     preConditions: { t: 'markdown'; a: false }
@@ -19735,7 +19734,7 @@ export interface R4Elements {
   'ExampleScenario.process.step': {
     alternative: { t: 'ExampleScenario.process.step.alternative'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     operation: { t: 'ExampleScenario.process.step.operation'; a: false }
     pause: { t: 'boolean'; a: false }
@@ -19744,7 +19743,7 @@ export interface R4Elements {
   'ExampleScenario.process.step.alternative': {
     description: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     step: { t: 'ExampleScenario.process.step'; a: true }
     title: { t: 'string'; a: false }
@@ -19752,7 +19751,7 @@ export interface R4Elements {
   'ExampleScenario.process.step.operation': {
     description: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     initiator: { t: 'string'; a: false }
     initiatorActive: { t: 'boolean'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -19785,7 +19784,7 @@ export interface R4Elements {
     formCode: { t: 'CodeableConcept'; a: false }
     fundsReserve: { t: 'CodeableConcept'; a: false }
     fundsReserveRequested: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     insurance: { t: 'ExplanationOfBenefit.insurance'; a: true }
@@ -19820,7 +19819,7 @@ export interface R4Elements {
   'ExplanationOfBenefit.accident': {
     date: { t: 'date'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     location: { t: 'Address' | 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
@@ -19832,7 +19831,7 @@ export interface R4Elements {
     detailSequence: { t: 'positiveInt'; a: true }
     extension: { t: 'Extension'; a: true }
     factor: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     itemSequence: { t: 'positiveInt'; a: true }
     location: { t: 'CodeableConcept' | 'Address' | 'Reference'; a: false }
     modifier: { t: 'CodeableConcept'; a: true }
@@ -19852,7 +19851,7 @@ export interface R4Elements {
     adjudication: { t: 'ExplanationOfBenefit.item.adjudication'; a: true }
     extension: { t: 'Extension'; a: true }
     factor: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifier: { t: 'CodeableConcept'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     net: { t: 'Money'; a: false }
@@ -19866,7 +19865,7 @@ export interface R4Elements {
     adjudication: { t: 'ExplanationOfBenefit.item.adjudication'; a: true }
     extension: { t: 'Extension'; a: true }
     factor: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifier: { t: 'CodeableConcept'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     net: { t: 'Money'; a: false }
@@ -19881,7 +19880,7 @@ export interface R4Elements {
     excluded: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
     financial: { t: 'ExplanationOfBenefit.benefitBalance.financial'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     network: { t: 'CodeableConcept'; a: false }
@@ -19891,14 +19890,14 @@ export interface R4Elements {
   'ExplanationOfBenefit.benefitBalance.financial': {
     allowed: { t: 'unsignedInt' | 'string' | 'Money'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
     used: { t: 'unsignedInt' | 'Money'; a: false }
   }
   'ExplanationOfBenefit.careTeam': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     provider: { t: 'Reference'; a: false }
     qualification: { t: 'CodeableConcept'; a: false }
@@ -19909,7 +19908,7 @@ export interface R4Elements {
   'ExplanationOfBenefit.diagnosis': {
     diagnosis: { t: 'CodeableConcept' | 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     onAdmission: { t: 'CodeableConcept'; a: false }
     packageCode: { t: 'CodeableConcept'; a: false }
@@ -19920,7 +19919,7 @@ export interface R4Elements {
     coverage: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     focal: { t: 'boolean'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     preAuthRef: { t: 'string'; a: true }
   }
@@ -19934,7 +19933,7 @@ export interface R4Elements {
     encounter: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
     factor: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     informationSequence: { t: 'positiveInt'; a: true }
     location: { t: 'CodeableConcept' | 'Address' | 'Reference'; a: false }
     modifier: { t: 'CodeableConcept'; a: true }
@@ -19956,7 +19955,7 @@ export interface R4Elements {
     amount: { t: 'Money'; a: false }
     category: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     reason: { t: 'CodeableConcept'; a: false }
     value: { t: 'decimal'; a: false }
@@ -19966,7 +19965,7 @@ export interface R4Elements {
     category: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
     factor: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifier: { t: 'CodeableConcept'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     net: { t: 'Money'; a: false }
@@ -19985,7 +19984,7 @@ export interface R4Elements {
     category: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
     factor: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifier: { t: 'CodeableConcept'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     net: { t: 'Money'; a: false }
@@ -20000,7 +19999,7 @@ export interface R4Elements {
   }
   'ExplanationOfBenefit.payee': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     party: { t: 'Reference'; a: false }
     type: { t: 'CodeableConcept'; a: false }
@@ -20011,7 +20010,7 @@ export interface R4Elements {
     amount: { t: 'Money'; a: false }
     date: { t: 'date'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
@@ -20019,7 +20018,7 @@ export interface R4Elements {
   'ExplanationOfBenefit.procedure': {
     date: { t: 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     procedure: { t: 'CodeableConcept' | 'Reference'; a: false }
     sequence: { t: 'positiveInt'; a: false }
@@ -20028,7 +20027,7 @@ export interface R4Elements {
   }
   'ExplanationOfBenefit.processNote': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     language: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     number: { t: 'positiveInt'; a: false }
@@ -20038,7 +20037,7 @@ export interface R4Elements {
   'ExplanationOfBenefit.related': {
     claim: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     reference: { t: 'Identifier'; a: false }
     relationship: { t: 'CodeableConcept'; a: false }
@@ -20047,7 +20046,7 @@ export interface R4Elements {
     category: { t: 'CodeableConcept'; a: false }
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     reason: { t: 'Coding'; a: false }
     sequence: { t: 'positiveInt'; a: false }
@@ -20058,7 +20057,7 @@ export interface R4Elements {
     amount: { t: 'Money'; a: false }
     category: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   FamilyMemberHistory: {
@@ -20071,7 +20070,7 @@ export interface R4Elements {
     deceased: { t: 'boolean' | 'Age' | 'Range' | 'date' | 'string'; a: false }
     estimatedAge: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     instantiatesCanonical: { t: 'canonical'; a: true }
@@ -20093,7 +20092,7 @@ export interface R4Elements {
     code: { t: 'CodeableConcept'; a: false }
     contributedToDeath: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     note: { t: 'Annotation'; a: true }
     onset: { t: 'Age' | 'Range' | 'Period' | 'string'; a: false }
@@ -20106,7 +20105,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     encounter: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -20125,7 +20124,7 @@ export interface R4Elements {
     description: { t: 'CodeableConcept'; a: false }
     expressedBy: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -20160,7 +20159,7 @@ export interface R4Elements {
     detail: { t: 'Quantity' | 'Range' | 'CodeableConcept' | 'string' | 'boolean' | 'integer' | 'Ratio'; a: false }
     due: { t: 'date' | 'Duration'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     measure: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
@@ -20171,7 +20170,7 @@ export interface R4Elements {
     description: { t: 'markdown'; a: false }
     experimental: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
     language: { t: 'code'; a: false }
@@ -20344,7 +20343,7 @@ export interface R4Elements {
   'GraphDefinition.link': {
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     max: { t: 'string'; a: false }
     min: { t: 'integer'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -20355,7 +20354,7 @@ export interface R4Elements {
   'GraphDefinition.link.target': {
     compartment: { t: 'GraphDefinition.link.target.compartment'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     link: { t: 'GraphDefinition.link'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     params: { t: 'string'; a: false }
@@ -20519,7 +20518,7 @@ export interface R4Elements {
     description: { t: 'string'; a: false }
     expression: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     rule: { t: 'code'; a: false; codes: 'identical' | 'matching' | 'different' | 'custom' }
     use: { t: 'code'; a: false; codes: 'condition' | 'requirement' }
@@ -20531,7 +20530,7 @@ export interface R4Elements {
     code: { t: 'CodeableConcept'; a: false }
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -20548,7 +20547,7 @@ export interface R4Elements {
     code: { t: 'CodeableConcept'; a: false }
     exclude: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Period'; a: false }
     value: { t: 'CodeableConcept' | 'boolean' | 'Quantity' | 'Range' | 'Reference'; a: false }
@@ -20556,7 +20555,7 @@ export interface R4Elements {
   'Group.member': {
     entity: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     inactive: { t: 'boolean'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Period'; a: false }
@@ -20567,7 +20566,7 @@ export interface R4Elements {
     encounter: { t: 'Reference'; a: false }
     evaluationMessage: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -20605,7 +20604,7 @@ export interface R4Elements {
     endpoint: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
     extraDetails: { t: 'markdown'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -20631,21 +20630,21 @@ export interface R4Elements {
     availableStartTime: { t: 'time'; a: false }
     daysOfWeek: { t: 'code'; a: true; codes: 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun' }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'HealthcareService.eligibility': {
     code: { t: 'CodeableConcept'; a: false }
     comment: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'HealthcareService.notAvailable': {
     description: { t: 'string'; a: false }
     during: { t: 'Period'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   ImagingStudy: {
@@ -20655,7 +20654,7 @@ export interface R4Elements {
     encounter: { t: 'Reference'; a: false }
     endpoint: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     interpreter: { t: 'Reference'; a: true }
@@ -20683,7 +20682,7 @@ export interface R4Elements {
     description: { t: 'string'; a: false }
     endpoint: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     instance: { t: 'ImagingStudy.series.instance'; a: true }
     laterality: { t: 'Coding'; a: false }
     modality: { t: 'Coding'; a: false }
@@ -20697,7 +20696,7 @@ export interface R4Elements {
   }
   'ImagingStudy.series.instance': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     number: { t: 'unsignedInt'; a: false }
     sopClass: { t: 'Coding'; a: false }
@@ -20708,7 +20707,7 @@ export interface R4Elements {
     actor: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     function: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   Immunization: {
@@ -20719,7 +20718,7 @@ export interface R4Elements {
     expirationDate: { t: 'date'; a: false }
     extension: { t: 'Extension'; a: true }
     fundingSource: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     isSubpotent: { t: 'boolean'; a: false }
@@ -20752,7 +20751,7 @@ export interface R4Elements {
   'Immunization.education': {
     documentType: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     presentationDate: { t: 'dateTime'; a: false }
     publicationDate: { t: 'dateTime'; a: false }
@@ -20762,14 +20761,14 @@ export interface R4Elements {
     actor: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     function: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'Immunization.protocolApplied': {
     authority: { t: 'Reference'; a: false }
     doseNumber: { t: 'positiveInt' | 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     series: { t: 'string'; a: false }
     seriesDoses: { t: 'positiveInt' | 'string'; a: false }
@@ -20779,7 +20778,7 @@ export interface R4Elements {
     date: { t: 'dateTime'; a: false }
     detail: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     reported: { t: 'boolean'; a: false }
   }
@@ -20792,7 +20791,7 @@ export interface R4Elements {
     doseStatus: { t: 'CodeableConcept'; a: false }
     doseStatusReason: { t: 'CodeableConcept'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     immunizationEvent: { t: 'Reference'; a: false }
     implicitRules: { t: 'uri'; a: false }
@@ -20811,7 +20810,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     date: { t: 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -20829,7 +20828,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     forecastReason: { t: 'CodeableConcept'; a: true }
     forecastStatus: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     series: { t: 'string'; a: false }
     seriesDoses: { t: 'positiveInt' | 'string'; a: false }
@@ -20841,7 +20840,7 @@ export interface R4Elements {
   'ImmunizationRecommendation.recommendation.dateCriterion': {
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     value: { t: 'dateTime'; a: false }
   }
@@ -20883,7 +20882,7 @@ export interface R4Elements {
         | '4.0.1'
     }
     global: { t: 'ImplementationGuide.global'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
     language: { t: 'code'; a: false }
@@ -21254,7 +21253,7 @@ export interface R4Elements {
   'ImplementationGuide.definition': {
     extension: { t: 'Extension'; a: true }
     grouping: { t: 'ImplementationGuide.definition.grouping'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     page: { t: 'ImplementationGuide.definition.page'; a: false }
     parameter: { t: 'ImplementationGuide.definition.parameter'; a: true }
@@ -21264,14 +21263,14 @@ export interface R4Elements {
   'ImplementationGuide.definition.grouping': {
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
   }
   'ImplementationGuide.definition.page': {
     extension: { t: 'Extension'; a: true }
     generation: { t: 'code'; a: false; codes: 'html' | 'markdown' | 'xml' | 'generated' }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'url' | 'Reference'; a: false }
     page: { t: 'ImplementationGuide.definition.page'; a: true }
@@ -21294,7 +21293,7 @@ export interface R4Elements {
         | 'html-template'
     }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     value: { t: 'string'; a: false }
   }
@@ -21330,7 +21329,7 @@ export interface R4Elements {
         | '4.0.1'
     }
     groupingId: { t: 'id'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     reference: { t: 'Reference'; a: false }
@@ -21338,14 +21337,14 @@ export interface R4Elements {
   'ImplementationGuide.definition.template': {
     code: { t: 'code'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     scope: { t: 'string'; a: false }
     source: { t: 'string'; a: false }
   }
   'ImplementationGuide.dependsOn': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     packageId: { t: 'id'; a: false }
     uri: { t: 'canonical'; a: false }
@@ -21353,7 +21352,7 @@ export interface R4Elements {
   }
   'ImplementationGuide.global': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     profile: { t: 'canonical'; a: false }
     type: {
@@ -21512,7 +21511,7 @@ export interface R4Elements {
   }
   'ImplementationGuide.manifest': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     image: { t: 'string'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     other: { t: 'string'; a: true }
@@ -21523,7 +21522,7 @@ export interface R4Elements {
   'ImplementationGuide.manifest.page': {
     anchor: { t: 'string'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     title: { t: 'string'; a: false }
@@ -21531,7 +21530,7 @@ export interface R4Elements {
   'ImplementationGuide.manifest.resource': {
     example: { t: 'boolean' | 'canonical'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     reference: { t: 'Reference'; a: false }
     relativePath: { t: 'url'; a: false }
@@ -21545,7 +21544,7 @@ export interface R4Elements {
     coverageArea: { t: 'Reference'; a: true }
     endpoint: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -21563,7 +21562,7 @@ export interface R4Elements {
   'InsurancePlan.contact': {
     address: { t: 'Address'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'HumanName'; a: false }
     purpose: { t: 'CodeableConcept'; a: false }
@@ -21572,14 +21571,14 @@ export interface R4Elements {
   'InsurancePlan.coverage': {
     benefit: { t: 'InsurancePlan.coverage.benefit'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     network: { t: 'Reference'; a: true }
     type: { t: 'CodeableConcept'; a: false }
   }
   'InsurancePlan.coverage.benefit': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     limit: { t: 'InsurancePlan.coverage.benefit.limit'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     requirement: { t: 'string'; a: false }
@@ -21588,7 +21587,7 @@ export interface R4Elements {
   'InsurancePlan.coverage.benefit.limit': {
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     value: { t: 'Quantity'; a: false }
   }
@@ -21596,7 +21595,7 @@ export interface R4Elements {
     coverageArea: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
     generalCost: { t: 'InsurancePlan.plan.generalCost'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     network: { t: 'Reference'; a: true }
@@ -21608,7 +21607,7 @@ export interface R4Elements {
     cost: { t: 'Money'; a: false }
     extension: { t: 'Extension'; a: true }
     groupSize: { t: 'positiveInt'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
   }
@@ -21616,20 +21615,20 @@ export interface R4Elements {
     benefit: { t: 'InsurancePlan.plan.specificCost.benefit'; a: true }
     category: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'InsurancePlan.plan.specificCost.benefit': {
     cost: { t: 'InsurancePlan.plan.specificCost.benefit.cost'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
   }
   'InsurancePlan.plan.specificCost.benefit.cost': {
     applicability: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     qualifiers: { t: 'CodeableConcept'; a: true }
     type: { t: 'CodeableConcept'; a: false }
@@ -21641,7 +21640,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     date: { t: 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     issuer: { t: 'Reference'; a: false }
@@ -21664,7 +21663,7 @@ export interface R4Elements {
   'Invoice.lineItem': {
     chargeItem: { t: 'Reference' | 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     priceComponent: { t: 'Invoice.lineItem.priceComponent'; a: true }
     sequence: { t: 'positiveInt'; a: false }
@@ -21674,14 +21673,14 @@ export interface R4Elements {
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
     factor: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'code'; a: false; codes: 'base' | 'surcharge' | 'deduction' | 'discount' | 'tax' | 'informational' }
   }
   'Invoice.participant': {
     actor: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     role: { t: 'CodeableConcept'; a: false }
   }
@@ -21700,7 +21699,7 @@ export interface R4Elements {
     endorser: { t: 'ContactDetail'; a: true }
     experimental: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
@@ -21731,7 +21730,7 @@ export interface R4Elements {
     author: { t: 'Reference'; a: false }
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     item: { t: 'Linkage.item'; a: true }
     language: { t: 'code'; a: false }
@@ -21741,7 +21740,7 @@ export interface R4Elements {
   }
   'Linkage.item': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     resource: { t: 'Reference'; a: false }
     type: { t: 'code'; a: false; codes: 'source' | 'alternate' | 'historical' }
@@ -21754,7 +21753,7 @@ export interface R4Elements {
     encounter: { t: 'Reference'; a: false }
     entry: { t: 'List.entry'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -21774,7 +21773,7 @@ export interface R4Elements {
     deleted: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
     flag: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     item: { t: 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
@@ -21787,7 +21786,7 @@ export interface R4Elements {
     endpoint: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
     hoursOfOperation: { t: 'Location.hoursOfOperation'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -21810,14 +21809,14 @@ export interface R4Elements {
     closingTime: { t: 'time'; a: false }
     daysOfWeek: { t: 'code'; a: true; codes: 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun' }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     openingTime: { t: 'time'; a: false }
   }
   'Location.position': {
     altitude: { t: 'decimal'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     latitude: { t: 'decimal'; a: false }
     longitude: { t: 'decimal'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -21841,7 +21840,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     group: { t: 'Measure.group'; a: true }
     guidance: { t: 'markdown'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     improvementNotation: { t: 'CodeableConcept'; a: false }
@@ -21877,7 +21876,7 @@ export interface R4Elements {
     code: { t: 'CodeableConcept'; a: false }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     population: { t: 'Measure.group.population'; a: true }
     stratifier: { t: 'Measure.group.stratifier'; a: true }
@@ -21887,7 +21886,7 @@ export interface R4Elements {
     criteria: { t: 'Expression'; a: false }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'Measure.group.stratifier': {
@@ -21896,7 +21895,7 @@ export interface R4Elements {
     criteria: { t: 'Expression'; a: false }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'Measure.group.stratifier.component': {
@@ -21904,7 +21903,7 @@ export interface R4Elements {
     criteria: { t: 'Expression'; a: false }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'Measure.supplementalData': {
@@ -21912,7 +21911,7 @@ export interface R4Elements {
     criteria: { t: 'Expression'; a: false }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     usage: { t: 'CodeableConcept'; a: true }
   }
@@ -21922,7 +21921,7 @@ export interface R4Elements {
     evaluatedResource: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
     group: { t: 'MeasureReport.group'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     improvementNotation: { t: 'CodeableConcept'; a: false }
@@ -21940,7 +21939,7 @@ export interface R4Elements {
   'MeasureReport.group': {
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     measureScore: { t: 'Quantity'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     population: { t: 'MeasureReport.group.population'; a: true }
@@ -21950,21 +21949,21 @@ export interface R4Elements {
     code: { t: 'CodeableConcept'; a: false }
     count: { t: 'integer'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     subjectResults: { t: 'Reference'; a: false }
   }
   'MeasureReport.group.stratifier': {
     code: { t: 'CodeableConcept'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     stratum: { t: 'MeasureReport.group.stratifier.stratum'; a: true }
   }
   'MeasureReport.group.stratifier.stratum': {
     component: { t: 'MeasureReport.group.stratifier.stratum.component'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     measureScore: { t: 'Quantity'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     population: { t: 'MeasureReport.group.stratifier.stratum.population'; a: true }
@@ -21973,7 +21972,7 @@ export interface R4Elements {
   'MeasureReport.group.stratifier.stratum.component': {
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     value: { t: 'CodeableConcept'; a: false }
   }
@@ -21981,7 +21980,7 @@ export interface R4Elements {
     code: { t: 'CodeableConcept'; a: false }
     count: { t: 'integer'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     subjectResults: { t: 'Reference'; a: false }
   }
@@ -21998,7 +21997,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     frames: { t: 'positiveInt'; a: false }
     height: { t: 'positiveInt'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     issued: { t: 'instant'; a: false }
@@ -22036,7 +22035,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
     form: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     ingredient: { t: 'Medication.ingredient'; a: true }
@@ -22050,13 +22049,13 @@ export interface R4Elements {
   'Medication.batch': {
     expirationDate: { t: 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     lotNumber: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'Medication.ingredient': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     isActive: { t: 'boolean'; a: false }
     item: { t: 'CodeableConcept' | 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -22071,7 +22070,7 @@ export interface R4Elements {
     effective: { t: 'dateTime' | 'Period'; a: false }
     eventHistory: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     instantiates: { t: 'uri'; a: true }
@@ -22098,7 +22097,7 @@ export interface R4Elements {
   'MedicationAdministration.dosage': {
     dose: { t: 'Quantity'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     method: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     rate: { t: 'Ratio' | 'Quantity'; a: false }
@@ -22110,7 +22109,7 @@ export interface R4Elements {
     actor: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     function: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   MedicationDispense: {
@@ -22124,7 +22123,7 @@ export interface R4Elements {
     dosageInstruction: { t: 'Dosage'; a: true }
     eventHistory: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -22164,12 +22163,12 @@ export interface R4Elements {
     actor: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     function: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'MedicationDispense.substitution': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     reason: { t: 'CodeableConcept'; a: true }
     responsibleParty: { t: 'Reference'; a: true }
@@ -22187,7 +22186,7 @@ export interface R4Elements {
     doseForm: { t: 'CodeableConcept'; a: false }
     drugCharacteristic: { t: 'MedicationKnowledge.drugCharacteristic'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     ingredient: { t: 'MedicationKnowledge.ingredient'; a: true }
     intendedRoute: { t: 'CodeableConcept'; a: true }
@@ -22211,7 +22210,7 @@ export interface R4Elements {
   'MedicationKnowledge.administrationGuidelines': {
     dosage: { t: 'MedicationKnowledge.administrationGuidelines.dosage'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     indication: { t: 'CodeableConcept' | 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     patientCharacteristics: { t: 'MedicationKnowledge.administrationGuidelines.patientCharacteristics'; a: true }
@@ -22219,35 +22218,35 @@ export interface R4Elements {
   'MedicationKnowledge.administrationGuidelines.dosage': {
     dosage: { t: 'Dosage'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
   }
   'MedicationKnowledge.administrationGuidelines.patientCharacteristics': {
     characteristic: { t: 'CodeableConcept' | 'Quantity'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     value: { t: 'string'; a: true }
   }
   'MedicationKnowledge.cost': {
     cost: { t: 'Money'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     source: { t: 'string'; a: false }
     type: { t: 'CodeableConcept'; a: false }
   }
   'MedicationKnowledge.drugCharacteristic': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
     value: { t: 'CodeableConcept' | 'string' | 'Quantity' | 'base64Binary'; a: false }
   }
   'MedicationKnowledge.ingredient': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     isActive: { t: 'boolean'; a: false }
     item: { t: 'CodeableConcept' | 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -22257,41 +22256,41 @@ export interface R4Elements {
     areaUnderCurve: { t: 'Quantity'; a: true }
     extension: { t: 'Extension'; a: true }
     halfLifePeriod: { t: 'Duration'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     lethalDose50: { t: 'Quantity'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'MedicationKnowledge.medicineClassification': {
     classification: { t: 'CodeableConcept'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
   }
   'MedicationKnowledge.monitoringProgram': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     type: { t: 'CodeableConcept'; a: false }
   }
   'MedicationKnowledge.monograph': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     source: { t: 'Reference'; a: false }
     type: { t: 'CodeableConcept'; a: false }
   }
   'MedicationKnowledge.packaging': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     quantity: { t: 'Quantity'; a: false }
     type: { t: 'CodeableConcept'; a: false }
   }
   'MedicationKnowledge.regulatory': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     maxDispense: { t: 'MedicationKnowledge.regulatory.maxDispense'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     regulatoryAuthority: { t: 'Reference'; a: false }
@@ -22300,27 +22299,27 @@ export interface R4Elements {
   }
   'MedicationKnowledge.regulatory.maxDispense': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Duration'; a: false }
     quantity: { t: 'Quantity'; a: false }
   }
   'MedicationKnowledge.regulatory.schedule': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     schedule: { t: 'CodeableConcept'; a: false }
   }
   'MedicationKnowledge.regulatory.substitution': {
     allowed: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
   }
   'MedicationKnowledge.relatedMedicationKnowledge': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     reference: { t: 'Reference'; a: true }
     type: { t: 'CodeableConcept'; a: false }
@@ -22339,7 +22338,7 @@ export interface R4Elements {
     eventHistory: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
     groupIdentifier: { t: 'Identifier'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     instantiatesCanonical: { t: 'canonical'; a: true }
@@ -22380,7 +22379,7 @@ export interface R4Elements {
     dispenseInterval: { t: 'Duration'; a: false }
     expectedSupplyDuration: { t: 'Duration'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     initialFill: { t: 'MedicationRequest.dispenseRequest.initialFill'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     numberOfRepeatsAllowed: { t: 'unsignedInt'; a: false }
@@ -22391,14 +22390,14 @@ export interface R4Elements {
   'MedicationRequest.dispenseRequest.initialFill': {
     duration: { t: 'Duration'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     quantity: { t: 'Quantity'; a: false }
   }
   'MedicationRequest.substitution': {
     allowed: { t: 'boolean' | 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     reason: { t: 'CodeableConcept'; a: false }
   }
@@ -22412,7 +22411,7 @@ export interface R4Elements {
     dosage: { t: 'Dosage'; a: true }
     effective: { t: 'dateTime' | 'Period'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     informationSource: { t: 'Reference'; a: false }
@@ -22443,7 +22442,7 @@ export interface R4Elements {
     crossReference: { t: 'Identifier'; a: true }
     domain: { t: 'Coding'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -22468,7 +22467,7 @@ export interface R4Elements {
     confidentialityIndicator: { t: 'CodeableConcept'; a: false }
     effectiveDate: { t: 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     manufacturer: { t: 'Reference'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     operationType: { t: 'CodeableConcept'; a: false }
@@ -22477,7 +22476,7 @@ export interface R4Elements {
   'MedicinalProduct.name': {
     countryLanguage: { t: 'MedicinalProduct.name.countryLanguage'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     namePart: { t: 'MedicinalProduct.name.namePart'; a: true }
     productName: { t: 'string'; a: false }
@@ -22485,14 +22484,14 @@ export interface R4Elements {
   'MedicinalProduct.name.countryLanguage': {
     country: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: false }
     language: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'MedicinalProduct.name.namePart': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     part: { t: 'string'; a: false }
     type: { t: 'Coding'; a: false }
@@ -22500,7 +22499,7 @@ export interface R4Elements {
   'MedicinalProduct.specialDesignation': {
     date: { t: 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     indication: { t: 'CodeableConcept' | 'Reference'; a: false }
     intendedUse: { t: 'CodeableConcept'; a: false }
@@ -22516,7 +22515,7 @@ export interface R4Elements {
     dateOfFirstAuthorization: { t: 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
     holder: { t: 'Reference'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     internationalBirthDate: { t: 'dateTime'; a: false }
@@ -22538,7 +22537,7 @@ export interface R4Elements {
   'MedicinalProductAuthorization.jurisdictionalAuthorization': {
     country: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     jurisdiction: { t: 'CodeableConcept'; a: true }
     legalStatusOfSupply: { t: 'CodeableConcept'; a: false }
@@ -22549,7 +22548,7 @@ export interface R4Elements {
     application: { t: 'MedicinalProductAuthorization.procedure'; a: true }
     date: { t: 'Period' | 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
@@ -22560,7 +22559,7 @@ export interface R4Elements {
     disease: { t: 'CodeableConcept'; a: false }
     diseaseStatus: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     meta: { t: 'Meta'; a: false }
@@ -22573,7 +22572,7 @@ export interface R4Elements {
   }
   'MedicinalProductContraindication.otherTherapy': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     medication: { t: 'CodeableConcept' | 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     therapyRelationshipType: { t: 'CodeableConcept'; a: false }
@@ -22585,7 +22584,7 @@ export interface R4Elements {
     diseaseSymptomProcedure: { t: 'CodeableConcept'; a: false }
     duration: { t: 'Quantity'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     intendedEffect: { t: 'CodeableConcept'; a: false }
     language: { t: 'code'; a: false }
@@ -22599,7 +22598,7 @@ export interface R4Elements {
   }
   'MedicinalProductIndication.otherTherapy': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     medication: { t: 'CodeableConcept' | 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     therapyRelationshipType: { t: 'CodeableConcept'; a: false }
@@ -22608,7 +22607,7 @@ export interface R4Elements {
     allergenicIndicator: { t: 'boolean'; a: false }
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -22625,7 +22624,7 @@ export interface R4Elements {
     confidentiality: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
     group: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     strength: { t: 'MedicinalProductIngredient.specifiedSubstance.strength'; a: true }
   }
@@ -22634,7 +22633,7 @@ export interface R4Elements {
     concentrationLowLimit: { t: 'Ratio'; a: false }
     country: { t: 'CodeableConcept'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     measurementPoint: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     presentation: { t: 'Ratio'; a: false }
@@ -22644,7 +22643,7 @@ export interface R4Elements {
   'MedicinalProductIngredient.specifiedSubstance.strength.referenceStrength': {
     country: { t: 'CodeableConcept'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     measurementPoint: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     strength: { t: 'Ratio'; a: false }
@@ -22654,7 +22653,7 @@ export interface R4Elements {
   'MedicinalProductIngredient.substance': {
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     strength: { t: 'MedicinalProductIngredient.specifiedSubstance.strength'; a: true }
   }
@@ -22663,7 +22662,7 @@ export interface R4Elements {
     description: { t: 'string'; a: false }
     effect: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     incidence: { t: 'CodeableConcept'; a: false }
     interactant: { t: 'MedicinalProductInteraction.interactant'; a: true }
@@ -22677,14 +22676,14 @@ export interface R4Elements {
   }
   'MedicinalProductInteraction.interactant': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     item: { t: 'Reference' | 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   MedicinalProductManufactured: {
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     ingredient: { t: 'Reference'; a: true }
     language: { t: 'code'; a: false }
@@ -22703,7 +22702,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -22719,7 +22718,7 @@ export interface R4Elements {
   }
   'MedicinalProductPackaged.batchIdentifier': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     immediatePackaging: { t: 'Identifier'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     outerPackaging: { t: 'Identifier'; a: false }
@@ -22728,7 +22727,7 @@ export interface R4Elements {
     alternateMaterial: { t: 'CodeableConcept'; a: true }
     device: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     manufacturedItem: { t: 'Reference'; a: true }
     manufacturer: { t: 'Reference'; a: true }
@@ -22747,7 +22746,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     device: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     ingredient: { t: 'Reference'; a: true }
@@ -22761,7 +22760,7 @@ export interface R4Elements {
   'MedicinalProductPharmaceutical.characteristics': {
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     status: { t: 'CodeableConcept'; a: false }
   }
@@ -22769,7 +22768,7 @@ export interface R4Elements {
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
     firstDose: { t: 'Quantity'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     maxDosePerDay: { t: 'Quantity'; a: false }
     maxDosePerTreatmentPeriod: { t: 'Ratio'; a: false }
     maxSingleDose: { t: 'Quantity'; a: false }
@@ -22780,7 +22779,7 @@ export interface R4Elements {
   'MedicinalProductPharmaceutical.routeOfAdministration.targetSpecies': {
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     withdrawalPeriod: {
       t: 'MedicinalProductPharmaceutical.routeOfAdministration.targetSpecies.withdrawalPeriod'
@@ -22789,7 +22788,7 @@ export interface R4Elements {
   }
   'MedicinalProductPharmaceutical.routeOfAdministration.targetSpecies.withdrawalPeriod': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     supportingInformation: { t: 'string'; a: false }
     tissue: { t: 'CodeableConcept'; a: false }
@@ -22800,7 +22799,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
     frequencyOfOccurrence: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     meta: { t: 'Meta'; a: false }
@@ -22824,7 +22823,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     focus: { t: 'MessageDefinition.focus'; a: true }
     graph: { t: 'canonical'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
@@ -22846,7 +22845,7 @@ export interface R4Elements {
   }
   'MessageDefinition.allowedResponse': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     message: { t: 'canonical'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     situation: { t: 'markdown'; a: false }
@@ -23006,7 +23005,7 @@ export interface R4Elements {
         | 'VisionPrescription'
     }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     max: { t: 'string'; a: false }
     min: { t: 'unsignedInt'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -23021,7 +23020,7 @@ export interface R4Elements {
     event: { t: 'Coding' | 'uri'; a: false }
     extension: { t: 'Extension'; a: true }
     focus: { t: 'Reference'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     meta: { t: 'Meta'; a: false }
@@ -23036,7 +23035,7 @@ export interface R4Elements {
   'MessageHeader.destination': {
     endpoint: { t: 'url'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     receiver: { t: 'Reference'; a: false }
@@ -23046,7 +23045,7 @@ export interface R4Elements {
     code: { t: 'code'; a: false; codes: 'ok' | 'transient-error' | 'fatal-error' }
     details: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'id'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
@@ -23054,7 +23053,7 @@ export interface R4Elements {
     contact: { t: 'ContactPoint'; a: false }
     endpoint: { t: 'url'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     software: { t: 'string'; a: false }
@@ -23065,7 +23064,7 @@ export interface R4Elements {
     coordinateSystem: { t: 'integer'; a: false }
     device: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -23091,7 +23090,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     fScore: { t: 'decimal'; a: false }
     gtFP: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     method: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     precision: { t: 'decimal'; a: false }
@@ -23109,7 +23108,7 @@ export interface R4Elements {
   'MolecularSequence.quality.roc': {
     extension: { t: 'Extension'; a: true }
     fMeasure: { t: 'decimal'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     numFN: { t: 'integer'; a: true }
     numFP: { t: 'integer'; a: true }
@@ -23122,7 +23121,7 @@ export interface R4Elements {
     chromosome: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
     genomeBuild: { t: 'string'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     orientation: { t: 'code'; a: false; codes: 'sense' | 'antisense' }
     referenceSeqId: { t: 'CodeableConcept'; a: false }
@@ -23135,7 +23134,7 @@ export interface R4Elements {
   'MolecularSequence.repository': {
     datasetId: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     readsetId: { t: 'string'; a: false }
@@ -23146,7 +23145,7 @@ export interface R4Elements {
   'MolecularSequence.structureVariant': {
     exact: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     inner: { t: 'MolecularSequence.structureVariant.inner'; a: false }
     length: { t: 'integer'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -23156,14 +23155,14 @@ export interface R4Elements {
   'MolecularSequence.structureVariant.inner': {
     end: { t: 'integer'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     start: { t: 'integer'; a: false }
   }
   'MolecularSequence.structureVariant.outer': {
     end: { t: 'integer'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     start: { t: 'integer'; a: false }
   }
@@ -23171,7 +23170,7 @@ export interface R4Elements {
     cigar: { t: 'string'; a: false }
     end: { t: 'integer'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     observedAllele: { t: 'string'; a: false }
     referenceAllele: { t: 'string'; a: false }
@@ -23184,7 +23183,7 @@ export interface R4Elements {
     date: { t: 'dateTime'; a: false }
     description: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
     kind: { t: 'code'; a: false; codes: 'codesystem' | 'identifier' | 'root' }
@@ -23204,7 +23203,7 @@ export interface R4Elements {
   'NamingSystem.uniqueId': {
     comment: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Period'; a: false }
     preferred: { t: 'boolean'; a: false }
@@ -23220,7 +23219,7 @@ export interface R4Elements {
     excludeFoodModifier: { t: 'CodeableConcept'; a: true }
     extension: { t: 'Extension'; a: true }
     foodPreferenceModifier: { t: 'CodeableConcept'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     instantiates: { t: 'uri'; a: true }
@@ -23264,14 +23263,14 @@ export interface R4Elements {
     baseFormulaType: { t: 'CodeableConcept'; a: false }
     caloricDensity: { t: 'Quantity'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     maxVolumeToDeliver: { t: 'Quantity'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     routeofAdministration: { t: 'CodeableConcept'; a: false }
   }
   'NutritionOrder.enteralFormula.administration': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     quantity: { t: 'Quantity'; a: false }
     rate: { t: 'Quantity' | 'Ratio'; a: false }
@@ -23280,7 +23279,7 @@ export interface R4Elements {
   'NutritionOrder.oralDiet': {
     extension: { t: 'Extension'; a: true }
     fluidConsistencyType: { t: 'CodeableConcept'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     instruction: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     nutrient: { t: 'NutritionOrder.oralDiet.nutrient'; a: true }
@@ -23291,20 +23290,20 @@ export interface R4Elements {
   'NutritionOrder.oralDiet.nutrient': {
     amount: { t: 'Quantity'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifier: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'NutritionOrder.oralDiet.texture': {
     extension: { t: 'Extension'; a: true }
     foodType: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifier: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'NutritionOrder.supplement': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     instruction: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     productName: { t: 'string'; a: false }
@@ -23327,7 +23326,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     focus: { t: 'Reference'; a: true }
     hasMember: { t: 'Reference'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     interpretation: { t: 'CodeableConcept'; a: true }
@@ -23369,7 +23368,7 @@ export interface R4Elements {
     code: { t: 'CodeableConcept'; a: false }
     dataAbsentReason: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     interpretation: { t: 'CodeableConcept'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     referenceRange: { t: 'Observation.referenceRange'; a: true }
@@ -23394,7 +23393,7 @@ export interface R4Elements {
     appliesTo: { t: 'CodeableConcept'; a: true }
     extension: { t: 'Extension'; a: true }
     high: { t: 'Quantity'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     low: { t: 'Quantity'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     text: { t: 'string'; a: false }
@@ -23407,7 +23406,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     criticalCodedValueSet: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -23448,7 +23447,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     gender: { t: 'code'; a: false; codes: 'male' | 'female' | 'other' | 'unknown' }
     gestationalAge: { t: 'Range'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     range: { t: 'Range'; a: false }
   }
@@ -23457,7 +23456,7 @@ export interface R4Elements {
     customaryUnit: { t: 'CodeableConcept'; a: false }
     decimalPrecision: { t: 'integer'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     unit: { t: 'CodeableConcept'; a: false }
   }
@@ -23472,7 +23471,7 @@ export interface R4Elements {
     description: { t: 'markdown'; a: false }
     experimental: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     inputProfile: { t: 'canonical'; a: false }
     instance: { t: 'boolean'; a: false }
@@ -23652,7 +23651,7 @@ export interface R4Elements {
   'OperationDefinition.overload': {
     comment: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     parameterName: { t: 'string'; a: true }
   }
@@ -23660,7 +23659,7 @@ export interface R4Elements {
     binding: { t: 'OperationDefinition.parameter.binding'; a: false }
     documentation: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     max: { t: 'string'; a: false }
     min: { t: 'integer'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -23895,14 +23894,14 @@ export interface R4Elements {
   }
   'OperationDefinition.parameter.binding': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     strength: { t: 'code'; a: false; codes: 'required' | 'extensible' | 'preferred' | 'example' }
     valueSet: { t: 'canonical'; a: false }
   }
   'OperationDefinition.parameter.referencedFrom': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     source: { t: 'string'; a: false }
     sourceId: { t: 'string'; a: false }
@@ -23910,7 +23909,7 @@ export interface R4Elements {
   OperationOutcome: {
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     issue: { t: 'OperationOutcome.issue'; a: true }
     language: { t: 'code'; a: false }
@@ -23959,7 +23958,7 @@ export interface R4Elements {
     diagnostics: { t: 'string'; a: false }
     expression: { t: 'string'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     location: { t: 'string'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     severity: { t: 'code'; a: false; codes: 'fatal' | 'error' | 'warning' | 'information' }
@@ -23972,7 +23971,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     endpoint: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -23987,7 +23986,7 @@ export interface R4Elements {
   'Organization.contact': {
     address: { t: 'Address'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'HumanName'; a: false }
     purpose: { t: 'CodeableConcept'; a: false }
@@ -24000,7 +23999,7 @@ export interface R4Elements {
     endpoint: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
     healthcareService: { t: 'Reference'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -24016,7 +24015,7 @@ export interface R4Elements {
     text: { t: 'Narrative'; a: false }
   }
   Parameters: {
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     meta: { t: 'Meta'; a: false }
@@ -24024,7 +24023,7 @@ export interface R4Elements {
   }
   'Parameters.parameter': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     part: { t: 'Parameters.parameter'; a: true }
@@ -24095,7 +24094,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     gender: { t: 'code'; a: false; codes: 'male' | 'female' | 'other' | 'unknown' }
     generalPractitioner: { t: 'Reference'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -24112,7 +24111,7 @@ export interface R4Elements {
   }
   'Patient.communication': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     language: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     preferred: { t: 'boolean'; a: false }
@@ -24121,7 +24120,7 @@ export interface R4Elements {
     address: { t: 'Address'; a: false }
     extension: { t: 'Extension'; a: true }
     gender: { t: 'code'; a: false; codes: 'male' | 'female' | 'other' | 'unknown' }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'HumanName'; a: false }
     organization: { t: 'Reference'; a: false }
@@ -24131,7 +24130,7 @@ export interface R4Elements {
   }
   'Patient.link': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     other: { t: 'Reference'; a: false }
     type: { t: 'code'; a: false; codes: 'replaced-by' | 'replaces' | 'refer' | 'seealso' }
@@ -24141,7 +24140,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     created: { t: 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -24165,7 +24164,7 @@ export interface R4Elements {
     disposition: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
     formCode: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -24187,7 +24186,7 @@ export interface R4Elements {
     amount: { t: 'Money'; a: false }
     date: { t: 'date'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     payee: { t: 'Reference'; a: false }
@@ -24200,7 +24199,7 @@ export interface R4Elements {
   }
   'PaymentReconciliation.processNote': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     text: { t: 'string'; a: false }
     type: { t: 'code'; a: false; codes: 'display' | 'print' | 'printoper' }
@@ -24212,7 +24211,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
     gender: { t: 'code'; a: false; codes: 'male' | 'female' | 'other' | 'unknown' }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -24228,7 +24227,7 @@ export interface R4Elements {
   'Person.link': {
     assurance: { t: 'code'; a: false; codes: 'level1' | 'level2' | 'level3' | 'level4' }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     target: { t: 'Reference'; a: false }
   }
@@ -24247,7 +24246,7 @@ export interface R4Elements {
     experimental: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
     goal: { t: 'PlanDefinition.goal'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
@@ -24285,7 +24284,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     goalId: { t: 'id'; a: true }
     groupingBehavior: { t: 'code'; a: false; codes: 'visual-group' | 'logical-group' | 'sentence-group' }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     input: { t: 'DataRequirement'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     output: { t: 'DataRequirement'; a: true }
@@ -24312,20 +24311,20 @@ export interface R4Elements {
   'PlanDefinition.action.condition': {
     expression: { t: 'Expression'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     kind: { t: 'code'; a: false; codes: 'applicability' | 'start' | 'stop' }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'PlanDefinition.action.dynamicValue': {
     expression: { t: 'Expression'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     path: { t: 'string'; a: false }
   }
   'PlanDefinition.action.participant': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     role: { t: 'CodeableConcept'; a: false }
     type: { t: 'code'; a: false; codes: 'patient' | 'practitioner' | 'related-person' | 'device' }
@@ -24333,7 +24332,7 @@ export interface R4Elements {
   'PlanDefinition.action.relatedAction': {
     actionId: { t: 'id'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     offset: { t: 'Duration' | 'Range'; a: false }
     relationship: {
@@ -24357,7 +24356,7 @@ export interface R4Elements {
     description: { t: 'CodeableConcept'; a: false }
     documentation: { t: 'RelatedArtifact'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     priority: { t: 'CodeableConcept'; a: false }
     start: { t: 'CodeableConcept'; a: false }
@@ -24367,7 +24366,7 @@ export interface R4Elements {
     detail: { t: 'Quantity' | 'Range' | 'CodeableConcept'; a: false }
     due: { t: 'Duration'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     measure: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
@@ -24379,7 +24378,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
     gender: { t: 'code'; a: false; codes: 'male' | 'female' | 'other' | 'unknown' }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -24394,7 +24393,7 @@ export interface R4Elements {
   'Practitioner.qualification': {
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     issuer: { t: 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -24409,7 +24408,7 @@ export interface R4Elements {
     endpoint: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
     healthcareService: { t: 'Reference'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -24430,14 +24429,14 @@ export interface R4Elements {
     availableStartTime: { t: 'time'; a: false }
     daysOfWeek: { t: 'code'; a: true; codes: 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun' }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'PractitionerRole.notAvailable': {
     description: { t: 'string'; a: false }
     during: { t: 'Period'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   Procedure: {
@@ -24453,7 +24452,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     focalDevice: { t: 'Procedure.focalDevice'; a: true }
     followUp: { t: 'CodeableConcept'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     instantiatesCanonical: { t: 'canonical'; a: true }
@@ -24493,7 +24492,7 @@ export interface R4Elements {
   'Procedure.focalDevice': {
     action: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     manipulated: { t: 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
@@ -24501,7 +24500,7 @@ export interface R4Elements {
     actor: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     function: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     onBehalfOf: { t: 'Reference'; a: false }
   }
@@ -24511,7 +24510,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     entity: { t: 'Provenance.entity'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     location: { t: 'Reference'; a: false }
@@ -24527,7 +24526,7 @@ export interface R4Elements {
   }
   'Provenance.agent': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     onBehalfOf: { t: 'Reference'; a: false }
     role: { t: 'CodeableConcept'; a: true }
@@ -24537,7 +24536,7 @@ export interface R4Elements {
   'Provenance.entity': {
     agent: { t: 'Provenance.agent'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     role: { t: 'code'; a: false; codes: 'derivation' | 'revision' | 'quotation' | 'source' | 'removal' }
     what: { t: 'Reference'; a: false }
@@ -24554,7 +24553,7 @@ export interface R4Elements {
     effectivePeriod: { t: 'Period'; a: false }
     experimental: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     item: { t: 'Questionnaire.item'; a: true }
@@ -24734,7 +24733,7 @@ export interface R4Elements {
     enableBehavior: { t: 'code'; a: false; codes: 'all' | 'any' }
     enableWhen: { t: 'Questionnaire.item.enableWhen'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     initial: { t: 'Questionnaire.item.initial'; a: true }
     item: { t: 'Questionnaire.item'; a: true }
     linkId: { t: 'string'; a: false }
@@ -24770,7 +24769,7 @@ export interface R4Elements {
   }
   'Questionnaire.item.answerOption': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     initialSelected: { t: 'boolean'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     value: { t: 'integer' | 'date' | 'time' | 'string' | 'Coding' | 'Reference'; a: false }
@@ -24791,14 +24790,14 @@ export interface R4Elements {
       a: false
     }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     operator: { t: 'code'; a: false; codes: 'exists' | '=' | '!=' | '>' | '<' | '>=' | '<=' }
     question: { t: 'string'; a: false }
   }
   'Questionnaire.item.initial': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     value: {
       t:
@@ -24824,7 +24823,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     encounter: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     implicitRules: { t: 'uri'; a: false }
     item: { t: 'QuestionnaireResponse.item'; a: true }
@@ -24842,7 +24841,7 @@ export interface R4Elements {
     answer: { t: 'QuestionnaireResponse.item.answer'; a: true }
     definition: { t: 'uri'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     item: { t: 'QuestionnaireResponse.item'; a: true }
     linkId: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -24850,7 +24849,7 @@ export interface R4Elements {
   }
   'QuestionnaireResponse.item.answer': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     item: { t: 'QuestionnaireResponse.item'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     value: {
@@ -24878,7 +24877,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
     gender: { t: 'code'; a: false; codes: 'male' | 'female' | 'other' | 'unknown' }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -24894,7 +24893,7 @@ export interface R4Elements {
   }
   'RelatedPerson.communication': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     language: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     preferred: { t: 'boolean'; a: false }
@@ -24909,7 +24908,7 @@ export interface R4Elements {
     encounter: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
     groupIdentifier: { t: 'Identifier'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     instantiatesCanonical: { t: 'canonical'; a: true }
@@ -24953,7 +24952,7 @@ export interface R4Elements {
     documentation: { t: 'RelatedArtifact'; a: true }
     extension: { t: 'Extension'; a: true }
     groupingBehavior: { t: 'code'; a: false; codes: 'visual-group' | 'logical-group' | 'sentence-group' }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     participant: { t: 'Reference'; a: true }
     precheckBehavior: { t: 'code'; a: false; codes: 'yes' | 'no' }
@@ -24975,14 +24974,14 @@ export interface R4Elements {
   'RequestGroup.action.condition': {
     expression: { t: 'Expression'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     kind: { t: 'code'; a: false; codes: 'applicability' | 'start' | 'stop' }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'RequestGroup.action.relatedAction': {
     actionId: { t: 'id'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     offset: { t: 'Duration' | 'Range'; a: false }
     relationship: {
@@ -25016,7 +25015,7 @@ export interface R4Elements {
     exposure: { t: 'Reference'; a: false }
     exposureAlternative: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
@@ -25059,7 +25058,7 @@ export interface R4Elements {
     endorser: { t: 'ContactDetail'; a: true }
     experimental: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
@@ -25091,7 +25090,7 @@ export interface R4Elements {
     definition: { t: 'CodeableConcept' | 'canonical' | 'Expression' | 'DataRequirement'; a: false }
     exclude: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     participantEffective: { t: 'dateTime' | 'Period' | 'Duration' | 'Timing'; a: false }
     participantEffectiveDescription: { t: 'string'; a: false }
@@ -25126,7 +25125,7 @@ export interface R4Elements {
     enrollment: { t: 'Reference'; a: true }
     extension: { t: 'Extension'; a: true }
     focus: { t: 'CodeableConcept'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     keyword: { t: 'CodeableConcept'; a: true }
@@ -25177,7 +25176,7 @@ export interface R4Elements {
   'ResearchStudy.arm': {
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     type: { t: 'CodeableConcept'; a: false }
@@ -25185,7 +25184,7 @@ export interface R4Elements {
   'ResearchStudy.associatedParty': {
     classifier: { t: 'CodeableConcept'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     party: { t: 'Reference'; a: false }
@@ -25195,7 +25194,7 @@ export interface R4Elements {
   'ResearchStudy.comparisonGroup': {
     description: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     intendedExposure: { t: 'Reference'; a: true }
     linkId: { t: 'id'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -25205,7 +25204,7 @@ export interface R4Elements {
   }
   'ResearchStudy.label': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
     value: { t: 'string'; a: false }
@@ -25213,7 +25212,7 @@ export interface R4Elements {
   'ResearchStudy.objective': {
     description: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     type: { t: 'CodeableConcept'; a: false }
@@ -25221,7 +25220,7 @@ export interface R4Elements {
   'ResearchStudy.outcomeMeasure': {
     description: { t: 'markdown'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     reference: { t: 'Reference'; a: false }
@@ -25230,7 +25229,7 @@ export interface R4Elements {
   'ResearchStudy.progressStatus': {
     actual: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Period'; a: false }
     state: { t: 'CodeableConcept'; a: false }
@@ -25240,7 +25239,7 @@ export interface R4Elements {
     actualNumber: { t: 'unsignedInt'; a: false }
     eligibility: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     targetNumber: { t: 'unsignedInt'; a: false }
   }
@@ -25250,7 +25249,7 @@ export interface R4Elements {
     consent: { t: 'Reference'; a: false }
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     individual: { t: 'Reference'; a: false }
@@ -25280,7 +25279,7 @@ export interface R4Elements {
     text: { t: 'Narrative'; a: false }
   }
   Resource: {
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     meta: { t: 'Meta'; a: false }
@@ -25293,7 +25292,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     encounter: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -25319,7 +25318,7 @@ export interface R4Elements {
   }
   'RiskAssessment.prediction': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     outcome: { t: 'CodeableConcept'; a: false }
     probability: { t: 'decimal' | 'Range'; a: false }
@@ -25342,7 +25341,7 @@ export interface R4Elements {
     endorser: { t: 'ContactDetail'; a: true }
     exposure: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
@@ -25372,14 +25371,14 @@ export interface R4Elements {
   'RiskEvidenceSynthesis.certainty': {
     certaintySubcomponent: { t: 'RiskEvidenceSynthesis.certainty.certaintySubcomponent'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     note: { t: 'Annotation'; a: true }
     rating: { t: 'CodeableConcept'; a: true }
   }
   'RiskEvidenceSynthesis.certainty.certaintySubcomponent': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     note: { t: 'Annotation'; a: true }
     rating: { t: 'CodeableConcept'; a: true }
@@ -25389,7 +25388,7 @@ export interface R4Elements {
     denominatorCount: { t: 'integer'; a: false }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     numeratorCount: { t: 'integer'; a: false }
     precisionEstimate: { t: 'RiskEvidenceSynthesis.riskEstimate.precisionEstimate'; a: true }
@@ -25400,7 +25399,7 @@ export interface R4Elements {
   'RiskEvidenceSynthesis.riskEstimate.precisionEstimate': {
     extension: { t: 'Extension'; a: true }
     from: { t: 'decimal'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     level: { t: 'decimal'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     to: { t: 'decimal'; a: false }
@@ -25409,7 +25408,7 @@ export interface R4Elements {
   'RiskEvidenceSynthesis.sampleSize': {
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     numberOfParticipants: { t: 'integer'; a: false }
     numberOfStudies: { t: 'integer'; a: false }
@@ -25420,7 +25419,7 @@ export interface R4Elements {
     comment: { t: 'string'; a: false }
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -25598,7 +25597,7 @@ export interface R4Elements {
     experimental: { t: 'boolean'; a: false }
     expression: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
     language: { t: 'code'; a: false }
@@ -25796,7 +25795,7 @@ export interface R4Elements {
     definition: { t: 'canonical'; a: false }
     expression: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   ServiceRequest: {
@@ -25810,7 +25809,7 @@ export interface R4Elements {
     doNotPerform: { t: 'boolean'; a: false }
     encounter: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     instantiatesCanonical: { t: 'canonical'; a: true }
@@ -25865,7 +25864,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     end: { t: 'instant'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -25887,7 +25886,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     container: { t: 'Specimen.container'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -25910,7 +25909,7 @@ export interface R4Elements {
     duration: { t: 'Duration'; a: false }
     extension: { t: 'Extension'; a: true }
     fastingStatus: { t: 'CodeableConcept' | 'Duration'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     method: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     quantity: { t: 'Quantity'; a: false }
@@ -25920,7 +25919,7 @@ export interface R4Elements {
     capacity: { t: 'Quantity'; a: false }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     specimenQuantity: { t: 'Quantity'; a: false }
@@ -25930,7 +25929,7 @@ export interface R4Elements {
     additive: { t: 'Reference'; a: true }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     procedure: { t: 'CodeableConcept'; a: false }
     time: { t: 'dateTime' | 'Period'; a: false }
@@ -25939,7 +25938,7 @@ export interface R4Elements {
     collection: { t: 'CodeableConcept'; a: true }
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -25955,7 +25954,7 @@ export interface R4Elements {
     container: { t: 'SpecimenDefinition.typeTested.container'; a: false }
     extension: { t: 'Extension'; a: true }
     handling: { t: 'SpecimenDefinition.typeTested.handling'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     isDerived: { t: 'boolean'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     preference: { t: 'code'; a: false; codes: 'preferred' | 'alternate' }
@@ -25970,7 +25969,7 @@ export interface R4Elements {
     capacity: { t: 'Quantity'; a: false }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     material: { t: 'CodeableConcept'; a: false }
     minimumVolume: { t: 'Quantity' | 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -25980,12 +25979,12 @@ export interface R4Elements {
   'SpecimenDefinition.typeTested.container.additive': {
     additive: { t: 'CodeableConcept' | 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'SpecimenDefinition.typeTested.handling': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     instruction: { t: 'string'; a: false }
     maxDuration: { t: 'Duration'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -26033,7 +26032,7 @@ export interface R4Elements {
         | '4.0.0'
         | '4.0.1'
     }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
@@ -26058,20 +26057,20 @@ export interface R4Elements {
   'StructureDefinition.context': {
     expression: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'code'; a: false; codes: 'fhirpath' | 'element' | 'extension' }
   }
   'StructureDefinition.differential': {
     element: { t: 'ElementDefinition'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'StructureDefinition.mapping': {
     comment: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identity: { t: 'id'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
@@ -26080,7 +26079,7 @@ export interface R4Elements {
   'StructureDefinition.snapshot': {
     element: { t: 'ElementDefinition'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   StructureMap: {
@@ -26092,7 +26091,7 @@ export interface R4Elements {
     experimental: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
     group: { t: 'StructureMap.group'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     import: { t: 'canonical'; a: true }
@@ -26115,7 +26114,7 @@ export interface R4Elements {
     documentation: { t: 'string'; a: false }
     extends: { t: 'id'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     input: { t: 'StructureMap.group.input'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'id'; a: false }
@@ -26125,7 +26124,7 @@ export interface R4Elements {
   'StructureMap.group.input': {
     documentation: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     mode: { t: 'code'; a: false; codes: 'source' | 'target' }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'id'; a: false }
@@ -26135,7 +26134,7 @@ export interface R4Elements {
     dependent: { t: 'StructureMap.group.rule.dependent'; a: true }
     documentation: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'id'; a: false }
     rule: { t: 'StructureMap.group.rule'; a: true }
@@ -26144,7 +26143,7 @@ export interface R4Elements {
   }
   'StructureMap.group.rule.dependent': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'id'; a: false }
     variable: { t: 'string'; a: true }
@@ -26209,7 +26208,7 @@ export interface R4Elements {
     }
     element: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     listMode: { t: 'code'; a: false; codes: 'first' | 'not_first' | 'last' | 'not_last' | 'only_one' }
     logMessage: { t: 'string'; a: false }
     max: { t: 'string'; a: false }
@@ -26223,7 +26222,7 @@ export interface R4Elements {
     contextType: { t: 'code'; a: false; codes: 'type' | 'variable' }
     element: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     listMode: { t: 'code'; a: true; codes: 'first' | 'share' | 'last' | 'collate' }
     listRuleId: { t: 'id'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -26254,7 +26253,7 @@ export interface R4Elements {
   }
   'StructureMap.group.rule.target.parameter': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     value: { t: 'id' | 'string' | 'boolean' | 'integer' | 'decimal'; a: false }
   }
@@ -26262,7 +26261,7 @@ export interface R4Elements {
     alias: { t: 'string'; a: false }
     documentation: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     mode: { t: 'code'; a: false; codes: 'source' | 'queried' | 'target' | 'produced' }
     modifierExtension: { t: 'Extension'; a: true }
     url: { t: 'canonical'; a: false }
@@ -26275,7 +26274,7 @@ export interface R4Elements {
     end: { t: 'instant'; a: false }
     error: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     meta: { t: 'Meta'; a: false }
@@ -26288,7 +26287,7 @@ export interface R4Elements {
     endpoint: { t: 'url'; a: false }
     extension: { t: 'Extension'; a: true }
     header: { t: 'string'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     payload: { t: 'code'; a: false }
     type: { t: 'code'; a: false; codes: 'rest-hook' | 'websocket' | 'email' | 'sms' | 'message' }
@@ -26298,7 +26297,7 @@ export interface R4Elements {
     error: { t: 'CodeableConcept'; a: true }
     eventsSinceSubscriptionStart: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'id'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     meta: { t: 'Meta'; a: false }
@@ -26315,7 +26314,7 @@ export interface R4Elements {
     eventNumber: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
     focus: { t: 'Reference'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     timestamp: { t: 'instant'; a: false }
   }
@@ -26325,7 +26324,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     ingredient: { t: 'Substance.ingredient'; a: true }
@@ -26338,7 +26337,7 @@ export interface R4Elements {
   }
   'Substance.ingredient': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     quantity: { t: 'Ratio'; a: false }
     substance: { t: 'CodeableConcept' | 'Reference'; a: false }
@@ -26346,7 +26345,7 @@ export interface R4Elements {
   'Substance.instance': {
     expiry: { t: 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     quantity: { t: 'Quantity'; a: false }
@@ -26355,7 +26354,7 @@ export interface R4Elements {
     areaOfHybridisation: { t: 'string'; a: false }
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     meta: { t: 'Meta'; a: false }
@@ -26369,7 +26368,7 @@ export interface R4Elements {
   'SubstanceNucleicAcid.subunit': {
     extension: { t: 'Extension'; a: true }
     fivePrime: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     length: { t: 'integer'; a: false }
     linkage: { t: 'SubstanceNucleicAcid.subunit.linkage'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
@@ -26382,7 +26381,7 @@ export interface R4Elements {
   'SubstanceNucleicAcid.subunit.linkage': {
     connectivity: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
@@ -26390,7 +26389,7 @@ export interface R4Elements {
   }
   'SubstanceNucleicAcid.subunit.sugar': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
@@ -26402,7 +26401,7 @@ export interface R4Elements {
     copolymerConnectivity: { t: 'CodeableConcept'; a: true }
     extension: { t: 'Extension'; a: true }
     geometry: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     meta: { t: 'Meta'; a: false }
@@ -26414,7 +26413,7 @@ export interface R4Elements {
   }
   'SubstancePolymer.monomerSet': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     ratioType: { t: 'CodeableConcept'; a: false }
     startingMaterial: { t: 'SubstancePolymer.monomerSet.startingMaterial'; a: true }
@@ -26422,7 +26421,7 @@ export interface R4Elements {
   'SubstancePolymer.monomerSet.startingMaterial': {
     amount: { t: 'SubstanceAmount'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     isDefining: { t: 'boolean'; a: false }
     material: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -26431,7 +26430,7 @@ export interface R4Elements {
   'SubstancePolymer.repeat': {
     averageMolecularFormula: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     numberOfUnits: { t: 'integer'; a: false }
     repeatUnit: { t: 'SubstancePolymer.repeat.repeatUnit'; a: true }
@@ -26441,7 +26440,7 @@ export interface R4Elements {
     amount: { t: 'SubstanceAmount'; a: false }
     degreeOfPolymerisation: { t: 'SubstancePolymer.repeat.repeatUnit.degreeOfPolymerisation'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     orientationOfPolymerisation: { t: 'CodeableConcept'; a: false }
     repeatUnit: { t: 'string'; a: false }
@@ -26451,13 +26450,13 @@ export interface R4Elements {
     amount: { t: 'SubstanceAmount'; a: false }
     degree: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'SubstancePolymer.repeat.repeatUnit.structuralRepresentation': {
     attachment: { t: 'Attachment'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     representation: { t: 'string'; a: false }
     type: { t: 'CodeableConcept'; a: false }
@@ -26466,7 +26465,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     disulfideLinkage: { t: 'string'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     meta: { t: 'Meta'; a: false }
@@ -26480,7 +26479,7 @@ export interface R4Elements {
     cTerminalModification: { t: 'string'; a: false }
     cTerminalModificationId: { t: 'Identifier'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     length: { t: 'integer'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     nTerminalModification: { t: 'string'; a: false }
@@ -26496,7 +26495,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     gene: { t: 'SubstanceReferenceInformation.gene'; a: true }
     geneElement: { t: 'SubstanceReferenceInformation.geneElement'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     meta: { t: 'Meta'; a: false }
@@ -26508,7 +26507,7 @@ export interface R4Elements {
     classification: { t: 'CodeableConcept'; a: false }
     domain: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     source: { t: 'Reference'; a: true }
     subtype: { t: 'CodeableConcept'; a: true }
@@ -26517,14 +26516,14 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     gene: { t: 'CodeableConcept'; a: false }
     geneSequenceOrigin: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     source: { t: 'Reference'; a: true }
   }
   'SubstanceReferenceInformation.geneElement': {
     element: { t: 'Identifier'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     source: { t: 'Reference'; a: true }
     type: { t: 'CodeableConcept'; a: false }
@@ -26533,7 +26532,7 @@ export interface R4Elements {
     amount: { t: 'Quantity' | 'Range' | 'string'; a: false }
     amountType: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     interaction: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     organism: { t: 'CodeableConcept'; a: false }
@@ -26549,7 +26548,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     fractionDescription: { t: 'SubstanceSourceMaterial.fractionDescription'; a: true }
     geographicalLocation: { t: 'string'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     meta: { t: 'Meta'; a: false }
@@ -26568,7 +26567,7 @@ export interface R4Elements {
   'SubstanceSourceMaterial.fractionDescription': {
     extension: { t: 'Extension'; a: true }
     fraction: { t: 'string'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     materialType: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
@@ -26578,7 +26577,7 @@ export interface R4Elements {
     family: { t: 'CodeableConcept'; a: false }
     genus: { t: 'CodeableConcept'; a: false }
     hybrid: { t: 'SubstanceSourceMaterial.organism.hybrid'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     intraspecificDescription: { t: 'string'; a: false }
     intraspecificType: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -26589,13 +26588,13 @@ export interface R4Elements {
     authorDescription: { t: 'string'; a: false }
     authorType: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'SubstanceSourceMaterial.organism.hybrid': {
     extension: { t: 'Extension'; a: true }
     hybridType: { t: 'CodeableConcept'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     maternalOrganismId: { t: 'string'; a: false }
     maternalOrganismName: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -26605,7 +26604,7 @@ export interface R4Elements {
   'SubstanceSourceMaterial.organism.organismGeneral': {
     class: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     kingdom: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     order: { t: 'CodeableConcept'; a: false }
@@ -26613,7 +26612,7 @@ export interface R4Elements {
   }
   'SubstanceSourceMaterial.partDescription': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     part: { t: 'CodeableConcept'; a: false }
     partLocation: { t: 'CodeableConcept'; a: false }
@@ -26625,7 +26624,7 @@ export interface R4Elements {
     description: { t: 'string'; a: false }
     domain: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -26651,7 +26650,7 @@ export interface R4Elements {
     code: { t: 'CodeableConcept'; a: false }
     comment: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     source: { t: 'Reference'; a: true }
     status: { t: 'CodeableConcept'; a: false }
@@ -26660,7 +26659,7 @@ export interface R4Elements {
   'SubstanceSpecification.moiety': {
     amount: { t: 'Quantity' | 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     molecularFormula: { t: 'string'; a: false }
@@ -26672,7 +26671,7 @@ export interface R4Elements {
   'SubstanceSpecification.name': {
     domain: { t: 'CodeableConcept'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
     language: { t: 'CodeableConcept'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
@@ -26689,7 +26688,7 @@ export interface R4Elements {
     authority: { t: 'CodeableConcept'; a: false }
     date: { t: 'dateTime'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     status: { t: 'CodeableConcept'; a: false }
   }
@@ -26699,7 +26698,7 @@ export interface R4Elements {
     code: { t: 'CodeableConcept'; a: false }
     definingSubstance: { t: 'Reference' | 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     parameters: { t: 'string'; a: false }
   }
@@ -26708,7 +26707,7 @@ export interface R4Elements {
     amountRatioLowLimit: { t: 'Ratio'; a: false }
     amountType: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     isDefining: { t: 'boolean'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     relationship: { t: 'CodeableConcept'; a: false }
@@ -26717,7 +26716,7 @@ export interface R4Elements {
   }
   'SubstanceSpecification.structure': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     isotope: { t: 'SubstanceSpecification.structure.isotope'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     molecularFormula: { t: 'string'; a: false }
@@ -26731,7 +26730,7 @@ export interface R4Elements {
   'SubstanceSpecification.structure.isotope': {
     extension: { t: 'Extension'; a: true }
     halfLife: { t: 'Quantity'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     molecularWeight: { t: 'SubstanceSpecification.structure.isotope.molecularWeight'; a: false }
@@ -26741,7 +26740,7 @@ export interface R4Elements {
   'SubstanceSpecification.structure.isotope.molecularWeight': {
     amount: { t: 'Quantity'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     method: { t: 'CodeableConcept'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
@@ -26749,7 +26748,7 @@ export interface R4Elements {
   'SubstanceSpecification.structure.representation': {
     attachment: { t: 'Attachment'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     representation: { t: 'string'; a: false }
     type: { t: 'CodeableConcept'; a: false }
@@ -26759,7 +26758,7 @@ export interface R4Elements {
     contained: { t: 'Resource'; a: true }
     destination: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -26777,7 +26776,7 @@ export interface R4Elements {
   }
   'SupplyDelivery.suppliedItem': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     item: { t: 'CodeableConcept' | 'Reference'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     quantity: { t: 'Quantity'; a: false }
@@ -26789,7 +26788,7 @@ export interface R4Elements {
     deliverFrom: { t: 'Reference'; a: false }
     deliverTo: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     item: { t: 'CodeableConcept' | 'Reference'; a: false }
@@ -26814,7 +26813,7 @@ export interface R4Elements {
   'SupplyRequest.parameter': {
     code: { t: 'CodeableConcept'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     value: { t: 'CodeableConcept' | 'Quantity' | 'Range' | 'boolean'; a: false }
   }
@@ -26831,7 +26830,7 @@ export interface R4Elements {
     focus: { t: 'Reference'; a: false }
     for: { t: 'Reference'; a: false }
     groupIdentifier: { t: 'Identifier'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     input: { t: 'Task.input'; a: true }
@@ -26890,7 +26889,7 @@ export interface R4Elements {
   }
   'Task.input': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
     value: {
@@ -26950,7 +26949,7 @@ export interface R4Elements {
   }
   'Task.output': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'CodeableConcept'; a: false }
     value: {
@@ -27010,7 +27009,7 @@ export interface R4Elements {
   }
   'Task.restriction': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     period: { t: 'Period'; a: false }
     recipient: { t: 'Reference'; a: true }
@@ -27028,7 +27027,7 @@ export interface R4Elements {
     expansion: { t: 'TerminologyCapabilities.expansion'; a: false }
     experimental: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implementation: { t: 'TerminologyCapabilities.implementation'; a: false }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
@@ -27052,13 +27051,13 @@ export interface R4Elements {
   }
   'TerminologyCapabilities.closure': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     translation: { t: 'boolean'; a: false }
   }
   'TerminologyCapabilities.codeSystem': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     subsumption: { t: 'boolean'; a: false }
     uri: { t: 'canonical'; a: false }
@@ -27069,7 +27068,7 @@ export interface R4Elements {
     compositional: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
     filter: { t: 'TerminologyCapabilities.codeSystem.version.filter'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     isDefault: { t: 'boolean'; a: false }
     language: { t: 'code'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
@@ -27078,14 +27077,14 @@ export interface R4Elements {
   'TerminologyCapabilities.codeSystem.version.filter': {
     code: { t: 'code'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     op: { t: 'code'; a: true }
   }
   'TerminologyCapabilities.expansion': {
     extension: { t: 'Extension'; a: true }
     hierarchical: { t: 'boolean'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     incomplete: { t: 'boolean'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     paging: { t: 'boolean'; a: false }
@@ -27095,40 +27094,40 @@ export interface R4Elements {
   'TerminologyCapabilities.expansion.parameter': {
     documentation: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'code'; a: false }
   }
   'TerminologyCapabilities.implementation': {
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     url: { t: 'url'; a: false }
   }
   'TerminologyCapabilities.software': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     version: { t: 'string'; a: false }
   }
   'TerminologyCapabilities.translation': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     needsMap: { t: 'boolean'; a: false }
   }
   'TerminologyCapabilities.validateCode': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     translations: { t: 'boolean'; a: false }
   }
   TestReport: {
     contained: { t: 'Resource'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     implicitRules: { t: 'uri'; a: false }
     issued: { t: 'dateTime'; a: false }
@@ -27150,7 +27149,7 @@ export interface R4Elements {
   'TestReport.participant': {
     display: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     type: { t: 'code'; a: false; codes: 'test-engine' | 'client' | 'server' }
     uri: { t: 'uri'; a: false }
@@ -27158,20 +27157,20 @@ export interface R4Elements {
   'TestReport.setup': {
     action: { t: 'TestReport.setup.action'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'TestReport.setup.action': {
     assert: { t: 'TestReport.setup.action.assert'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     operation: { t: 'TestReport.setup.action.operation'; a: false }
   }
   'TestReport.setup.action.assert': {
     detail: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     message: { t: 'markdown'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     result: { t: 'code'; a: false; codes: 'pass' | 'skip' | 'fail' | 'warning' | 'error' }
@@ -27179,7 +27178,7 @@ export interface R4Elements {
   'TestReport.setup.action.operation': {
     detail: { t: 'uri'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     message: { t: 'markdown'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     result: { t: 'code'; a: false; codes: 'pass' | 'skip' | 'fail' | 'warning' | 'error' }
@@ -27187,12 +27186,12 @@ export interface R4Elements {
   'TestReport.teardown': {
     action: { t: 'TestReport.teardown.action'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'TestReport.teardown.action': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     operation: { t: 'TestReport.setup.action.operation'; a: false }
   }
@@ -27200,14 +27199,14 @@ export interface R4Elements {
     action: { t: 'TestReport.test.action'; a: true }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
   }
   'TestReport.test.action': {
     assert: { t: 'TestReport.setup.action.assert'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     operation: { t: 'TestReport.setup.action.operation'; a: false }
   }
@@ -27221,7 +27220,7 @@ export interface R4Elements {
     experimental: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
     fixture: { t: 'TestScript.fixture'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: false }
     implicitRules: { t: 'uri'; a: false }
     jurisdiction: { t: 'CodeableConcept'; a: true }
@@ -27247,7 +27246,7 @@ export interface R4Elements {
   }
   'TestScript.destination': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     index: { t: 'integer'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     profile: { t: 'Coding'; a: false }
@@ -27256,14 +27255,14 @@ export interface R4Elements {
     autocreate: { t: 'boolean'; a: false }
     autodelete: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     resource: { t: 'Reference'; a: false }
   }
   'TestScript.metadata': {
     capability: { t: 'TestScript.metadata.capability'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     link: { t: 'TestScript.metadata.link'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
   }
@@ -27272,7 +27271,7 @@ export interface R4Elements {
     description: { t: 'string'; a: false }
     destination: { t: 'integer'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     link: { t: 'uri'; a: true }
     modifierExtension: { t: 'Extension'; a: true }
     origin: { t: 'integer'; a: true }
@@ -27282,13 +27281,13 @@ export interface R4Elements {
   'TestScript.metadata.link': {
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     url: { t: 'uri'; a: false }
   }
   'TestScript.origin': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     index: { t: 'integer'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     profile: { t: 'Coding'; a: false }
@@ -27296,13 +27295,13 @@ export interface R4Elements {
   'TestScript.setup': {
     action: { t: 'TestScript.setup.action'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'TestScript.setup.action': {
     assert: { t: 'TestScript.setup.action.assert'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     operation: { t: 'TestScript.setup.action.operation'; a: false }
   }
@@ -27316,7 +27315,7 @@ export interface R4Elements {
     expression: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
     headerField: { t: 'string'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     label: { t: 'string'; a: false }
     minimumId: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
@@ -27586,7 +27585,7 @@ export interface R4Elements {
     destination: { t: 'integer'; a: false }
     encodeRequestUrl: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     label: { t: 'string'; a: false }
     method: { t: 'code'; a: false; codes: 'delete' | 'get' | 'options' | 'patch' | 'post' | 'put' | 'head' }
     modifierExtension: { t: 'Extension'; a: true }
@@ -27819,19 +27818,19 @@ export interface R4Elements {
   'TestScript.setup.action.operation.requestHeader': {
     extension: { t: 'Extension'; a: true }
     field: { t: 'string'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     value: { t: 'string'; a: false }
   }
   'TestScript.teardown': {
     action: { t: 'TestScript.teardown.action'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'TestScript.teardown.action': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     operation: { t: 'TestScript.setup.action.operation'; a: false }
   }
@@ -27839,14 +27838,14 @@ export interface R4Elements {
     action: { t: 'TestScript.test.action'; a: true }
     description: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
   }
   'TestScript.test.action': {
     assert: { t: 'TestScript.setup.action.assert'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     operation: { t: 'TestScript.setup.action.operation'; a: false }
   }
@@ -27857,7 +27856,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     headerField: { t: 'string'; a: false }
     hint: { t: 'string'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     path: { t: 'string'; a: false }
@@ -27873,7 +27872,7 @@ export interface R4Elements {
     expansion: { t: 'ValueSet.expansion'; a: false }
     experimental: { t: 'boolean'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     immutable: { t: 'boolean'; a: false }
     implicitRules: { t: 'uri'; a: false }
@@ -27894,7 +27893,7 @@ export interface R4Elements {
   'ValueSet.compose': {
     exclude: { t: 'ValueSet.compose.include'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     inactive: { t: 'boolean'; a: false }
     include: { t: 'ValueSet.compose.include'; a: true }
     lockedDate: { t: 'date'; a: false }
@@ -27904,7 +27903,7 @@ export interface R4Elements {
     concept: { t: 'ValueSet.compose.include.concept'; a: true }
     extension: { t: 'Extension'; a: true }
     filter: { t: 'ValueSet.compose.include.filter'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     system: { t: 'uri'; a: false }
     valueSet: { t: 'canonical'; a: true }
@@ -27915,12 +27914,12 @@ export interface R4Elements {
     designation: { t: 'ValueSet.compose.include.concept.designation'; a: true }
     display: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
   'ValueSet.compose.include.concept.designation': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     language: { t: 'code'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     use: { t: 'Coding'; a: false }
@@ -27928,7 +27927,7 @@ export interface R4Elements {
   }
   'ValueSet.compose.include.filter': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     op: {
       t: 'code'
@@ -27941,7 +27940,7 @@ export interface R4Elements {
   'ValueSet.expansion': {
     contains: { t: 'ValueSet.expansion.contains'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'uri'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     offset: { t: 'integer'; a: false }
@@ -27956,7 +27955,7 @@ export interface R4Elements {
     designation: { t: 'ValueSet.compose.include.concept.designation'; a: true }
     display: { t: 'string'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     inactive: { t: 'boolean'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     system: { t: 'uri'; a: false }
@@ -27964,7 +27963,7 @@ export interface R4Elements {
   }
   'ValueSet.expansion.parameter': {
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     name: { t: 'string'; a: false }
     value: { t: 'string' | 'boolean' | 'integer' | 'decimal' | 'uri' | 'code' | 'dateTime'; a: false }
@@ -27975,7 +27974,7 @@ export interface R4Elements {
     extension: { t: 'Extension'; a: true }
     failureAction: { t: 'CodeableConcept'; a: false }
     frequency: { t: 'Timing'; a: false }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
     lastPerformed: { t: 'dateTime'; a: false }
@@ -28001,7 +28000,7 @@ export interface R4Elements {
     communicationMethod: { t: 'CodeableConcept'; a: false }
     date: { t: 'date'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     onBehalfOf: { t: 'Reference'; a: false }
     proxyIdentityCertificate: { t: 'string'; a: false }
@@ -28014,7 +28013,7 @@ export interface R4Elements {
     canPushUpdates: { t: 'CodeableConcept'; a: false }
     communicationMethod: { t: 'CodeableConcept'; a: true }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     pushTypeAvailable: { t: 'CodeableConcept'; a: true }
     type: { t: 'CodeableConcept'; a: true }
@@ -28025,7 +28024,7 @@ export interface R4Elements {
   'VerificationResult.validator': {
     attestationSignature: { t: 'Signature'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identityCertificate: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     organization: { t: 'Reference'; a: false }
@@ -28036,7 +28035,7 @@ export interface R4Elements {
     dateWritten: { t: 'dateTime'; a: false }
     encounter: { t: 'Reference'; a: false }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     identifier: { t: 'Identifier'; a: true }
     implicitRules: { t: 'uri'; a: false }
     language: { t: 'code'; a: false }
@@ -28059,7 +28058,7 @@ export interface R4Elements {
     duration: { t: 'Quantity'; a: false }
     extension: { t: 'Extension'; a: true }
     eye: { t: 'code'; a: false; codes: 'right' | 'left' }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
     note: { t: 'Annotation'; a: true }
     power: { t: 'decimal'; a: false }
@@ -28071,7 +28070,7 @@ export interface R4Elements {
     amount: { t: 'decimal'; a: false }
     base: { t: 'code'; a: false; codes: 'up' | 'down' | 'in' | 'out' }
     extension: { t: 'Extension'; a: true }
-    id: { t: 'System.String'; a: false }
+    id: { t: 'string'; a: false }
     modifierExtension: { t: 'Extension'; a: true }
   }
 }

@@ -61,7 +61,7 @@ describe('type safety and strict evaluation rules', () => {
       types: ['FHIR.Extension'],
       single: undefined,
     })
-    expect(analyzeExpressionDetailed(`Patient.birthDate.${call}.url`, options).result.types).toEqual(['System.String'])
+    expect(analyzeExpressionDetailed(`Patient.birthDate.${call}.url`, options).result.types).toEqual(['FHIR.uri'])
     // The element is `value`; `valueString` is its JSON key.
     expect(messages(`Patient.${call}.valueString`)).toEqual([expect.stringContaining("'valueString' is not defined")])
     expect(codes(`Patient.${call}.valueString`)).toEqual(['unknown-element'])

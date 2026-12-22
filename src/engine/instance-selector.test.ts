@@ -312,6 +312,10 @@ describe('instance selectors: errors', () => {
       '2020-01-01T10:00:00Z',
     ])
     expect(r4.evaluate("Attachment { data: 'QUJD' }", patient)).toEqual([{ data: 'QUJD' }])
+    // Extension.url is a uri, whose pattern has no spaces.
+    expect(() => r4.evaluate("Extension { url: 'http://example.org/a b' }", patient)).toThrow(
+      "Element 'url' of Extension does not match the uri pattern"
+    )
     // Unicode spaces are ordinary characters, as in FHIR's (Java) patterns.
     const spaced: Patient = { resourceType: 'Patient', name: [{ family: 'Yamada　Taro', given: ['A B'] }] }
     expect(r4.evaluate('Patient.name.select(HumanName { family: family, given: given })', spaced)).toEqual([

@@ -89,8 +89,52 @@ describe('r4Model element lookup', () => {
     expect(r4Model.getElement('Questionnaire.item', 'text')?.types).toEqual(['string'])
   })
 
+  // R4 gives these a System type code and names their FHIR type in the
+  // structuredefinition-fhir-type extension.
+  it.each([
+    ['Patient', 'id', 'string'],
+    ['HumanName', 'id', 'string'],
+    ['Patient.contact', 'id', 'string'],
+    ['date', 'id', 'string'],
+    ['xhtml', 'id', 'string'],
+    ['DeviceDefinition.classification', 'id', 'id'],
+    ['Extension', 'url', 'uri'],
+  ])('types %s.%s with its FHIR type, %s', (type, element, expected) => {
+    expect(r4Model.getElement(`FHIR.${type}`, element)?.types).toEqual([expected])
+  })
+
+  it('keeps the System type of the value a primitive holds', () => {
+    expect(r4Model.getElement('FHIR.code', 'value')?.types).toEqual(['System.String'])
+    expect(r4Model.getElement('FHIR.date', 'value')?.types).toEqual(['System.Date'])
+  })
+
+  it('answers type tests on id and Extension.url from their FHIR type', () => {
+    const extended = {
+      resourceType: 'Patient',
+      id: 'p',
+      birthDate: '1970',
+      _birthDate: { id: 'b' },
+      extension: [{ url: 'http://example.org/a', valueString: 'a' }],
+    }
+    const options = { model: r4Model }
+    for (const [path, type, value] of [
+      ['id', 'string', 'p'],
+      ['birthDate.id', 'string', 'b'],
+      ['extension.url', 'uri', 'http://example.org/a'],
+    ]) {
+      expect(evaluate(`Patient.${path} is ${type}`, extended, options)).toEqual([true])
+      expect(evaluate(`Patient.${path} as ${type}`, extended, options)).toEqual([value])
+      expect(evaluate(`Patient.${path}.ofType(${type})`, extended, options)).toEqual([value])
+      expect(evaluate(`Patient.${path} is System.String`, extended, options)).toEqual([false])
+      expect(evaluate(`Patient.${path}.type().name`, extended, options)).toEqual([type])
+    }
+    // children() reads a primitive's id as navigation does.
+    expect(evaluate('Patient.birthDate.children().ofType(string)', extended, options)).toEqual(['b'])
+    // A uri derives from Element, not from string.
+    expect(evaluate('Patient.extension.url.ofType(string)', extended, options)).toEqual([])
+  })
+
   it('inherits elements from base types', () => {
-    expect(r4Model.getElement('FHIR.Patient', 'id')?.types).toEqual(['System.String'])
     expect(r4Model.getElement('FHIR.Patient', 'extension')?.isCollection).toBe(true)
     expect(r4Model.getElement('FHIR.Observation', 'contained')?.types).toEqual(['Resource'])
   })

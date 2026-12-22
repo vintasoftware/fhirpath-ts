@@ -1655,8 +1655,7 @@ describe('classes the compiler refuses', () => {
       { value: [] },
     ],
     ['string', '$this.ofType(uri)', 'url.read()', 'FHIR.uri', questionnaire, { value: ['http://example.org/q'] }],
-    // Resource.id is a System.String in the model, and so is what a function computes.
-    ['string', '$this.ofType(System.String)', 'id.read()', 'System.String', questionnaire, { value: ['q'] }],
+    // What a function computes is a System value.
     [
       'string',
       '$this.ofType(System.String)',

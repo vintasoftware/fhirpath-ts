@@ -17,13 +17,21 @@ import { writeOrCheckGenerated } from './generated-file.ts'
 const GENERATED_DIR = resolve(import.meta.dirname, '../src/r4/generated')
 const CHECK = process.argv.includes('--check')
 
+interface ElementType {
+  code: string
+  targetProfile?: string[]
+  extension?: { url: string; valueString?: string; valueUrl?: string }[]
+}
+
 interface ElementDefinition {
   path: string
   sliceName?: string
   min?: number
   max?: string
   contentReference?: string
-  type?: { code: string; targetProfile?: string[]; extension?: { url: string; valueString?: string }[] }[]
+  /** The element this one was first defined as: `Element.id` for `xhtml.id`. */
+  base?: { path: string }
+  type?: ElementType[]
   binding?: { strength?: string; valueSet?: string }
 }
 
@@ -40,6 +48,7 @@ interface Bundle {
 }
 
 const SYSTEM_TYPE_URL_PREFIX = 'http://hl7.org/fhirpath/System.'
+const FHIR_TYPE_EXTENSION_URL = 'http://hl7.org/fhir/StructureDefinition/structuredefinition-fhir-type'
 const REGEX_EXTENSION_URL = 'http://hl7.org/fhir/StructureDefinition/regex'
 
 /** A CodeSystem concept, which may nest narrower concepts to arbitrary depth. */
@@ -420,15 +429,36 @@ function referenceTargets(element: ElementDefinition): string[] | undefined {
   return targets.length > 0 ? targets : undefined
 }
 
+/**
+ * The type of an element whose definition gives a System type: `Element.id`,
+ * `Resource.id`, `Extension.url`, and a primitive's `value`. The
+ * `structuredefinition-fhir-type` extension names the FHIR type of the first
+ * three. It sits on a primitive's `value` too, but that element is the System
+ * value the primitive holds. Undefined for an inherited element without the
+ * extension (`xhtml.id`), which keeps the type its base declares.
+ */
+function systemElementType(element: ElementDefinition, type: ElementType): string | undefined {
+  const system = `System.${type.code.slice(SYSTEM_TYPE_URL_PREFIX.length)}`
+  if (element.path.endsWith('.value')) {
+    return system
+  }
+  const extension = type.extension?.find(({ url }) => url === FHIR_TYPE_EXTENSION_URL)
+  const declared = extension?.valueUrl ?? extension?.valueString
+  if (declared !== undefined) {
+    return declared
+  }
+  return element.base === undefined || element.base.path === element.path ? system : undefined
+}
+
 function elementTypeNames(element: ElementDefinition): string[] {
   if (element.contentReference !== undefined) {
     return [element.contentReference.replace(/^#/, '')]
   }
   const names: string[] = []
   for (const type of element.type ?? []) {
-    let code = type.code
-    if (code.startsWith(SYSTEM_TYPE_URL_PREFIX)) {
-      code = `System.${code.slice(SYSTEM_TYPE_URL_PREFIX.length)}`
+    let code = type.code.startsWith(SYSTEM_TYPE_URL_PREFIX) ? systemElementType(element, type) : type.code
+    if (code === undefined) {
+      continue
     }
     // Backbone and inline elements are identified by their path.
     if (code === 'BackboneElement' || code === 'Element') {

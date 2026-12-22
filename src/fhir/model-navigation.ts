@@ -113,7 +113,7 @@ export function readModelProperty(model: ModelProvider, item: TypedValue, name: 
 }
 
 /** `id` and `extension` on an already-navigated primitive come from its `_field` sibling. */
-function readPrimitiveMetadata(item: TypedValue, name: string): TypedValue[] | undefined {
+export function readPrimitiveMetadata(item: TypedValue, name: string): TypedValue[] | undefined {
   if (item.primitiveElement === undefined || (name !== 'id' && name !== 'extension')) {
     return undefined
   }
@@ -123,7 +123,7 @@ function readPrimitiveMetadata(item: TypedValue, name: string): TypedValue[] | u
     return []
   }
   if (name === 'id') {
-    return [childValue({ type: 'System.String', value }, item, name)]
+    return [childValue({ type: 'FHIR.string', value }, item, name)]
   }
   if (!Array.isArray(value)) {
     return [childValue({ type: 'FHIR.Extension', value }, item, name)]
@@ -165,7 +165,7 @@ export function convertSingle(raw: unknown, sibling: unknown, typeName: string):
   if ((raw === undefined || raw === null) && (sibling === undefined || sibling === null)) {
     return undefined
   }
-  // Element ids and primitive value elements carry System types directly.
+  // A primitive's `value` element carries its System type directly.
   if (typeName.startsWith('System.')) {
     return raw === undefined || raw === null ? undefined : { type: typeName, value: raw }
   }
