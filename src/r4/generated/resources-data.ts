@@ -168,7 +168,7 @@ Device.udiCarrier|BackboneElement|carrierAIDC:base64Binary;carrierHRF:string;dev
 Device.version|BackboneElement|component:Identifier;type:CodeableConcept;value:string!
 DeviceDefinition|DomainResource|bodySite:CodeableConcept;capability:DeviceDefinition.capability*;classification:DeviceDefinition.classification*;contact:ContactPoint*;deviceName:DeviceDefinition.deviceName*;identifier:Identifier*;languageCode:CodeableConcept*;manufacturer:string,Reference^<Organization;material:DeviceDefinition.material*;modelNumber:string;note:Annotation*;onlineInformation:uri;owner:Reference<Organization;parentDevice:Reference<DeviceDefinition;physicalCharacteristics:ProdCharacteristic;property:DeviceDefinition.property*;quantity:Quantity;safety:CodeableConcept*;shelfLifeStorage:ProductShelfLife*;specialization:DeviceDefinition.specialization*;type:CodeableConcept;udiDeviceIdentifier:DeviceDefinition.udiDeviceIdentifier*;url:uri;version:string*
 DeviceDefinition.capability|BackboneElement|description:CodeableConcept*;type:CodeableConcept!
-DeviceDefinition.classification|BackboneElement|justification:RelatedArtifact*;type:CodeableConcept!
+DeviceDefinition.classification|BackboneElement|id:id;justification:RelatedArtifact*;type:CodeableConcept!
 DeviceDefinition.deviceName|BackboneElement|name:string!;type:code!~57
 DeviceDefinition.material|BackboneElement|allergenicIndicator:boolean;alternate:boolean;substance:CodeableConcept!
 DeviceDefinition.property|BackboneElement|type:CodeableConcept!;valueCode:CodeableConcept*;valueQuantity:Quantity*
@@ -483,7 +483,7 @@ ResearchStudy.outcomeMeasure|BackboneElement|description:markdown;name:string;re
 ResearchStudy.progressStatus|BackboneElement|actual:boolean;period:Period;state:CodeableConcept!
 ResearchStudy.recruitment|BackboneElement|actualGroup:Reference<Group;actualNumber:unsignedInt;eligibility:Reference<Group,EvidenceVariable;targetNumber:unsignedInt
 ResearchSubject|DomainResource|actualArm:string;assignedArm:string;consent:Reference<Consent;identifier:Identifier*;individual:Reference!<Patient;period:Period;status:code!~163;study:Reference!<ResearchStudy
-Resource||id:System.String;implicitRules:uri;language:code;meta:Meta
+Resource||id:string;implicitRules:uri;language:code;meta:Meta
 RiskAssessment|DomainResource|basedOn:Reference;basis:Reference*;code:CodeableConcept;condition:Reference<Condition;encounter:Reference<Encounter;identifier:Identifier*;method:CodeableConcept;mitigation:string;note:Annotation*;occurrence:dateTime,Period^;parent:Reference;performer:Reference<Practitioner,PractitionerRole,Device;prediction:RiskAssessment.prediction*;reasonCode:CodeableConcept*;reasonReference:Reference*<Condition,Observation,DiagnosticReport,DocumentReference;status:code!~128;subject:Reference!<Patient,Group
 RiskAssessment.prediction|BackboneElement|outcome:CodeableConcept;probability:decimal,Range^;qualitativeRisk:CodeableConcept;rationale:string;relativeRisk:decimal;when:Period,Range^
 RiskEvidenceSynthesis|DomainResource|approvalDate:date;author:ContactDetail*;certainty:RiskEvidenceSynthesis.certainty*;contact:ContactDetail*;copyright:markdown;date:dateTime;description:markdown;editor:ContactDetail*;effectivePeriod:Period;endorser:ContactDetail*;exposure:Reference<EvidenceVariable;identifier:Identifier*;jurisdiction:CodeableConcept*;lastReviewDate:date;name:string;note:Annotation*;outcome:Reference!<EvidenceVariable;population:Reference!<EvidenceVariable;publisher:string;relatedArtifact:RelatedArtifact*;reviewer:ContactDetail*;riskEstimate:RiskEvidenceSynthesis.riskEstimate;sampleSize:RiskEvidenceSynthesis.sampleSize;status:code!~140;studyType:CodeableConcept;synthesisType:CodeableConcept;title:string;topic:CodeableConcept*;url:uri;useContext:UsageContext*;version:string
@@ -522,7 +522,7 @@ StructureMap.group.rule.target.parameter|BackboneElement|value:id,string,boolean
 StructureMap.structure|BackboneElement|alias:string;documentation:string;mode:code!~108;url:canonical!
 Subscription|DomainResource|channel:Subscription.channel!;contact:ContactPoint*;criteria:string!;end:instant;error:string;reason:string!;status:code!~184
 Subscription.channel|BackboneElement|endpoint:url;header:string*;payload:code~200;type:code!~183
-SubscriptionStatus|DomainResource|error:CodeableConcept*;eventsSinceSubscriptionStart:string;notificationEvent:SubscriptionStatus.notificationEvent*;status:code~184;subscription:Reference!<Subscription;topic:canonical;type:code!
+SubscriptionStatus|DomainResource|error:CodeableConcept*;eventsSinceSubscriptionStart:string;id:id;notificationEvent:SubscriptionStatus.notificationEvent*;status:code~184;subscription:Reference!<Subscription;topic:canonical;type:code!
 SubscriptionStatus.notificationEvent|BackboneElement|additionalContext:Reference*;eventNumber:string!;focus:Reference;timestamp:instant
 Substance|DomainResource|category:CodeableConcept*;code:CodeableConcept!;description:string;identifier:Identifier*;ingredient:Substance.ingredient*;instance:Substance.instance*;status:code~185
 Substance.ingredient|BackboneElement|quantity:Ratio;substance:CodeableConcept,Reference^!<Substance

@@ -339,7 +339,12 @@ export function analyzeSite(
       inputType: site.dto === true ? columnInputTypes(options?.model, inputType) : inputType,
     }),
     functions: declared,
-    ...(variables !== undefined && { variables }),
+    // A site does not say whether it is in a DTO or a view. The types a DTO
+    // gives `%resource` include the root, which is all a view gives it.
+    variables: {
+      ...(site.dto === true && inputType !== undefined && dtoResource(options?.model, inputType)),
+      ...variables,
+    },
   }
   const diagnostics = analyzeExpression(site.expression, merged).filter(
     diagnostic => site.openFunctions !== true || diagnostic.code !== 'unknown-function'
@@ -377,7 +382,8 @@ export function analyzeSite(
   }
   const columns = Object.keys(site.functions ?? {})
   return diagnostics.filter(diagnostic => {
-    if (diagnostic.code === 'unknown-variable') {
+    // For `datatype-root`, see `checkDtoExpression`.
+    if (diagnostic.code === 'unknown-variable' || diagnostic.code === 'datatype-root') {
       return false
     }
     if (diagnostic.code !== 'unknown-function') {
@@ -397,11 +403,39 @@ function sameKindTypes(model: ModelProvider | undefined, type: string): string[]
 /**
  * The types a DTO column's body runs on, for a class rooted at `root`. A call
  * may run it on another type of the root's value kind, such as an `integer`
- * column on a decimal, and a primitive in the projected JSON is a System value.
+ * column on a decimal. A projection gives its subject the root's own type.
  */
 export function columnInputTypes(model: ModelProvider | undefined, root: string): string | string[] {
   const types = [...new Set(sameKindTypes(model, model?.resolveType(root) ?? root))]
   return types.length === 1 ? root : types
+}
+
+/** The resource a canonical type's path starts with: `FHIR.Observation` for `FHIR.Observation.component`. */
+function owningResource(model: ModelProvider, type: string): string | undefined {
+  const owner = model.resolveType(type.slice(model.namespace.length + 1).split('.')[0] as string)
+  return owner !== undefined && model.isSubtypeOf(owner, `${model.namespace}.Resource`) ? owner : undefined
+}
+
+/**
+ * `%resource` in a `defineDto()` column on a backbone element: the JSON a class
+ * projects, which is the element itself or, when another class calls the
+ * column, the resource or an element around it. Any other root keeps the
+ * built-in `%resource`.
+ */
+export function dtoResource(
+  model: ModelProvider | undefined,
+  root: string | readonly string[]
+): Record<string, DeclaredVariable> {
+  const types = [root].flat().map(type => model?.resolveType(type) ?? type)
+  return model !== undefined && types.every(type => owningResource(model, type) !== undefined)
+    ? { resource: { types: [...new Set(types.flatMap(pathTypes))], single: true } }
+    : {}
+}
+
+/** Each type on a canonical type's path: `FHIR.A`, `FHIR.A.b`, and `FHIR.A.b.c` for `FHIR.A.b.c`. */
+function pathTypes(type: string): string[] {
+  const names = type.split('.')
+  return names.slice(1).map((_, index) => names.slice(0, index + 2).join('.'))
 }
 
 /** Recreate strict evaluation's vars prefix without flattening away engine/default insertion order. */
@@ -621,7 +655,9 @@ class Analyzer {
       types: this.root.types,
       single: this.root.single,
       ordered: this.root.ordered,
-      rawInput: true,
+      // Strict evaluation gives a root a type only for data that has it: JSON says it in
+      // `resourceType`, a declared datatype root refuses JSON, and a DTO types its subject.
+      rawInput: !this.runtime,
       ...(this.root.exactTypes !== undefined && { exactTypes: this.root.exactTypes }),
     }
     this.frames = [this.rootFocus]
@@ -654,10 +690,7 @@ class Analyzer {
     const resource = `${model.namespace}.Resource`
     if (types.every(type => model.isSubtypeOf(type, resource))) return this.rootState()
     if (name === 'rootResource') return singleState(undefined)
-    const owners = types.map(type => {
-      const owner = model.resolveType(type.slice(model.namespace.length + 1).split('.')[0] as string)
-      return owner !== undefined && model.isSubtypeOf(owner, resource) ? owner : undefined
-    })
+    const owners = types.map(type => owningResource(model, type))
     return owners.every(owner => owner !== undefined) ? singleState([...new Set(owners)]) : singleState(undefined)
   }
 

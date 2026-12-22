@@ -88,6 +88,7 @@ describe('strict evaluation', () => {
       /\[unknown-element\]/
     )
     expect(strict.evaluate(compile('given', 'HumanName'), name)).toEqual(['Ada'])
+    expect(strict.evaluate(compile('HumanName.given', 'HumanName'), name)).toEqual(['Ada'])
     // The declaration roots the analysis as it does for the static checkers; it is not checked against the data.
     expect(strict.evaluate(compile('clinicalStatus.exists()', 'Condition'), patient as never)).toEqual([false])
     // Cardinality still comes from the data: an array is a collection.

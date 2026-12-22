@@ -15,6 +15,7 @@ import {
   columnInputTypes,
   type DeclaredFunction,
   type DeclaredVariable,
+  dtoResource,
   type EvaluationValueOption,
   type NodeStates,
   type StaticState,
@@ -148,7 +149,9 @@ export function checkDtoExpression({ expression, column, options }: DtoExpressio
   } catch {
     return analyzeExpressionDetailed(expression, options)
   }
-  const { diagnostics, result, states } = analyzeAstStates(ast, options)
+  const { diagnostics: found, result, states } = analyzeAstStates(ast, options)
+  // A projection gives its JSON subject the root's type, so that type's name matches it.
+  const diagnostics = found.filter(diagnostic => diagnostic.code !== 'datatype-root')
   const mismatch = column === undefined ? undefined : declaredTypeMismatch(column, result.types, options)
   if (mismatch !== undefined) {
     // The conflicting field declaration is outside the expression, so mark the whole expression.
@@ -203,17 +206,29 @@ export function forEachDtoExpression(
     ...analyzerEnvironmentVariables(definition.env, undefined, context.model),
     ...analyzerVariables(undefined, definition.callerEnvTypes),
   }
-  const analyze = (member: string, expression: string, column?: ColumnSpec, root: string = definition.fhirType) =>
-    visit({
+  const analyze = (member: string, expression: string, column?: ColumnSpec, root: string = definition.fhirType) => {
+    const projected = context.inputType ?? root
+    // A view only projects JSON, which is its own `%resource`.
+    const subject = { types: [projected].flat(), single: true }
+    return visit({
       member,
       expression,
       ...(column !== undefined && { column }),
       options: {
         ...context,
         inputType: context.inputType ?? columnInputTypes(context.model, root),
-        variables: { ...callerNames, ...context.variables, ...declared, ...PROJECT_ROW_VARIABLES },
+        variables: {
+          ...(definition.kind === 'view'
+            ? { resource: subject, rootResource: subject }
+            : dtoResource(context.model, projected)),
+          ...callerNames,
+          ...context.variables,
+          ...declared,
+          ...PROJECT_ROW_VARIABLES,
+        },
       },
     })
+  }
   for (const [name, value] of Object.entries(definition.vars ?? {})) {
     const source = typeof value === 'string' ? value : sourceOf(value)
     if (source !== undefined) {

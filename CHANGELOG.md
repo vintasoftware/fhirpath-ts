@@ -167,6 +167,52 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   reports `always-empty` for the System twin of a FHIR primitive, and the
   TypeScript inference types such a call `unknown[]` where it inferred
   `string[]`.
+- **Breaking:** the R4 model types an element `id`, a resource `id`, and
+  `Extension.url` with the FHIR type their definitions declare: `id` is a
+  `string` and `Extension.url` a `uri`. They were `System.String`.
+  `Patient.id is string`, `Patient.id as string`, and
+  `Patient.id.ofType(string)` match as in 0.7.0. `Patient.id is System.String`
+  and `Patient.id is String` are false, `Patient.id.ofType(System.String)` is
+  empty, and `Patient.id.type()` is `FHIR.string`. `Extension.url` matches
+  `uri` and not `string`, because FHIR derives `uri` from `Element`. An instance
+  selector checks these elements against their FHIR type: it refuses a `url` with
+  a space and an empty `id`, and it writes `_url` when the url has extensions.
+  Navigation returns the same values, and the analyzer and the TypeScript
+  inference agree.
+- **Breaking:** `from()` and `project()` read the subject of a DTO or view whose
+  root is not a resource, such as `HumanName`, `Quantity`, or
+  `Observation.component`, as that type, as a DTO column called from another
+  view already did. Choice elements resolve:
+  `value.ofType(Quantity).value` on an `Observation.component` view was empty
+  for a component with a `valueQuantity`. Type tests use the FHIR types:
+  `$this.ofType(HumanName)` and `value.ofType(decimal)` match, where they were
+  empty, and `family.ofType(System.String)` is empty, where it returned the
+  name. A path that starts with the root's type name, such as `HumanName.family`,
+  matches too, so the checker no longer reports `datatype-root` for a DTO or view
+  column, nor does strict evaluation, which has the typed value. `strict: true` checks these columns, and `%resource`, which is still
+  the subject itself, against the root type
+  ([#160](https://github.com/vintasoftware/fhirpath-ts/issues/160),
+  [#172](https://github.com/vintasoftware/fhirpath-ts/issues/172)).
+- **Breaking:** in a view whose root is not a resource, the TypeScript types,
+  `analyzeDto()`, and `fhirpath-check` read `%resource` and `%rootResource` as
+  the root element, which is what they hold at runtime. In a view on
+  `Observation.component`, `%resource.status` was typed as the Observation's
+  status and was empty unless the call passed `env: { resource }`. It now
+  infers `unknown`, is an `unknown-element` error, and is refused by a
+  precompiled build; `%resource.code` is typed as the component's code. A view
+  that reads the resource from the call's `env` declares it with
+  `callerEnv: { resource: { type: 'Observation' } }`. In a `defineDto()` column
+  on a backbone element, `%resource` is typed as any type on the root's path,
+  such as `Observation` or `Observation.component`: a call from another class
+  reads what that class projects, and `from()` reads the element. A precompiled
+  build refuses a column that reads an element those types define differently,
+  and a call from a class whose root is not on the path. It refuses a call to a
+  resource DTO's column on `%resource` too: narrow it first, as in
+  `%resource.ofType(Observation).reportLabel()`. It also refuses a path over
+  items of several types where one type stores another element under the JSON
+  key it reads, such as `effective` over an Observation and a Questionnaire,
+  which has an `effectivePeriod`
+  ([#185](https://github.com/vintasoftware/fhirpath-ts/issues/185)).
 
 ### Fixed
 
@@ -225,6 +271,13 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   text. `evaluate()`, `toString()`, and DTO columns returned it with `Z`
   ([#161](https://github.com/vintasoftware/fhirpath-ts/issues/161)). The value
   compares as before.
+- A project with `declaration: true` can export a DTO, a view, a view with a
+  `base`, a registered engine, a compiled expression, or a result without a type
+  annotation. Each failed with TS2742 ("cannot be named without a reference
+  to"). `fhirpath-ts/r4` exports the R4 interfaces, such as `HumanName`, that
+  these declarations name, and `fhirpath-ts` exports `BaseFields`,
+  `LenientResource`, `MergeContextMaps`, and `MergeFhirpathTypeContexts`
+  ([#159](https://github.com/vintasoftware/fhirpath-ts/issues/159)).
 - Unary `-` and `+` convert a FHIR `Quantity`, and its subtypes such as `Age`,
   as the binary operators do: `-Observation.value` gives `-185 'kg'`, where it
   threw. The analyzer and the TypeScript inference type the result as a

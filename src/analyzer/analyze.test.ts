@@ -61,7 +61,7 @@ describe('type safety and strict evaluation rules', () => {
       types: ['FHIR.Extension'],
       single: undefined,
     })
-    expect(analyzeExpressionDetailed(`Patient.birthDate.${call}.url`, options).result.types).toEqual(['System.String'])
+    expect(analyzeExpressionDetailed(`Patient.birthDate.${call}.url`, options).result.types).toEqual(['FHIR.uri'])
     // The element is `value`; `valueString` is its JSON key.
     expect(messages(`Patient.${call}.valueString`)).toEqual([expect.stringContaining("'valueString' is not defined")])
     expect(codes(`Patient.${call}.valueString`)).toEqual(['unknown-element'])
@@ -562,7 +562,7 @@ describe('type-name roots on non-resource inputs', () => {
     const analyze = (expression: string, inputType: string) =>
       analyzeExpressionDetailed(expression, { model: r4Model, inputType })
     for (const [expression, inputType, types] of [
-      ['contained.where(Medication.code.exists()).id', 'MedicationRequest', ['System.String']],
+      ['contained.where(Medication.code.exists()).id', 'MedicationRequest', ['FHIR.string']],
       ['entry.resource.select(Patient.name.family)', 'Bundle', ['FHIR.string']],
       ['Patient.name', 'Resource', ['FHIR.HumanName']],
       ['Patient.name', 'DomainResource', ['FHIR.HumanName']],
@@ -582,6 +582,14 @@ describe('type-name roots on non-resource inputs', () => {
     // After model navigation items carry their model types, so the runtime's
     // type-name match succeeds there — only the raw root input lacks one.
     expect(codes('code.CodeableConcept.text', { model: r4Model, inputType: 'Observation' })).toEqual([])
+  })
+
+  it('a DTO column does not flag it, because a projection gives its subject the root type', () => {
+    const column = { inputType: 'CodeableConcept', dto: true } as const
+    expect(analyzeSite({ ...column, expression: 'CodeableConcept.text' }, options)).toEqual([])
+    expect(analyzeSite({ ...column, expression: 'CodeableConcept.nope' }, options).map(d => d.code)).toEqual([
+      'unknown-element',
+    ])
   })
 
   it('%context on a datatype input is the same raw value, so it flags too', () => {
@@ -1276,6 +1284,19 @@ describe('analyzeSite', () => {
     expect(analyzeSite({ expression: 'code.displayText()', inputType: 'Condition', dto: true }, options)).toEqual([])
     // The same expressions outside a DTO site keep their findings.
     expect(analyzeSite({ expression: '%badge.label' }, options).map(d => d.code)).toEqual(['unknown-variable'])
+  })
+
+  it('reads %resource in a DTO column rooted at an element as the element or the resource around it', () => {
+    // As the CLI does, which also reports a path it cannot check.
+    const codes = (inputType: string, expression: string) =>
+      analyzeSite({ inputType, dto: true, expression }, { ...options, reportUnchecked: true }).map(d => d.code)
+    for (const expression of ['%resource.relationship', '%resource.birthDate', '%rootResource.birthDate']) {
+      expect(codes('Patient.contact', expression)).toEqual([])
+    }
+    expect(codes('Patient.contact', '%resource.birthdate')).toEqual(['unknown-element'])
+    expect(codes('Patient.contact', '%context.birthDate')).toEqual(['unknown-element'])
+    expect(codes('HumanName', '%resource.birthDate')).toEqual([])
+    expect(codes('Patient', '%resource.status')).toEqual(['unknown-element'])
   })
 
   it('resolves calls into the columns the site file declares', () => {

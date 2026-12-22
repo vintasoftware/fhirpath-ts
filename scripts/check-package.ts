@@ -121,8 +121,9 @@ function runCli(args: string[]): ReturnType<typeof spawnSync> {
 
 /**
  * Runs the consumer with `typescriptPackage` installed as its `typescript`:
- * the runtime imports, a type check of the fixtures against the published
- * declarations, and the CLI, which loads the consumer's `typescript`.
+ * the runtime imports, declaration emit for a library that exports engines and
+ * DTOs, a type check of the fixtures against the published declarations and the
+ * emitted ones, and the CLI, which loads the consumer's `typescript`.
  */
 function checkConsumer(typescriptPackage: string): string {
   linkPeer('typescript', typescriptPackage)
@@ -131,10 +132,19 @@ function checkConsumer(typescriptPackage: string): string {
   console.log(`package check: consumer with TypeScript ${version}`)
 
   execFileSync(process.execPath, ['runtime.mjs'], { cwd: consumerDirectory, stdio: 'inherit' })
-  execFileSync(process.execPath, [packageBin(typescriptPackage, 'tsc'), '--project', 'tsconfig.json'], {
-    cwd: consumerDirectory,
-    stdio: 'inherit',
-  })
+  const compileProject = (project: string): void => {
+    execFileSync(process.execPath, [packageBin(typescriptPackage, 'tsc'), '--project', project], {
+      cwd: consumerDirectory,
+      stdio: 'inherit',
+    })
+  }
+  const emitted = join(consumerDirectory, 'emitted')
+  rmSync(emitted, { recursive: true, force: true })
+  // One program each: a shared one loads both entry points, whichever a library imports.
+  compileProject('tsconfig.declarations.json')
+  compileProject('tsconfig.declarations-root.json')
+  copyFileSync(join(consumerDirectory, 'declarations.use.ts'), join(emitted, 'declarations.use.ts'))
+  compileProject('tsconfig.json')
 
   const sourceCheck = runCli(['--no-import', 'bad.ts'])
   const sourceOutput = `${sourceCheck.stdout}${sourceCheck.stderr}`
@@ -230,7 +240,7 @@ try {
   }
 
   console.log(
-    `package check: runtime, types, source CLI, and DTO CLI passed with TypeScript ${typescriptVersions.join(' and ')}${output ? `; wrote ${output}` : ''}`
+    `package check: runtime, types, declaration emit, source CLI, and DTO CLI passed with TypeScript ${typescriptVersions.join(' and ')}${output ? `; wrote ${output}` : ''}`
   )
 } finally {
   rmSync(temporaryRoot, { recursive: true, force: true })
