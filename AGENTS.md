@@ -227,6 +227,18 @@ environment, so it should perform the full check. Source analysis must avoid
 false positives; loaded DTO analysis must not omit checks that its context can
 perform.
 
+## Type tests
+
+`typeMatches` in `src/engine/type-matching.ts` answers `is`, `as`, `as()`, and
+`ofType()` alike: the named type or a type the model derives from it, and never
+the System twin of a FHIR primitive. The analyzer's guards and the precompiler
+call it, and `NarrowCandidates` in `src/typed/parser.ts` states the same rule for
+the type layer. Do not give one of the four its own rule.
+
+`scripts/generate-r4-model.ts` types an element whose definition has a System
+type code by its `structuredefinition-fhir-type` extension, so `id` is a
+`FHIR.string`. Only a primitive's own `value` keeps the System type.
+
 ## Diagnostic codes
 
 `report()` takes an `AnalyzerCheckCode`, so a new code goes into
@@ -541,6 +553,9 @@ rules together; each protects the types:
   any object, while the runtime unwraps a Bundle wherever it appears. Keep the
   DTO overload count low: TypeScript details every overload's error only up to
   three, which is what lets the `BundleInput` refusal text reach the caller.
+- A projection types a JSON subject as `DtoDefinition.subjectType` when the root
+  is a datatype or a backbone, as navigation and the compiled columns type it.
+  The value is not branded, so it stays its own `%resource`, as JSON input is.
 - `assertInputMatchesDto` rejects a non-object or a missing `resourceType` only
   when the engine's model says the root is a resource. Without a model it
   compares a present `resourceType` and nothing else. A `resourceType` that
@@ -867,6 +882,13 @@ entry point's types and executes the installed tarball and CLI as a consumer. An
 import that exists only as a `devDependency` passes typecheck and fails here. See
 [RELEASING.md](RELEASING.md) for what the published tarball contains and why
 `sideEffects` is an allowlist rather than `false`.
+
+A type that an exported DTO, engine, or expression infers must be exported by an
+entry point, or a consumer with `declaration: true` fails with TS2742. The R4
+entry imports a type through `src/index.ts` so that a consumer of only
+`fhirpath-ts/r4` loads the root entry's names. `check:package` emits
+declarations from `scripts/package-check-fixtures/declarations.ts`; add an
+export there when a new kind of value can be exported.
 
 The checked-in `main`, `types`, `exports`, and `bin` fields point at `src` so
 repository self-references never load a second copy from `dist`.

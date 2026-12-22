@@ -173,13 +173,13 @@ which. The compiler refuses what would read how such a value is held: `id`,
 `extension`, and `extension(url)`, which a primitive keeps in its `_name`
 sibling, and comparison, `distinct()`, a union, and `toString()`. Root the DTO
 at the type its callers hold, such as `Quantity` or `HumanName`, and these
-compile. `ofType(string)` and `ofType(integer)` compile on a choice element,
-whose JSON key names the type. On another `string` or `integer` value they are
-refused: the engine does not keep a `code` or a `positiveInt` there.
+compile. `ofType(code)` compiles on a choice element, whose JSON key names the
+type. On another `string` value it is refused, because only the data says
+whether the value is a `code`.
 
 The engine also runs a column on another type of the same kind: a column of a
 `string` DTO on a `uri`, one of an `integer` DTO on a decimal, and either on
-what a function computes, which is a System value. So is a resource's `id`. A
+what a function computes, which is a System value. A
 compiled column is built for the DTO's root type, so a build refuses those
 calls. Root the DTO at the type the call holds.
 
@@ -256,14 +256,6 @@ types. These cases differ:
 - A decimal too large for a JavaScript number, such as `1e999`, parses to
   `Infinity`. The engine gives that value no type: its `toString()` is empty
   and it equals nothing. A compiled column reads it as the number.
-- A datatype DTO's own `from()` reads its subject without the model on the
-  engine: the subject has no type there and its elements are System values. So
-  `$this.ofType(HumanName)` is empty and `family.ofType(System.String)` keeps
-  the name, where a compiled column reads the model's types and answers the
-  other way. A whole number in a decimal element is an Integer there, and `-0`
-  stays `-0`; a compiled column reads the element as the model's decimal, which
-  has no negative zero, and gives `0`. A view, and a call to the DTO's column,
-  give the model's answers on both.
 - An element that has only its `_name` sibling, with no value, is absent. The
   engine reads it as a valueless primitive that carries extensions.
 - A view on an abstract type such as `Resource` projects a subject whose

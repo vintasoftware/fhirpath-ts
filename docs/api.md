@@ -592,7 +592,10 @@ With typed input:
   the derived one, and may be typed (see
   [`%context` apart from the input](#context-apart-from-the-input)).
 
-JSON input is its own `%resource` and `%rootResource`, as before.
+JSON input is its own `%resource` and `%rootResource`. That includes a DTO
+`from()` subject: in a view on `Observation.component` both are the component,
+not the Observation, because a JSON component does not say which resource holds
+it. Pass what a column needs from the resource as a `callerEnv` value.
 
 `toTyped()` types a JSON value the host found itself. With `{ in: resource }`
 it finds the value inside that resource by object identity, so the value keeps
@@ -732,8 +735,7 @@ walking FHIR JSON knows the type to convert to. A choice element's key carries
 its type: `r4.jsonElement('Observation', 'effectiveDateTime')` is
 `{ key: 'effectiveDateTime', type: 'dateTime', isCollection: false, isPrimitive: true }`.
 It is undefined for a key the type does not have, including a choice element's
-stem alone. An element the R4 model types as a System type, such as
-`Resource.id`, has its FHIR primitive type, `string`.
+stem alone.
 
 ### x-fhir-query
 

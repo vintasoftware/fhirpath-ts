@@ -12,8 +12,8 @@ repository, converted to JSON offline, and run with Vitest.
 
 | Suite | Passing | Skipped with a reason | Failing |
 | --- | ---: | ---: | ---: |
-| R4 (`tests-fhir-r4.xml`) | 1,517 | 219 | 0 |
-| R5 (`tests-fhir-r5.xml`) | 1,667 | 232 | 0 |
+| R4 (`tests-fhir-r4.xml`) | 1,515 | 221 | 0 |
+| R5 (`tests-fhir-r5.xml`) | 1,665 | 234 | 0 |
 
 Every non-skipped official case passes. Of the skips, 142 in each suite are the
 `documentFunctions` group, 24 are in `testLargeExponents`, and 15 are
@@ -65,6 +65,7 @@ fails when a skip no longer matches a suite case.
 | Decimal exponent boundaries | Intentional divergence | Read the precision of `9.5e2` from its mantissa; a decimal keeps its precision as digits after the point, so `9.5e2` is `950` |
 | `testDistinct` order and precision in R5 | Intentional divergence | Expect `distinct()` to keep the last repeat, and empty when dates of different precision meet; FHIRPath 3.0.0 leaves the order open, and counts items as distinct unless `=` is true |
 | `testLargeExponents` values | Intentional divergence | Read `1e999999999` and `1e-999999999` exactly. A decimal keeps its text only up to an exponent of ±400 ([Reading FHIR JSON text](api.md#reading-fhir-json-text)), so these read as the JavaScript numbers `Infinity` and `0`. No FHIRPath type holds `Infinity`, so operations on it are type errors |
+| `testFHIRPathAsFunction11`, `testFHIRPathAsFunction16` | Intentional divergence | Expect `gender.as(string)` and `gender.ofType(string)` to be empty, and call it contested ("code type is a subtype of string"); FHIRPath 3.0.0 matches the named type "or a subclass thereof" (see [Deviations from the specification](#deviations-from-the-specification)). fhirpath.js returns the code too |
 | `testHugeRoundPrecision` | Intentional divergence | Expects `1.5.round(2000000000)` to be empty; FHIRPath 3.0.0 sets no maximum precision for `round()`, and the result is `1.5` |
 | `testNegativeRoundPrecision` | Intentional divergence | Expects `1.5.round(-1)` to be empty; FHIRPath 3.0.0 makes a negative precision an error |
 | `testLessThan33`, `testLessOrEqual30`, `testGreaterThan30`, `testQuantityUnitOnly1`–`3` | Intentional divergence | Refuse to match a FHIR Quantity with only unit text against a UCUM code; this engine treats unit text as the quantity unit (see [Deviations from the specification](#deviations-from-the-specification)). fhirpath.js also refuses to read unit text as a UCUM unit, but it throws on most of these cases and returns false for one |
@@ -101,7 +102,7 @@ The package also runs tests from
 
 | Corpus | Passing | Skipped with a reason |
 | --- | ---: | ---: |
-| fhirpath.js cases plus fhirpath-py additions | 1,740 | 271 |
+| fhirpath.js cases plus fhirpath-py additions | 1,737 | 274 |
 
 The corpus's copies of the official suites (`fhir-r4.yaml` and `fhir-r5.yaml`)
 are left out: `official.test.ts` runs those suites directly, with their modes
@@ -113,7 +114,7 @@ Other cases disabled upstream run here. The skips, by category:
   alias. `%factory` is not in
   [FHIR R4's FHIRPath page](https://hl7.org/fhir/R4/fhirpath.html); FHIR R5 adds
   it in section 2.1.9.3, "Type Factory", as a draft (maturity 0).
-- 166 are intentional differences, including four disabled upstream whose
+- 169 are intentional differences, including four disabled upstream whose
   expected result is wrong.
 
 fhirpath.js's `{ base, expression }` cases run with the input typed by
@@ -188,6 +189,21 @@ lowercase, which names no System type here: System names are case-sensitive,
 so it is an unknown type name error. The official suites expect empty for the
 System twin (`testTypeNames11`, `15`, `16`, `19`, and `20`), and fhirpath.js
 gives empty for `as()`.
+
+`is`, `as()`, the `as` operator, and `ofType()` match a type and the types that
+derive from it, primitives included: `Patient.gender.ofType(string)` returns the
+code. FHIRPath 3.0.0 defines each with "or a subclass thereof", and the R4
+StructureDefinition of `code` derives from `string`. FHIR's own FHIRPath page
+disagrees for `ofType()`: R4 and R5 say that all primitives are independent
+types, "so markdown is not a subclass of string". The FHIR R6 build says that
+`markdown` is one and `canonical` is not, which is what the definitions and this
+engine have.
+
+R4 gives `Element.id`, `Resource.id`, and `Extension.url` the type code
+`System.String` and names their FHIR type in the
+`structuredefinition-fhir-type` extension: `string` for the ids and `uri` for
+the url. The model uses the FHIR type, so `Patient.id is string` is true and
+`Patient.id is System.String` false. fhirpath.js uses the type code.
 
 FHIR's FHIRPath page ("Use of FHIR Quantity", R4 and R5) maps a FHIR Quantity
 to a System.Quantity only when it has a UCUM system and code, and fhirpath.js
