@@ -1984,3 +1984,66 @@ describe('analyzeDto', () => {
     expect(analyzeDto(Relative, { model: r4Model })).toEqual([])
   })
 })
+
+describe('%resource in a class rooted at an element', () => {
+  const component = { code: { text: 'Systolic' }, valueQuantity: { value: 120 } }
+
+  it('is the element in a view, for the types, the checker, and the runtime', () => {
+    class ComponentRow extends r4.defineView('Observation.component') {
+      text = this.column('%resource.code.text')
+      amount = this.column('%rootResource.value.ofType(Quantity).value')
+    }
+    const row = ComponentRow.from(component, { strict: true })
+    expectTypeOf(row.text).toEqualTypeOf<string | undefined>()
+    expectTypeOf(row.amount).toEqualTypeOf<number | undefined>()
+    expect(row).toEqual({ text: 'Systolic', amount: 120 })
+    expect(analyzeDto(ComponentRow)).toEqual([])
+
+    class NameRow extends r4.defineView('HumanName') {
+      family = this.column('%resource.family')
+    }
+    expectTypeOf(new NameRow().family).toEqualTypeOf<string | undefined>()
+    expect(NameRow.from({ family: 'Shaw' }, { strict: true })).toEqual({ family: 'Shaw' })
+    expect(analyzeDto(NameRow)).toEqual([])
+  })
+
+  it('has no element of the owning resource in a view', () => {
+    class ComponentRow extends r4.defineView('Observation.component', { vars: { state: '%resource.status' } }) {
+      status = this.column('%resource.status')
+      root = this.column('%rootResource.status')
+    }
+    expectTypeOf(new ComponentRow().status).toEqualTypeOf<unknown>()
+    expectTypeOf(new ComponentRow().root).toEqualTypeOf<unknown>()
+    expect(ComponentRow.from(component)).toEqual({ status: undefined, root: undefined })
+    expect(analyzeDto(ComponentRow).map(f => [f.member, f.code])).toEqual([
+      ['vars.state', 'unknown-element'],
+      ['status', 'unknown-element'],
+      ['root', 'unknown-element'],
+    ])
+  })
+
+  it('is the value a view takes from its caller under that name', () => {
+    class ComponentRow extends r4.defineView('Observation.component', {
+      callerEnv: { resource: { type: 'Observation' } },
+    }) {
+      status = this.column('%resource.status')
+    }
+    expectTypeOf(new ComponentRow().status).toEqualTypeOf<Observation['status'] | undefined>()
+    expect(analyzeDto(ComponentRow)).toEqual([])
+    expect(ComponentRow.from(component, { env: { resource: weighed } })).toEqual({ status: weighed.status })
+  })
+
+  it('is the resource around the element in a called DTO column', () => {
+    class ComponentDto extends r4.defineDto('Observation.component') {
+      reportStatus = this.column('%resource.status')
+    }
+    class Row extends r4.register(ComponentDto).defineView('Observation') {
+      status = this.column('component.first().reportStatus()')
+    }
+    expectTypeOf(new ComponentDto().reportStatus).toEqualTypeOf<Observation['status'] | undefined>()
+    expect(analyzeDto(ComponentDto)).toEqual([])
+    expect(analyzeDto(Row)).toEqual([])
+    expect(Row.from({ ...weighed, component: [component] })).toEqual({ status: weighed.status })
+    expect(ComponentDto.from(component)).toEqual({ reportStatus: undefined })
+  })
+})

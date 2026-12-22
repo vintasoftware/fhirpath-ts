@@ -1242,6 +1242,20 @@ describe('analyzeSite', () => {
     expect(analyzeSite({ expression: '%badge.label' }, options).map(d => d.code)).toEqual(['unknown-variable'])
   })
 
+  it('leaves %resource unjudged in a DTO column rooted at an element', () => {
+    // The element itself in a view, and the resource around it in a called DTO column.
+    const site = { inputType: 'Patient.contact', dto: true as const }
+    for (const expression of ['%resource.relationship', '%resource.gender', '%rootResource.birthDate']) {
+      expect(analyzeSite({ ...site, expression }, options)).toEqual([])
+    }
+    expect(analyzeSite({ ...site, expression: '%context.birthDate' }, options).map(d => d.code)).toEqual([
+      'unknown-element',
+    ])
+    // A resource root is its own resource either way.
+    const patient = { inputType: 'Patient', dto: true as const, expression: '%resource.status' }
+    expect(analyzeSite(patient, options).map(d => d.code)).toEqual(['unknown-element'])
+  })
+
   it('resolves calls into the columns the site file declares', () => {
     const functions = {
       displayText: { minArity: 0, maxArity: 0, signature: { result: { types: ['string'], single: true } } },

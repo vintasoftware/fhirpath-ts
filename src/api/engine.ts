@@ -2,7 +2,8 @@ import { mergeEnvKeys, type NameTable } from '../engine/context.ts'
 import { FhirPathTypeError } from '../errors.ts'
 import { type JsonElement, jsonElement, toFhirJson } from '../fhir/fhir-json.ts'
 import type { ModelProvider } from '../model/provider.ts'
-import type { R4TypeOf } from '../r4/generated/type-maps.ts'
+import type { R4Resources, R4TypeOf } from '../r4/generated/type-maps.ts'
+import type { MergeContextMaps } from '../typed/context-maps.ts'
 import type {
   DeclaredRootInput,
   EmptyFhirpathTypeContext,
@@ -204,9 +205,12 @@ export type EngineProjection<Columns extends ProjectionColumns, Input, Defaults,
   EngineProjectionContext<Defaults, Options>
 >
 
-/** What columns of a DTO or view defined on an engine see: the engine's context, then the DTO's own. */
-export type EngineDtoContext<Defaults, Options> = MergeFhirpathTypeContexts<
-  EngineColumnContext<FhirpathTypeContextOf<Defaults>>,
+/**
+ * What columns of a DTO or view defined on an engine see: the engine's context,
+ * then the DTO's own. A view passes its root as `ViewRoot`.
+ */
+export type EngineDtoContext<Defaults, Options, ViewRoot extends string = never> = MergeFhirpathTypeContexts<
+  EngineColumnContext<FhirpathTypeContextOf<Defaults>, ViewRoot>,
   DtoContext<Options>
 >
 
@@ -215,9 +219,23 @@ export type EngineDtoContext<Defaults, Options> = MergeFhirpathTypeContexts<
  * fixes, and functions. Engine `vars` are left out: a column reads them only on
  * its class's rows, because a call to a registered column binds no variable.
  */
-type EngineColumnContext<Context> = Context extends { env: infer Env; functions: infer Functions }
-  ? { env: Env; vars: EmptyFhirpathTypeContext; functions: Functions }
+type EngineColumnContext<Context, ViewRoot extends string> = Context extends {
+  env: infer Env
+  functions: infer Functions
+}
+  ? {
+      env: [ViewRoot] extends [keyof R4Resources] ? Env : MergeContextMaps<SubjectVariables<ViewRoot>, Env>
+      vars: EmptyFhirpathTypeContext
+      functions: Functions
+    }
   : never
+
+/**
+ * A view only projects JSON, which is its own `%resource` and `%rootResource`.
+ * A resource root already types them so. A DTO column is also called at an
+ * element inside a resource, so it keeps the types a declared root gives.
+ */
+type SubjectVariables<Root extends string> = { resource: { type: Root }; rootResource: { type: Root } }
 
 /**
  * The base class `engine.defineView(root, options)` returns, with `Fields` for
@@ -232,7 +250,7 @@ export type ViewBaseClass<
   Fields extends object = object,
 > =
   Engine extends FhirPathEngine<infer Defaults>
-    ? DtoBaseClass<Root, EngineDtoContext<Defaults, Options>, Fields, 'view', DtoContext<Options>>
+    ? DtoBaseClass<Root, EngineDtoContext<Defaults, Options, Root>, Fields, 'view', DtoContext<Options>>
     : never
 
 /** What `dtoOptions` reuses across calls: a DTO's merged `functions` and, when it declares any, `vars`. */
@@ -400,11 +418,17 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
   defineView<const Root extends FhirTypeName, const Options extends DtoOptions = EmptyFhirpathTypeContext>(
     fhirType: Root,
     options?: Options & { base?: never }
-  ): DtoBaseClass<Root, EngineDtoContext<Defaults, Options>, object, 'view', DtoContext<Options>>
+  ): DtoBaseClass<Root, EngineDtoContext<Defaults, Options, Root>, object, 'view', DtoContext<Options>>
   defineView<const Root extends FhirTypeName, const Options extends DtoBaseOptions>(
     fhirType: Root,
     options: Options & BaseConstraint<'view', Root, Options>
-  ): DtoBaseClass<Root, EngineDtoContext<Defaults, Options>, BaseFields<Options['base']>, 'view', DtoContext<Options>>
+  ): DtoBaseClass<
+    Root,
+    EngineDtoContext<Defaults, Options, Root>,
+    BaseFields<Options['base']>,
+    'view',
+    DtoContext<Options>
+  >
   defineView(fhirType: string, options?: DtoDefinitionOptions): DtoBaseClass<string, object> {
     this.assertBaseLineage('defineView', fhirType, options)
     return createDtoBase(this.untyped(), 'view', fhirType, options)

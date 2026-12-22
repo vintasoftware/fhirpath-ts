@@ -202,17 +202,29 @@ export function forEachDtoExpression(
     ...analyzerEnvironmentVariables(definition.env, undefined, context.model),
     ...analyzerVariables(undefined, definition.callerEnvTypes),
   }
-  const analyze = (member: string, expression: string, column?: ColumnSpec, root: string = definition.fhirType) =>
-    visit({
+  const analyze = (member: string, expression: string, column?: ColumnSpec, root: string = definition.fhirType) => {
+    const inputType = context.inputType ?? root
+    // A view only projects JSON, which is its own `%resource`. A DTO column is
+    // also called at an element inside a resource, so it keeps the types a
+    // declared root gives.
+    const subject = { types: [inputType].flat(), single: true }
+    return visit({
       member,
       expression,
       ...(column !== undefined && { column }),
       options: {
         ...context,
-        inputType: context.inputType ?? root,
-        variables: { ...callerNames, ...context.variables, ...declared, ...PROJECT_ROW_VARIABLES },
+        inputType,
+        variables: {
+          ...(definition.kind === 'view' && { resource: subject, rootResource: subject }),
+          ...callerNames,
+          ...context.variables,
+          ...declared,
+          ...PROJECT_ROW_VARIABLES,
+        },
       },
     })
+  }
   for (const [name, value] of Object.entries(definition.vars ?? {})) {
     const source = typeof value === 'string' ? value : sourceOf(value)
     if (source !== undefined) {

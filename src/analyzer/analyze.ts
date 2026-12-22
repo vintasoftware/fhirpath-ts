@@ -330,11 +330,14 @@ export function analyzeSite(
     options?.model?.resolveType(site.inputType) === undefined
       ? undefined
       : site.inputType
+  // `%resource` is the subject itself in a view, and the resource around the
+  // element in a called DTO column. The site does not say which one it is in.
+  const openResource = site.dto === true && inputType !== undefined && !isResourceType(options?.model, inputType)
   const merged: AnalyzeOptions = {
     ...options,
     ...(inputType !== undefined && { inputType }),
     functions: declared,
-    ...(variables !== undefined && { variables }),
+    variables: { ...(openResource && { resource: {}, rootResource: {} }), ...variables },
   }
   const diagnostics = analyzeExpression(site.expression, merged).filter(
     diagnostic => site.openFunctions !== true || diagnostic.code !== 'unknown-function'
@@ -380,6 +383,11 @@ export function analyzeSite(
     }
     return diagnostic.name !== undefined && nearestName(diagnostic.name, columns) !== undefined
   })
+}
+
+function isResourceType(model: ModelProvider | undefined, type: string): boolean {
+  const canonical = model?.resolveType(type)
+  return canonical !== undefined && model?.isSubtypeOf(canonical, `${model.namespace}.Resource`) === true
 }
 
 /** Recreate strict evaluation's vars prefix without flattening away engine/default insertion order. */

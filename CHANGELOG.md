@@ -163,6 +163,16 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   subject itself, against the root type
   ([#160](https://github.com/vintasoftware/fhirpath-ts/issues/160),
   [#172](https://github.com/vintasoftware/fhirpath-ts/issues/172)).
+- **Breaking:** in a view whose root is not a resource, the TypeScript types,
+  `analyzeDto()`, and `fhirpath-check` read `%resource` and `%rootResource` as
+  the root element, which is what they hold at runtime. In a view on
+  `Observation.component`, `%resource.status` was typed as the Observation's
+  status and was always empty. It now infers `unknown`, is an
+  `unknown-element` error, and is refused by a precompiled build;
+  `%resource.code` is typed as the component's code. Pass what a column needs
+  from the resource as a `callerEnv` value. `defineDto()` columns keep their
+  types, because a call from another expression does read the owning resource
+  ([#185](https://github.com/vintasoftware/fhirpath-ts/issues/185)).
 
 ### Fixed
 

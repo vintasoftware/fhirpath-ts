@@ -1670,13 +1670,32 @@ describe('a from() subject takes the type of a root other than a resource', () =
     const { engine, precompiled } = both(lib => {
       class ComponentRow extends new lib.FhirPathEngine({ model: lib.r4Model }).defineView('Observation.component') {
         text = this.column('%resource.code.text')
-        status = this.column('%resource.status')
+        amount = this.column('%rootResource.value.ofType(Quantity).value')
       }
       return { ComponentRow }
     })
+    const component = { code: { text: 'Systolic' }, valueQuantity: { value: 120 } }
+    expect(outcome(engine.ComponentRow, component)).toEqual({ text: 'Systolic', amount: 120 })
+    expect(outcome(precompiled.ComponentRow, component)).toEqual({ text: 'Systolic', amount: 120 })
+  })
+
+  it('reads the resource around the element as %resource in a called column', () => {
+    const { engine, precompiled } = both(lib => {
+      const base = new lib.FhirPathEngine({ model: lib.r4Model })
+      class ComponentDto extends base.defineDto('Observation.component') {
+        reportStatus = this.column('%resource.status')
+      }
+      class Row extends base.register(ComponentDto).defineView('Observation') {
+        status = this.column('component.first().reportStatus()')
+      }
+      return { ComponentDto, Row }
+    })
     const component = { code: { text: 'Systolic' } }
-    expect(outcome(engine.ComponentRow, component)).toEqual({ text: 'Systolic', status: undefined })
-    expect(outcome(precompiled.ComponentRow, component)).toEqual({ text: 'Systolic', status: undefined })
+    const observation = { resourceType: 'Observation', status: 'final', code: {}, component: [component] }
+    for (const { ComponentDto, Row } of [engine, precompiled]) {
+      expect(outcome(Row, observation)).toEqual({ status: 'final' })
+      expect(outcome(ComponentDto, component)).toEqual({ reportStatus: undefined })
+    }
   })
 })
 
@@ -1689,6 +1708,13 @@ describe('classes the compiler refuses', () => {
       id = this.column('id')
     }
     expect(reasons(Row)).toEqual(['its engine has no model, so its columns have no types to compile from'])
+  })
+
+  it('an element of the owning resource read from %resource in a view on a backbone element', () => {
+    class Row extends r4.defineView('Observation.component') {
+      status = this.column('%resource.status')
+    }
+    expect(reasons(Row)).toEqual(["the checker reports: Element 'status' is not defined on FHIR.Observation.component"])
   })
 
   it('an engine with vars', () => {

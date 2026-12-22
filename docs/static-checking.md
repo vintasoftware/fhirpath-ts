@@ -270,6 +270,10 @@ information to prove an error.
 
 - A DTO column may receive `%vars` from a base class or from `project()`, so
   source-only checks do not report unknown variables on DTO sites.
+- In a DTO or view rooted at a backbone element or a datatype, source-only
+  checks do not check paths from `%resource` or `%rootResource`. `analyzeDto()`
+  and the CLI import pass do; see
+  [Element contexts](api.md#element-contexts) for what they hold.
 - A function declared by a DTO in another module is not visible. An unresolved
   function is reported only when its name is close to a column declared in the
   same file.

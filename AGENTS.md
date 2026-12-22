@@ -408,6 +408,12 @@ together:
   the runtime owner types through `AnalyzerRoot.resources`.
 - `filter()`, `project()`, `checkConstraints()`, and DTO `from()` take JSON
   only.
+- A view only projects JSON, so its `%resource` and `%rootResource` are typed as
+  its root: `forEachDtoExpression` declares them for the analyzer and the
+  precompiler, and `EngineColumnContext` for the types, both under every other
+  declaration. A `defineDto()` column keeps the declared-root types, because a
+  call reads its caller's `%resource`. A source site does not say which of the
+  two it is in, so `analyzeSite` leaves both names untyped there.
 
 ## SDC scoring and the Smart Forms adapter
 

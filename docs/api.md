@@ -597,6 +597,14 @@ JSON input is its own `%resource` and `%rootResource`. That includes a DTO
 not the Observation, because a JSON component does not say which resource holds
 it. Pass what a column needs from the resource as a `callerEnv` value.
 
+A view's columns are typed and checked this way: in a view on
+`Observation.component`, `%resource.code` reads the component's code, and
+`%resource.status` infers `unknown` and is an `unknown-element` error in
+`analyzeDto()` and `fhirpath-check`. A `defineDto()` column can also be called
+at an element, as in `component.reportStatus()`, where `%resource` is the
+caller's. Its types and checks follow that call, so `%resource.status` is
+accepted there, and it is still empty when `from()` projects the DTO.
+
 `toTyped()` types a JSON value the host found itself. With `{ in: resource }`
 it finds the value inside that resource by object identity, so the value keeps
 its ancestry. It throws when the value is not of the given type, is not in the
