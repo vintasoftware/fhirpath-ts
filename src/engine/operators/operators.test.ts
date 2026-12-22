@@ -271,6 +271,39 @@ describe('equivalence (~, !~)', () => {
     ]) {
       expect(evaluate(expression), expression).toEqual([false])
     }
+    // Multi-hop and multi-unmatched augmenting paths:
+    // 10 ~ 9.51 and 10 ~ 10.4; 9.5 ~ 9.51 and 9.5 ~ 9.461; 9.46 ~ 9.461 only.
+    expect(evaluate('(2 | 1 | 3) ~ (3 | 2 | 1)')).toEqual([true])
+    expect(evaluate('(10 | 9.5 | 9.46) ~ (9.51 | 9.461 | 10.4)')).toEqual([true])
+    expect(
+      evaluate('%a ~ %b', undefined, {
+        env: { a: [10, 10, 9.5, 9.5, 9.46, 9.46], b: [9.51, 9.51, 9.461, 9.461, 10.4, 10.4] },
+      })
+    ).toEqual([true])
+    expect(evaluate('%a ~ %b', undefined, { env: { a: [2, 2, 1.6, 1.6], b: [2.0, 2.0, 1.5, 1.5] } })).toEqual([true])
+    expect(evaluate('%a ~ %b', undefined, { env: { a: [2, 2, 1.6, 1.4], b: [2.0, 2.0, 1.5, 1.5] } })).toEqual([false])
+  })
+
+  it('handles large repeated collections without stack overflow or quadratic blowup', () => {
+    const identical = Array.from({ length: 10_000 }, () => 'a')
+    const oneDifferent = [...identical.slice(0, -1), 'b']
+    const codes = ['c1', 'c2', 'c3', 'c4', 'c5']
+    const cycling = Array.from({ length: 3_000 }, (_, index) => codes[index % codes.length])
+    const cyclingReversed = [...cycling].reverse()
+
+    const started = performance.now()
+    expect(evaluate('%a ~ %a', undefined, { env: { a: identical } })).toEqual([true])
+    expect(evaluate('%a ~ %b', undefined, { env: { a: identical, b: oneDifferent } })).toEqual([false])
+    expect(evaluate('%a ~ %a', undefined, { env: { a: cycling } })).toEqual([true])
+    expect(evaluate('%a ~ %b', undefined, { env: { a: cycling, b: cyclingReversed } })).toEqual([true])
+    expect(evaluate('%a = %a', undefined, { env: { a: identical } })).toEqual([true])
+    expect(evaluate('%a.distinct().count()', undefined, { env: { a: identical } })).toEqual([1])
+    expect(evaluate('%a.distinct().count()', undefined, { env: { a: cycling } })).toEqual([5])
+    // Larger than MAX_PAIR_CACHE_SIZE with multiple items requiring augmentation.
+    const largeLeft = [...Array.from({ length: 4_100 }, () => 2), 1.6, 1.6]
+    const largeRight = [...Array.from({ length: 4_100 }, () => 2.0), 1.5, 1.5]
+    expect(evaluate('%a ~ %b', undefined, { env: { a: largeLeft, b: largeRight } })).toEqual([true])
+    expect(performance.now() - started).toBeLessThan(1_000)
   })
 })
 
