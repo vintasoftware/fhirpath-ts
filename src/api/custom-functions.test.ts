@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { analyzeExpression, analyzeExpressionDetailed } from '../analyzer/analyze.ts'
 import { compile, type CustomFunction, evaluate } from '../index.ts'
 import { r4Model } from '../r4/index.ts'
+import { FhirPathEngine } from './engine.ts'
 
 const patient = {
   resourceType: 'Patient',
@@ -160,6 +161,32 @@ describe('expression-defined custom functions', () => {
     )
   })
 
+  it('finds a function that calls itself through a registered column on the first repeat', () => {
+    const engine = new FhirPathEngine({
+      model: r4Model,
+      functions: { outer: { expression: 'iif(code.exists(), inner(), 1)' } },
+    })
+    class ConditionDto extends engine.defineDto('Condition') {
+      inner = this.column('outer()')
+    }
+    // The registered engine and the column's own function table hold one declaration of outer().
+    expect(() => engine.register(ConditionDto).evaluate('outer()', condition)).toThrow(
+      "Expression-defined function 'outer' calls itself"
+    )
+  })
+
+  it("a call's function may wrap a column that calls the engine's function of the same name", () => {
+    const engine = new FhirPathEngine({ model: r4Model, functions: { label: { expression: "'engine'" } } })
+    class ConditionDto extends engine.defineDto('Condition') {
+      labelled = this.column("label() & '!'")
+    }
+    const options = { functions: { label: { expression: 'labelled()' } } }
+    const registered = engine.register(ConditionDto)
+    // The column calls the engine's label(), so strict evaluation finds no recursion either.
+    expect(registered.evaluate('label()', condition, options)).toEqual(['engine!'])
+    expect(registered.evaluate('label()', condition, { ...options, strict: true })).toEqual(['engine!'])
+  })
+
   it('a pre-compiled body is accepted and never re-parsed', () => {
     const precompiled: CustomFunction = { expression: compile('coding.first().code') }
     expect(evaluate('Condition.code.firstCode()', condition, { functions: { firstCode: precompiled } })).toEqual([
@@ -289,6 +316,33 @@ describe('custom functions in the analyzer', () => {
     expect(result).toEqual({ types: ['System.String'], single: true, ordered: true })
   })
 
+  it('reports recursion through a function that declares its result', () => {
+    const functions: Record<string, CustomFunction> = {
+      outer: { expression: 'inner()', signature: { result: { types: ['System.String'], single: true } } },
+      inner: { expression: 'outer()' },
+    }
+    for (const expression of ['outer()', 'inner()']) {
+      expect(analyzeExpression(expression, { model: r4Model, functions })).toMatchObject([{ code: 'recursive-call' }])
+      expect(() => evaluate(expression, patient, { functions })).toThrow('calls itself')
+    }
+  })
+
+  it('does not report a call that may run another declaration of its name', () => {
+    const on = (type: string, expression: string) => ({ expression, signature: { input: { types: [type] } } })
+    const functions: Record<string, CustomFunction> = {
+      loop: { expression: 'loop()' },
+      // An empty focus runs the first declaration.
+      endsFirst: { overloads: [on('Patient', 'id'), on('HumanName', 'loop()')] },
+      loopsFirst: { overloads: [on('HumanName', 'loop()'), on('Patient', 'id')] },
+      through: { expression: 'loopsFirst()' },
+    }
+    const input = { resourceType: 'Patient', id: 'p' }
+    for (const expression of ['name.endsFirst()', 'loopsFirst()', 'through()']) {
+      expect(analyzeExpression(expression, { model: r4Model, inputType: 'Patient', functions })).toEqual([])
+      expect(() => evaluate(expression, input, { model: r4Model, functions })).not.toThrow()
+    }
+  })
+
   it('keeps recursive and malformed expression bodies opaque', () => {
     const analyze = (expression: string, body: string) =>
       analyzeExpressionDetailed(expression, {
@@ -297,7 +351,13 @@ describe('custom functions in the analyzer', () => {
       })
 
     expect(analyze('Patient.recurse()', 'recurse()')).toMatchObject({
-      diagnostics: [],
+      diagnostics: [
+        {
+          code: 'recursive-call',
+          message: "Function 'recurse' calls itself, directly or through another function",
+          span: { start: 8, end: 17 },
+        },
+      ],
       result: { types: undefined, single: undefined },
     })
     expect(analyze('Patient.recurse()', '(')).toMatchObject({

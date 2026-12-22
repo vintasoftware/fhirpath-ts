@@ -294,6 +294,24 @@ caller's `vars` or `defineVariable()` would otherwise hide the DTO's own env
 value that the column's type was inferred from, and give one declaration two
 answers. Engine-level expression functions keep seeing the caller's variables.
 
+## Recursion
+
+The evaluator, the analyzer, and the precompiler identify a running function by
+its declaration, never by its name: a `Patient` column `label` may call a
+`HumanName` column `label`. The evaluator reads the declaration from
+`HostExpressionFunction.declaration`, because each function table converts its
+declarations anew. `snapshotFunctions` keeps a declaration an engine already
+copied, so a derived engine and a column's own table hold the same one.
+
+The analyzer reports `recursive-call` only for a call that throws whatever the
+data. `certainRecursion` in `src/analyzer/recursion.ts` decides it from the
+declarations alone, whatever result type they declare. It leaves out what the
+evaluator may skip (function arguments, the right operand of a logic operator,
+and an instance selector's elements) and does not follow an overloaded name from
+a body, because the focus selects the declaration. The reported call itself must
+select the first declaration of its name, which an empty focus runs too. The
+checker accepts recursion in the parts left out, and a build refuses it.
+
 ## Instance selectors
 
 `resolveInstanceType` and `acceptingElementType` in
@@ -715,16 +733,17 @@ engine is in the output.
   column it may call (`contextUse`), lie within the column's, and the caller
   also takes each `callerEnv` name it reads from its caller. A compiled column
   calls only columns whose types cover its own, so checking a call against the
-  called column's types covers the whole chain. The same walk gives the names
-  of the columns the called column calls, and its DTO's vars it reads: `host()`
-  refuses a call whose own name is among them, because the engine refuses a
-  call to a running function by name (`activeExpressionFunctions`), and a call
+  called column's types covers the whole chain. The same walk gives the
+  columns the called column calls, and its DTO's vars it reads: `host()`
+  refuses a call to a column that is among the columns it calls, because the engine
+  refuses a call to a running declaration (`activeExpressionFunctions`), and a call
   to a column that reads a var, because a called column starts with no
   variables. The checker reports a var read through the declaration the focus
   selects; the walk also covers the first declaration an empty focus runs.
   Both apply to a call within one class too. The walk reads the nodes from the
   analysis states, which hold every node of an expression the analysis
-  accepts, and follows every declaration of a name.
+  accepts, and follows the declarations a call may run: those that take the
+  static focus, and the first, which an empty focus runs.
 - `defineDto()`/`defineView()` refuse a `vars` name that a row's env holds,
   as the engine refuses that var on every row. A per-call `env` name is known
   only at run time: the runtime throws the engine's message on each row for

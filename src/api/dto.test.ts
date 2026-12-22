@@ -19,6 +19,7 @@ import { compile } from './compile.ts'
 import {
   type BundleInput,
   type DtoBase,
+  type DtoClass,
   dtoDefinition,
   type DtoFunctions,
   type DtoInput,
@@ -1659,6 +1660,87 @@ describe('analyzeDto', () => {
         'prefixed()',
       ],
     ])
+  })
+
+  it('a registered column calls a column of the same name on another type', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class NameLabel extends engine.defineDto('HumanName') {
+      label = this.column('family')
+    }
+    const named = engine.register(NameLabel)
+    class PatientLabel extends named.defineDto('Patient') {
+      label = this.column('name.first().label()')
+    }
+    const labelled = named.register(PatientLabel)
+    class Row extends labelled.defineView('Observation') {
+      label = this.column('contained.ofType(Patient).first().label()')
+    }
+    const patient = { resourceType: 'Patient', name: [{ family: 'Shaw' }] } as const
+    expect(labelled.evaluate('label()', patient)).toEqual(['Shaw'])
+    expect(labelled.evaluate('label()', patient, { strict: true })).toEqual(['Shaw'])
+    expect(Row.from({ resourceType: 'Observation', status: 'final', code: {}, contained: [patient] }).label).toBe(
+      'Shaw'
+    )
+    expect([...analyzeDto(PatientLabel), ...analyzeDto(Row)]).toEqual([])
+  })
+
+  it('reports a call to a column that always calls itself, at the call', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class Loops extends engine.defineDto('Patient') {
+      direct = this.column('contained.ofType(Patient).direct()')
+      ping = this.column("'a' & pong()")
+      pong = this.column('ping().upper()')
+      criterion = this.criteria('criterion()')
+      // Each of these ends for data that decides the guard.
+      guarded = this.column('iif(contained.exists(), contained.ofType(Patient).guarded(), id)')
+      logic = this.criteria('active and logic()')
+      exclusive = this.criteria('active xor exclusive()')
+      each = this.criteria('contained.ofType(Patient).all(each())')
+      built = this.column('HumanName { text: built().text }')
+      // The call is certain to throw whenever it runs, wherever it stands.
+      reached = this.column('iif(active, direct(), id)')
+    }
+    class Row extends engine.register(Loops).defineView('Patient') {
+      direct = this.column('id & direct()')
+      // reached() returns the id of an inactive Patient.
+      reached = this.column('reached()')
+    }
+    const found = (dto: DtoClass) =>
+      analyzeDto(dto).map(f => [f.member, f.code, f.name, f.expression.slice(f.span.start, f.span.end)])
+    expect(found(Loops)).toEqual([
+      ['direct', 'recursive-call', 'direct', 'direct()'],
+      ['ping', 'recursive-call', 'pong', 'pong()'],
+      ['pong', 'recursive-call', 'ping', 'ping()'],
+      ['criterion', 'recursive-call', 'criterion', 'criterion()'],
+      ['reached', 'recursive-call', 'direct', 'direct()'],
+    ])
+    expect(found(Row)).toEqual([['direct', 'recursive-call', 'direct', 'direct()']])
+    const patient = { resourceType: 'Patient', id: 'p', active: false } as const
+    const registered = engine.register(Loops)
+    for (const name of ['direct', 'ping', 'pong', 'criterion']) {
+      expect(() => registered.evaluate(`${name}()`, patient)).toThrow('calls itself')
+      expect(() => registered.evaluate(`${name}()`, patient, { strict: true })).toThrow('calls itself')
+    }
+    for (const name of ['guarded', 'reached', 'logic', 'each', 'contained.ofType(Patient).built']) {
+      expect(() => registered.evaluate(`${name}()`, patient)).not.toThrow()
+    }
+    expect(() => registered.evaluate('exclusive()', { resourceType: 'Patient' })).not.toThrow()
+  })
+
+  it('does not report recursion that an empty focus avoids by running another declaration', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class NameLabel extends engine.defineDto('HumanName') {
+      label = this.column('family')
+    }
+    const named = engine.register(NameLabel)
+    class PatientLabel extends named.defineDto('Patient') {
+      label = this.column('contained.ofType(Patient).label()')
+    }
+    const labelled = named.register(PatientLabel)
+    const patient = { resourceType: 'Patient', id: 'p' } as const
+    expect(analyzeDto(PatientLabel)).toEqual([])
+    expect(labelled.evaluate('label()', patient)).toEqual([])
+    expect(() => labelled.evaluate('label()', { ...patient, contained: [patient] })).toThrow("'label' calls itself")
   })
 
   it('reports a call to a column that reads a callerEnv name the calling class does not declare', () => {

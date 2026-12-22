@@ -169,6 +169,11 @@ function jsonRuntimeTypes(
 /** The names that read the subject the engine projects; a called column reads its caller's. */
 const SUBJECT_NAMES: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
 
+/** Whether a function's declared input types take a focus of these types. */
+function accepts(model: ModelProvider | undefined, fn: SingleCustomFunction, focus: readonly string[]): boolean {
+  return unsatisfiedInput(model, fn.signature?.input?.types, focus) === undefined
+}
+
 /**
  * The names a column reads from the context the engine runs it in, directly or
  * through a column it may call. A column another class calls runs in that
@@ -183,8 +188,8 @@ interface ContextUse {
   defined: Set<string>
   /** The vars of its DTO it reads, which a called column does not see. */
   vars: Set<string>
-  /** The names of the columns it calls; the engine refuses a call to a name that is running. */
-  calls: Set<string>
+  /** The columns it calls; the engine refuses a call to a function that is running. */
+  calls: Set<SingleCustomFunction>
 }
 
 const BUILTIN_CONSTANTS: Readonly<Record<string, string>> = {
@@ -668,11 +673,9 @@ export class DtoCompiler {
       throw new Unsupported(`the function '${node.name}', which the class's engine does not declare`, node.span)
     }
     const candidates: readonly SingleCustomFunction[] = 'overloads' in entry ? entry.overloads : [entry]
-    const accepts = (candidate: SingleCustomFunction, types: readonly string[]): boolean =>
-      unsatisfiedInput(model, candidate.signature?.input?.types, types) === undefined
     let chosen = 0
     if (candidates.length > 1) {
-      const fitting = candidates.filter(candidate => accepts(candidate, focus ?? []))
+      const fitting = candidates.filter(candidate => accepts(model, candidate, focus ?? []))
       if (fitting.length !== 1 || focus === undefined || focus.length === 0) {
         throw new Unsupported(`'${node.name}()' on a focus that does not select one of its declarations`, node.span)
       }
@@ -685,7 +688,7 @@ export class DtoCompiler {
       // The engine reads the types of the items and throws when none fits the
       // declaration, so the call compiles only when every type an item may have fits.
       const held = focus === undefined ? undefined : possible(focus)
-      if (held?.every(type => accepts(declaration, [type])) !== true) {
+      if (held?.every(type => accepts(model, declaration, [type])) !== true) {
         throw new Unsupported(
           `'${node.name}()' on a focus that may hold a type other than ${declared.join(' | ')}; narrow it with ofType()`,
           node.span
@@ -737,9 +740,9 @@ export class DtoCompiler {
         }
       }
       const use = this.contextUse(origin)
-      // The engine keeps the names of the functions that are running, and
-      // throws at a call to one of them; compiled code would recurse.
-      if (use.calls.has(node.name)) {
+      // The engine keeps the functions that are running, and throws at a call
+      // to one of them; compiled code would recurse.
+      if (use.calls.has(candidate)) {
         throw new Unsupported(
           `'${node.name}()', a column that calls '${node.name}()' again, directly or through another column; the engine refuses a function that calls itself`,
           node.span
@@ -844,7 +847,7 @@ export class DtoCompiler {
       const varNames = Object.keys(normalizeEnvKeys(definition.vars))
       const table = columnFunctionTable(dto, this.parseCache)
       // The checker records every node of an expression it reports no error for.
-      for (const node of analyzed.states.keys()) {
+      for (const [node, states] of analyzed.states) {
         if (node.kind === 'external' && varNames.includes(node.name)) {
           use.vars.add(node.name)
         } else if (node.kind === 'external' && SUBJECT_NAMES.has(node.name)) {
@@ -857,12 +860,16 @@ export class DtoCompiler {
             use.defined.add(name.value)
           }
         } else if (node.kind === 'call' && !builtInFunctions.has(node.name)) {
-          // Every declaration of the name, whichever one the focus selects.
+          // The declarations the focus may select, and the first, which an empty focus runs.
           const entry = table[node.name]
-          for (const candidate of entry === undefined ? [] : 'overloads' in entry ? entry.overloads : [entry]) {
+          const focus = states.input.types
+          const candidates = entry === undefined ? [] : 'overloads' in entry ? entry.overloads : [entry]
+          for (const [index, candidate] of candidates.entries()) {
             const called = columnOrigin(candidate)
-            if (called !== undefined) {
-              use.calls.add(node.name)
+            const runs =
+              index === 0 || focus === undefined || accepts(definition.engine.defaults.model, candidate, focus)
+            if (called !== undefined && runs) {
+              use.calls.add(candidate)
               visit(called.dto, called.column)
             }
           }

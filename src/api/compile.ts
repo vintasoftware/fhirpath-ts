@@ -466,8 +466,8 @@ export function snapshotEnv(env: Readonly<Record<string, unknown>>): Record<stri
  * Snapshots a `functions` record: each caller-supplied declaration (native,
  * expression, or overload set), its `signature`, and any local `env` are copied
  * and frozen so later mutations to the caller's objects do not affect the
- * engine. Internal DTO column functions are already frozen and keep their
- * identity.
+ * engine. Internal DTO column functions, and declarations another engine already
+ * copied, keep their identity, by which the evaluator finds recursion.
  */
 export function snapshotFunctions(functions: Readonly<Record<string, CustomFunction>>): Record<string, CustomFunction> {
   if (fixedRecords.has(functions)) {
@@ -485,7 +485,7 @@ export function snapshotFunctions(functions: Readonly<Record<string, CustomFunct
 
 function snapshotSingleFunction(fn: SingleCustomFunction): SingleCustomFunction {
   // A DTO column function is the engine's own frozen object, and `columnOrigin` reads it by identity.
-  if (COLUMN_FUNCTIONS in fn) {
+  if (COLUMN_FUNCTIONS in fn || fixedRecords.has(fn)) {
     return fn
   }
   const copy: SingleCustomFunction = {
@@ -493,7 +493,7 @@ function snapshotSingleFunction(fn: SingleCustomFunction): SingleCustomFunction 
     ...(fn.signature !== undefined && { signature: frozenCopy(fn.signature) }),
     ...('env' in fn && fn.env !== undefined && { env: snapshotEnv(fn.env) }),
   } as SingleCustomFunction
-  return Object.freeze(copy)
+  return snapshotRecord(copy)
 }
 
 /** A frozen deep copy of declaration data: plain objects, arrays, and primitives. */
@@ -672,6 +672,7 @@ function hostExpressionFunction(custom: ColumnCustomFunction): HostExpressionFun
   const inputTypes = signature?.input?.types
   const functions = custom[COLUMN_FUNCTIONS]
   return {
+    declaration: custom,
     ast: typeof expression === 'string' ? parse(expression) : expression.ast,
     ...(inputTypes !== undefined && { inputTypes }),
     ...(custom.env !== undefined && { env: envOverlay(custom.env) }),

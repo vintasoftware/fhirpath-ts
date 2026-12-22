@@ -63,6 +63,7 @@ import {
   hasArithmeticResult,
   signedTypes,
 } from './operator-rules.ts'
+import { bodyOf, certainRecursion } from './recursion.ts'
 import { hasNestedUnboundedQuantifier } from './regex-safety.ts'
 import {
   applyResultRule,
@@ -539,7 +540,10 @@ class Analyzer {
   /** Every declaration of each host-supplied name; one entry unless the name is overloaded. */
   private readonly customFunctions: ReadonlyMap<string, readonly ResolvedDeclaration[]>
   private readonly declaredVariables: ReadonlyMap<string, AnalyzerVariableState>
-  private readonly activeExpressionFunctions = new Set<string>()
+  /** The host's functions as given, which `certainRecursion` follows from body to body. */
+  private readonly functions: Readonly<Record<string, DeclaredFunction>>
+  /** The function bodies being walked, as the evaluator's set of the same name holds them. */
+  private readonly activeExpressionFunctions = new Set<ResolvedDeclaration>()
   /** Inside a called DTO column's body, where the row's DTO vars are not bound. */
   private inColumnBody = false
   /** The reports, at a call, of a DTO var a called column reads, so a call to that call keeps the var message. */
@@ -578,8 +582,9 @@ class Analyzer {
               type => this.model?.resolveType(type) ?? type
             )
           ))
+    this.functions = options?.functions ?? {}
     this.customFunctions = new Map(
-      Object.entries(options?.functions ?? {}).map(([name, declared]) => [
+      Object.entries(this.functions).map(([name, declared]) => [
         name,
         ('overloads' in declared ? declared.overloads : [declared]).map(declaration =>
           resolvedDeclaration(declaration, this.model, this.runtime)
@@ -1007,6 +1012,9 @@ class Analyzer {
       return UNKNOWN
     }
     this.checkArity(node, resolved)
+    if (custom !== undefined) {
+      this.checkRecursion(node, custom)
+    }
     const signature = registered !== undefined ? FUNCTION_SIGNATURES[node.name] : this.toSignature(custom?.signature)
     if (!signature) {
       this.walkUncheckedArguments(node, input, scope)
@@ -1038,6 +1046,29 @@ class Analyzer {
       return callResult(expressionResult, this.runtime)
     }
     return callResult(applyResultRule(signature.result, input, argStates), this.runtime)
+  }
+
+  /**
+   * Reports a call that always recurses. A call inside a body is part of the
+   * call to it, which is the one reported. Only the first declaration of a name
+   * is certain to run, because an empty focus runs it too.
+   */
+  private checkRecursion(node: AstNode & { kind: 'call' }, declaration: ResolvedDeclaration): void {
+    if (this.activeExpressionFunctions.size > 0 || declaration !== this.customFunctions.get(node.name)?.[0]) {
+      return
+    }
+    const entry = this.functions[node.name] as DeclaredFunction
+    const first = 'overloads' in entry ? (entry.overloads[0] as SingleDeclaredFunction) : entry
+    const repeated = certainRecursion(node.name, first, name => this.functions[name])
+    if (repeated !== undefined) {
+      this.report(
+        'recursive-call',
+        `Function '${repeated}' calls itself, directly or through another function`,
+        node.span,
+        'error',
+        repeated
+      )
+    }
   }
 
   /** Apply the expression-body and criteria rules in one place for signed and unsigned declarations. */
@@ -1112,18 +1143,13 @@ class Analyzer {
     reportsUnbound: boolean
   ): StaticState {
     const { name } = node
-    const expression = declaration.expression as NonNullable<ResolvedDeclaration['expression']>
     const ownVariables = declaration.ownVariables === true
-    if (this.activeExpressionFunctions.has(name)) {
+    if (this.activeExpressionFunctions.has(declaration)) {
       return UNKNOWN
     }
-    let ast = expression.ast
+    const ast = bodyOf(declaration.expression)
     if (ast === undefined) {
-      try {
-        ast = parse(expression.source)
-      } catch {
-        return UNKNOWN
-      }
+      return UNKNOWN
     }
     // A DTO column starts with no variables (`ownVariables`), so caller defineVariable()
     // bindings cannot shadow its own env or supply names it does not bind.
@@ -1138,7 +1164,7 @@ class Analyzer {
     const diagnosticCount = this.diagnostics.length
     const inColumnBody = this.inColumnBody
     this.inColumnBody = inColumnBody || ownVariables
-    this.activeExpressionFunctions.add(name)
+    this.activeExpressionFunctions.add(declaration)
     this.frames.push(input)
     try {
       return this.walk(ast, input, functionScope)
@@ -1157,7 +1183,7 @@ class Analyzer {
         }
       }
       this.frames.pop()
-      this.activeExpressionFunctions.delete(name)
+      this.activeExpressionFunctions.delete(declaration)
       this.inColumnBody = inColumnBody
     }
   }
@@ -2049,7 +2075,8 @@ interface ResolvedDeclaration {
   minArity?: number
   maxArity?: number
   signature?: CustomFunctionSignature
-  expression?: { source: string; ast?: AstNode }
+  /** The host's body, as text or compiled (`bodyOf`). */
+  expression?: unknown
   criteria?: boolean
   ownVariables?: boolean
   /** A DTO column's class vars, which a call does not bind, and `callerEnv` names, which its caller supplies. */
@@ -2073,12 +2100,11 @@ function resolvedDeclaration(
   }
   // An expression-defined function takes no arguments, which is how the runtime
   // calls it (`evaluateHostFunction`).
-  const expression = resolvedExpression(declared.expression)
   return {
     minArity: 0,
     maxArity: 0,
     ...(declared.signature !== undefined && { signature: declared.signature }),
-    ...(expression !== undefined && { expression }),
+    expression: declared.expression,
     ...(declared.criteria !== undefined && { criteria: declared.criteria }),
     ...(COLUMN_FUNCTIONS in declared && { ownVariables: true }),
     ...(COLUMN_NAMES in declared && { columnNames: (declared as { [COLUMN_NAMES]: ColumnNames })[COLUMN_NAMES] }),
@@ -2087,20 +2113,6 @@ function resolvedDeclaration(
         ? runtimeAnalyzerEnvironmentVariables(declared.env, declared.envTypes, model)
         : analyzerEnvironmentVariables(declared.env, declared.envTypes, model),
     }),
-  }
-}
-
-function resolvedExpression(expression: unknown): { source: string; ast?: AstNode } | undefined {
-  if (typeof expression === 'string') {
-    return { source: expression }
-  }
-  const compiled = expression as { source?: unknown; ast?: unknown } | undefined
-  if (typeof compiled?.source !== 'string') {
-    return undefined
-  }
-  return {
-    source: compiled.source,
-    ...(compiled.ast !== undefined && { ast: compiled.ast as AstNode }),
   }
 }
 

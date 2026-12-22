@@ -324,6 +324,11 @@ The analyzer checks:
 - elements that only a subtype of the input type has, such as `name` on
   `Bundle.entry.resource`, which needs `ofType()` (`subtype-element`);
 - function arity;
+- calls to an expression-defined function or DTO column that always calls itself
+  (`recursive-call`). Recursion in a function argument, in the right operand of
+  `and`, `or`, `xor`, or `implies`, in an instance selector, or through an
+  overloaded function is not reported, because the checker cannot prove that
+  every input reaches it;
 - singleton requirements on inputs, operands, and arguments;
 - operand, argument, and function-input types, including `toString()` on a
   value that never converts to a String, such as a `Period`;
@@ -438,7 +443,8 @@ Each diagnostic has a stable `code`. `ANALYZER_CHECK_CODES` lists them and
 `AnalyzerCheckCode` is their type. `DATA_INDEPENDENT_ERROR_CODES` holds the
 codes of errors that are wrong whatever the data: `syntax`, `unknown-element`,
 `unknown-function`, `unknown-variable`, `unknown-type`, `wrong-arity`,
-`variable-override`, `variable-redefined`, and `invalid-value`. The part of the expression they mark throws whenever it runs,
+`variable-override`, `variable-redefined`, `recursive-call`, and
+`invalid-value`. The part of the expression they mark throws whenever it runs,
 or is always empty. Every other error depends on the data: `singleton-required`
 holds when the collection may have more than one item; `operand-type`,
 `input-type`, and `invalid-argument` throw only when the values they read are
