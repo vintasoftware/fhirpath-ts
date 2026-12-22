@@ -241,9 +241,9 @@ dtoTester.run('no-invalid-expressions (DTOs)', plugin.rules['no-invalid-expressi
       code: `${DTO_IMPORT}class C extends r4.defineView('CodeableConcept') { displayText = this.column('text', { type: 'string' }) } class W extends r4.defineView('Observation') { name = this.column('code.displayTxt()', { type: 'string' }) }`,
       errors: [{ message: /unknown-function.*did you mean 'displayText'/ }],
     },
-    // A declared column's result type carries into the calling expression.
+    // A criteria's Boolean result carries into the calling expression.
     {
-      code: `${DTO_IMPORT}class C extends r4.defineView('CodeableConcept') { displayText = this.column('text', { type: 'string' }) } class W extends r4.defineView('Observation') { bad = this.column('code.displayText() + 1', { type: 'string' }) }`,
+      code: `${DTO_IMPORT}class C extends r4.defineView('CodeableConcept') { known = this.criteria('text.exists()') } class W extends r4.defineView('Observation') { bad = this.column('code.known() + 1') }`,
       errors: [{ message: /operand-type/ }],
     },
     // The root is what lets a relative expression be checked at all.

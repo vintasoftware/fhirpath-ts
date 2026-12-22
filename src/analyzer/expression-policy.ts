@@ -3,14 +3,8 @@
  * owns call names, argument shapes, receiver checks, and site context. Walkers
  * provide AST access only. It must not import TypeScript or ESLint at runtime.
  */
-import {
-  type ColumnFunctionSignature,
-  columnSignature,
-  type ColumnTypeClaim,
-  criteriaSignature,
-} from '../api/column-signature.ts'
+import { type ColumnFunctionSignature, columnSignature, criteriaSignature } from '../api/column-signature.ts'
 import { bareEnvironmentName } from '../engine/context.ts'
-import { valueKindOfTypeName } from '../values/type-compat.ts'
 import { type AnalyzerVariable, PROJECT_ROW_VARIABLES } from './declarations.ts'
 import type { SourceVariablePlan } from './source-options.ts'
 
@@ -1037,29 +1031,19 @@ export interface DeclaredColumnFunction {
 export type FileColumnFunction = DeclaredColumnFunction | { overloads: readonly DeclaredColumnFunction[] }
 
 /**
- * Builds a DTO column's function declaration from literal source options and a
- * visible class root. Unknown roots omit the input claim. Dynamic options omit
- * the result claim.
+ * Builds a DTO column's function declaration from a visible class root; an
+ * unknown root omits the input claim. A column's `type` and `enum` are left
+ * out: the expression may yield another type, such as a Quantity under
+ * `type: 'string'` on `value`, and only the loaded check infers it.
  */
-export function columnFunctionDeclaration<N>(
+export function columnFunctionDeclaration(
   kind: 'column' | 'criteria',
-  options: N | undefined,
-  ast: ExpressionAst<N>,
   hostType: string | undefined
 ): DeclaredColumnFunction {
-  const declaration: DeclaredColumnFunction = { minArity: 0, maxArity: 0 }
-  if (kind === 'criteria') {
-    // A criteria takes no options object. Its result is a single Boolean
-    // whatever the expression returns, because the rule lives on the function.
-    return { ...declaration, signature: criteriaSignature(hostType) }
-  }
-  const { type, ...claim } = columnClaim(options, ast)
-  // A column may claim a type its expression only relates to, such as `Medication`
-  // for `contained`. A primitive claim still gives the value kind; a complex one
-  // proves nothing without the expression's own type.
-  const proven = type !== undefined && valueKindOfTypeName(type) === 'Complex' ? undefined : type
-  const signature = columnSignature({ ...claim, type: proven }, hostType)
-  return signature === undefined ? declaration : { ...declaration, signature }
+  // A criteria's result is a single Boolean whatever the expression returns,
+  // because the rule lives on the function.
+  const signature = kind === 'criteria' ? criteriaSignature(hostType) : columnSignature({}, hostType)
+  return { minArity: 0, maxArity: 0, ...(signature !== undefined && { signature }) }
 }
 
 /** Keeps every same-name column declaration as an overload for focus-based analysis. */
@@ -1071,39 +1055,4 @@ export function declaredColumnOverloads(
     return next
   }
   return { overloads: [...('overloads' in seen ? seen.overloads : [seen]), next] }
-}
-
-/**
- * Reads the type claim a column's options object makes. The answer is an empty
- * claim whenever the source cannot say: no options at all, options that are not
- * an object literal, or a `collection` set from a variable, where a guessed
- * cardinality would be worse than none. All three produce no result claim,
- * which leaves the input type as the only thing the declaration carries.
- */
-function columnClaim<N>(options: N | undefined, ast: ExpressionAst<N>): ColumnTypeClaim & { collection?: boolean } {
-  const properties = options === undefined ? undefined : ast.properties(options)
-  if (properties === undefined) {
-    return {}
-  }
-  const lastUnknown = properties.findLastIndex(property => property.name === undefined)
-  if (lastUnknown >= 0) {
-    // A spread/computed key can introduce `as` or `choices`; later type and
-    // collection writes do not remove those conversion modes. Keep only the
-    // independently known input signature.
-    return {}
-  }
-  const named = (name: string): N | undefined => finalKnownProperty(properties, name, lastUnknown)
-  const collection = named('collection')
-  const isCollection = collection === undefined ? (lastUnknown < 0 ? false : undefined) : ast.boolean(collection)
-  if (isCollection === undefined) {
-    return {}
-  }
-  const declaredType = named('type')
-  return {
-    ...(declaredType !== undefined && { type: ast.string(declaredType)?.expression }),
-    ...(named('enum') !== undefined && { enum: true }),
-    ...(named('as') !== undefined && { as: true }),
-    ...(named('choices') !== undefined && { choices: true }),
-    collection: isCollection,
-  }
 }

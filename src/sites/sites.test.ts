@@ -8,7 +8,6 @@ import { describe, expect, it } from 'vitest'
 
 import { analyzeSite } from '../analyzer/index.ts'
 import { r4Model } from '../r4/index.ts'
-import { typesOfSameKind } from '../values/type-compat.ts'
 import { createSiteFinder, createSiteScanner } from './index.ts'
 
 const findExpressionSites = createSiteFinder(ts)
@@ -312,7 +311,7 @@ describe('DTO declarations', () => {
     expect(createSiteScanner(ts)(chained, 'chained.ts').skipped.map(skip => skip.line)).toEqual([4, 7])
   })
 
-  it('declares a function per column field, and types it from the options', () => {
+  it('declares a function per column field, with the type it is written against', () => {
     const withCalls = [
       "import { r4 } from 'fhirpath-ts/r4'",
       "class ConceptDto extends r4.defineView('CodeableConcept') {",
@@ -323,63 +322,26 @@ describe('DTO declarations', () => {
       '}',
     ].join('\n')
     // Each column declares the type it was written against, so a call on the
-    // wrong focus is checkable, plus what it yields.
-    const stringOn = (host: string) => ({
-      minArity: 0,
-      maxArity: 0,
-      signature: { input: { types: [host] }, result: { types: typesOfSameKind('string'), single: true } },
-    })
+    // wrong focus is checkable.
+    const on = (host: string) => ({ minArity: 0, maxArity: 0, signature: { input: { types: [host] } } })
     const sites = findExpressionSites(withCalls, 'sample.ts')
-    const vocabulary = { displayText: stringOn('CodeableConcept'), name: stringOn('Observation') }
+    const vocabulary = { displayText: on('CodeableConcept'), name: on('Observation') }
     // Every site of the file carries the file's whole column vocabulary.
     expect(sites.map(site => site.functions)).toEqual([vocabulary, vocabulary])
   })
 
-  it('reads the cardinality of a collection column, and declines to guess a dynamic one', () => {
+  it('warns of no empty ofType() that a root of the same value kind allows', () => {
     const source = [
       "import { r4 } from 'fhirpath-ts/r4'",
-      "class Row extends r4.defineView('Patient') {",
-      "  given = this.column('name.given', { type: 'string', collection: true })",
-      "  family = this.column('name.family', { type: 'string', collection: false })",
-      "  contacts = this.column('telecom.value', { type: 'string', collection: dynamic })",
-      '}',
-    ].join('\n')
-    const input = { types: ['Patient'] }
-    expect(findExpressionSites(source, 'sample.ts')[0]?.functions).toEqual({
-      given: {
-        minArity: 0,
-        maxArity: 0,
-        signature: { input, result: { types: typesOfSameKind('string'), single: false } },
-      },
-      family: {
-        minArity: 0,
-        maxArity: 0,
-        signature: { input, result: { types: typesOfSameKind('string'), single: true } },
-      },
-      // Cardinality not in the syntax, so no result at all rather than a guessed
-      // one; the input the class fixes is known either way.
-      contacts: { minArity: 0, maxArity: 0, signature: { input } },
-    })
-  })
-
-  it('warns of no empty ofType() that a claimed column type or a root of the same kind allows', () => {
-    const source = [
-      "import { r4 } from 'fhirpath-ts/r4'",
-      "class PatientDto extends r4.defineDto('Patient') {",
-      "  sex = this.column('gender', { enum: ['male', 'female'] })",
-      "  drug = this.column('contained', { type: 'Medication', collection: true })",
-      "  code = this.column('sex().ofType(code)')",
-      "  patients = this.column('drug().ofType(Patient)', { collection: true })",
-      "  names = this.column('sex().ofType(HumanName)', { collection: true })",
-      '}',
       "class AmountDto extends r4.defineDto('integer') {",
       "  decimals = this.column('$this.ofType(decimal)', { collection: true })",
+      "  names = this.column('$this.ofType(HumanName)', { collection: true })",
       '}',
     ].join('\n')
     const found = findExpressionSites(source, 'sample.ts').flatMap(site =>
       analyzeSite(site, { model: r4Model }).map(diagnostic => [site.expression, diagnostic.code])
     )
-    expect(found).toEqual([['sex().ofType(HumanName)', 'always-empty']])
+    expect(found).toEqual([['$this.ofType(HumanName)', 'always-empty']])
   })
 
   it('reads a tag by the name it is reached through, so a foreign namespace is not ours', () => {
@@ -539,7 +501,7 @@ describe('DTO context and declared roots', () => {
     ])
   })
 
-  it('declares one function per column field, typed from its options', () => {
+  it('declares one function per column field, and a result only for a criteria', () => {
     const source = [
       "import { r4 } from 'fhirpath-ts/r4'",
       "class Row extends r4.defineView('CodeableConcept') {",
@@ -551,22 +513,13 @@ describe('DTO context and declared roots', () => {
       '}',
     ].join('\n')
     const [site] = findExpressionSites(source, 'sample.ts')
-    // A collection or a choices shaper leaves the result an unknown region
-    // rather than a guessed one, while the class's own type is known for every
-    // column. A criteria has no options to read: it is a single Boolean whatever
-    // its expression yields, because the coercion lives on the function.
+    // The class's own type is known for every column. A criteria is a single
+    // Boolean whatever its expression yields, because the coercion lives on the
+    // function.
     const input = { types: ['CodeableConcept'] }
     expect(site?.functions).toEqual({
-      displayText: {
-        minArity: 0,
-        maxArity: 0,
-        signature: { input, result: { types: typesOfSameKind('string'), single: true } },
-      },
-      codingCount: {
-        minArity: 0,
-        maxArity: 0,
-        signature: { input, result: { types: typesOfSameKind('integer'), single: true } },
-      },
+      displayText: { minArity: 0, maxArity: 0, signature: { input } },
+      codingCount: { minArity: 0, maxArity: 0, signature: { input } },
       codings: { minArity: 0, maxArity: 0, signature: { input } },
       decoded: { minArity: 0, maxArity: 0, signature: { input } },
       named: { minArity: 0, maxArity: 0, signature: { input, result: { types: ['System.Boolean'], single: true } } },
@@ -592,10 +545,7 @@ describe('DTO context and declared roots', () => {
       displayText: {
         minArity: 0,
         maxArity: 0,
-        signature: {
-          input: { types: ['CodeableConcept'] },
-          result: { types: typesOfSameKind('string'), single: true },
-        },
+        signature: { input: { types: ['CodeableConcept'] } },
       },
     })
   })

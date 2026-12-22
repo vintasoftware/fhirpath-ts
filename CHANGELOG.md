@@ -51,7 +51,8 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   is a claim about the row's value: `analyzeDto()` still checks it against the
   expression, and it types a call only when the checker cannot infer the
   expression. It then stands for its value kind, so `type: 'string'` may be any
-  string type. Runtime results do not change. With
+  string type. Results do not change, but strict evaluation runs the analyzer, so
+  it now throws on the new errors below. With
   `sex = this.column('gender', { enum: [...] })`, `sex()` is a `code`:
   `sex().ofType(code)` returns the value and passes, and
   `sex().ofType(System.String)`, always empty, is now reported. The checkers may
@@ -63,9 +64,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   before an element of Medication. TypeScript infers `FhirResource[]` for that
   call where it inferred `Medication[]`, and the DTO field's type is the claimed
   type marked with `ClaimedColumn`, which still assigns to it. The source pass of
-  `fhirpath-check` and the ESLint rule read a complex `type` as unknown at a
-  call. Environment declarations (`envTypes`, `callerEnv`) are not applied to
-  values ([#173](https://github.com/vintasoftware/fhirpath-ts/issues/173)).
+  `fhirpath-check` and the ESLint rule no longer read a `type` or `enum` at a
+  call, whose result is unknown to them. Environment declarations (`envTypes`,
+  `callerEnv`) are not applied to values ([#173](https://github.com/vintasoftware/fhirpath-ts/issues/173)).
 - **Breaking:** `defineDto()` and `defineView()` refuse a `vars` name that is
   an environment value of every row: a name of the DTO's `env` or
   `callerEnv`, a name the engine's `env` binds, `%rowIndex`, `%rowTotal`, or a

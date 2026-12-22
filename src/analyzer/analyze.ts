@@ -567,6 +567,8 @@ class Analyzer {
   private readonly activeExpressionFunctions = new Set<ResolvedDeclaration>()
   /** Inside a called DTO column's body, where the row's DTO vars are not bound. */
   private inColumnBody = false
+  /** Inside a body the call may never run. A call there that fits several declarations stays unknown, or each would walk all the others. */
+  private inPossibleBody = false
   /** The reports, at a call, of a DTO var a called column reads, so a call to that call keeps the var message. */
   private readonly dtoVarReads = new WeakSet<AnalyzerDiagnostic>()
   /** Inside repeatedItems()'s exploratory walks, which read an unknown element as empty, as the runtime does. */
@@ -1096,7 +1098,7 @@ class Analyzer {
     if (declaration?.expression === undefined) {
       // The focus does not choose one declaration: the call yields what any of
       // them does, and reports nothing from a body it may never run.
-      const possible = declaration?.possibleBodies
+      const possible = this.inPossibleBody ? undefined : declaration?.possibleBodies
       return possible === undefined
         ? undefined
         : unionStates(
@@ -1130,10 +1132,9 @@ class Analyzer {
   }
 
   /**
-   * The types an expression body runs on. A declared input type is the contract
-   * the body must satisfy, for a focus type it covers. Dispatch also admits
-   * other types of the same value kind (`unsatisfiedInput`), which the body
-   * then reads as they are.
+   * The types an expression body runs on: the focus types dispatch admits
+   * (`unsatisfiedInput`), or what the declared input type may hold when the
+   * focus is unknown.
    */
   private expressionBodyInput(declaration: ResolvedDeclaration, callInput: StaticState): StaticState {
     const declared = declaration.signature?.input?.types
@@ -1152,19 +1153,12 @@ class Analyzer {
     const running =
       focus === undefined
         ? types.flatMap(type => sameKindTypes(this.model, type))
-        : focus.flatMap(type => {
-            const covered = types.filter(
-              declared =>
-                declared === type ||
-                this.model?.isSubtypeOf(type, declared) === true ||
-                this.model?.isSubtypeOf(declared, type) === true
-            )
-            return covered.length > 0
-              ? covered
-              : unsatisfiedInput(this.model, types, [type]) === undefined
-                ? [type]
-                : []
-          })
+        : // An admitted type runs as it is, and a supertype of the root may also hold the root's values.
+          focus.flatMap(type =>
+            unsatisfiedInput(this.model, types, [type]) === undefined
+              ? [type, ...types.filter(declared => this.model?.isSubtypeOf(declared, type) === true)]
+              : []
+          )
     return {
       types: [...new Set(running.length > 0 ? running : types)],
       single: callInput.single,
@@ -1210,8 +1204,9 @@ class Analyzer {
       }
     }
     const diagnosticCount = this.diagnostics.length
-    const inColumnBody = this.inColumnBody
+    const { inColumnBody, inPossibleBody } = this
     this.inColumnBody = inColumnBody || ownVariables
+    this.inPossibleBody = inPossibleBody || !reportsUnbound
     this.activeExpressionFunctions.add(declaration)
     this.frames.push(input)
     try {
@@ -1233,6 +1228,7 @@ class Analyzer {
       this.frames.pop()
       this.activeExpressionFunctions.delete(declaration)
       this.inColumnBody = inColumnBody
+      this.inPossibleBody = inPossibleBody
     }
   }
 
@@ -1370,7 +1366,7 @@ class Analyzer {
     if (unsatisfied !== undefined) {
       this.report(
         'input-type',
-        `${node.name}() expects ${unsatisfied.wanted.join(' | ')} as input, found ${unsatisfied.found.join(' | ')}`,
+        `${node.name}() expects ${unsatisfied.wanted.join(' | ')} as input, found ${describeTypes(unsatisfied.found)}`,
         node.span
       )
     }

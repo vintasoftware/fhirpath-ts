@@ -439,7 +439,7 @@ const noInvalidExpressions: Rule.RuleModule = {
           if (declares !== undefined && call.field !== undefined) {
             columnFunctions[call.field] = declaredColumnOverloads(
               columnFunctions[call.field],
-              columnFunctionDeclaration<ESTree.Node>(declares, call.node.arguments[1], estreeAst, dto?.root)
+              columnFunctionDeclaration(declares, dto?.root)
             )
           }
         }

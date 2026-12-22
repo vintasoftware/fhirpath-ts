@@ -8,6 +8,7 @@ import {
   type AnalyzeOptions,
 } from '../analyzer/index.ts'
 import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
+import { parse } from '../parser/parser.ts'
 import type {
   Appointment,
   Bundle,
@@ -1748,7 +1749,7 @@ describe('analyzeDto', () => {
       id = this.column('id.asSystem()', { collection: true })
       date = this.column('date.asDateTime()', { collection: true })
     }
-    // Only a type of another kind can never reach the body.
+    // The other member types are of the root's value kind; a Quantity is not.
     expect([AmountDto, TextDto, DateDto].flatMap(dto => analyzeDto(dto)).map(f => [f.member, f.code])).toEqual([
       ['asQuantity', 'always-empty'],
     ])
@@ -1764,9 +1765,8 @@ describe('analyzeDto', () => {
         date: '2026-01-05',
       })
     ).toEqual({ url: ['urn:q'], id: ['q'], date: ['2026-01-05'] })
-    expect(kinds.evaluate('position.latitude.asDecimal()', location, { strict: true })).toEqual([1.5])
 
-    // A call types the body from its focus, so a call that is always empty is still reported.
+    // A call types the body from its focus, so the types say when a call is always empty.
     const types = (expression: string, inputType: string) =>
       analyzeExpressionDetailed(expression, {
         model: r4Model,
@@ -1775,6 +1775,41 @@ describe('analyzeDto', () => {
       }).result.types
     expect(types('position.latitude.asDecimal()', 'Location')).toEqual(['FHIR.decimal'])
     expect(types('position.latitude.asInteger()', 'Location')).toEqual([])
+  })
+
+  it('types a column call from the focus it is made on, below the column root', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class Recent extends engine.defineDto('Resource') {
+      recent = this.column('where(meta.lastUpdated > @2020-01-01)', { type: 'Patient', collection: true })
+    }
+    const fp = engine.register(Recent)
+    class Row extends fp.defineView('Patient') {
+      gender = this.column('recent().gender')
+    }
+    const patient = { resourceType: 'Patient', gender: 'male', meta: { lastUpdated: '2026-01-05T00:00:00Z' } } as const
+    expect(analyzeDto(Row)).toEqual([])
+    expect(Row.from(patient, { strict: true }).gender).toBe('male')
+  })
+
+  it('does not walk the other bodies again inside each body a call may run', () => {
+    const ast = parse('(contained.label() | id).first()')
+    let bodies = 0
+    const label = (type: string) => ({
+      expression: {
+        get ast() {
+          bodies++
+          return ast
+        },
+      },
+      signature: { input: { types: [type] } },
+    })
+    const overloads = ['Condition', 'Observation', 'Procedure', 'Encounter', 'Goal', 'CarePlan'].map(label)
+    analyzeExpression('entry.resource.label()', {
+      model: r4Model,
+      inputType: 'Bundle',
+      functions: { label: { overloads } },
+    })
+    expect(bodies).toBe(overloads.length)
   })
 
   it('reports a call to a column that always calls itself, at the call', () => {

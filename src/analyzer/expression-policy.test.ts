@@ -996,16 +996,31 @@ describe('the walkers agree on a site’s context', () => {
       expected: [],
     },
     {
+      // `value` may be a Quantity whatever the column's `type` says of the row,
+      // and only the loaded check infers what the expression yields.
+      name: 'a call to a column does not take the type the column claims',
+      code: [
+        "import { r4 } from 'fhirpath-ts/r4'",
+        "class Reading extends r4.defineView('Observation') {",
+        "  reading = this.column('value', { type: 'string' })",
+        "  drug = this.column('contained', { type: 'Medication', collection: true })",
+        "  high = this.column('reading() > 5')",
+        "  patients = this.column('drug().ofType(Patient)', { collection: true })",
+        '}',
+      ].join('\n'),
+      expected: [],
+    },
+    {
       // Two `label`s the focus cannot tell apart: the call keeps only what they
       // agree on, which about the result is nothing.
-      name: 'one field name declared with two result types claims neither',
+      name: 'one field name declared as a column and as a criteria claims neither result',
       code: [
         "import { r4 } from 'fhirpath-ts/r4'",
         "class Text extends r4.defineView('CodeableConcept') {",
         "  label = this.column('text', { type: 'string' })",
         '}',
         "class Count extends r4.defineView('CodeableConcept') {",
-        "  label = this.column('coding.count()', { type: 'integer' })",
+        "  label = this.criteria('coding.exists()')",
         '}',
         "class ProblemRow extends r4.defineView('Condition') {",
         "  n = this.column('code.label().length()')",
@@ -1021,22 +1036,22 @@ describe('the walkers agree on a site’s context', () => {
       code: [
         "import { r4 } from 'fhirpath-ts/r4'",
         "class ConceptRow extends r4.defineView('CodeableConcept') {",
-        "  label = this.column('coding.count()', { type: 'integer' })",
+        "  label = this.criteria('coding.exists()')",
         '}',
         "class CodingRow extends r4.defineView('Coding') {",
         "  label = this.column('display', { type: 'string' })",
         '}',
         "class ProblemRow extends r4.defineView('Condition') {",
         "  chars = this.column('code.coding.label().length()')",
-        "  counted = this.column('code.label().length()')",
+        "  known = this.column('code.label().length()')",
         '}',
       ].join('\n'),
-      expected: ['operand-type: length() expects a String input, found FHIR.integer or another Numeric type'],
+      expected: ['operand-type: length() expects a String input, found System.Boolean'],
     },
     {
       name: 'a field name shared with a rootless declaration keeps no claim at all',
       // The rootless `label` answers every call, so the pair claims nothing
-      // wherever both are in play — the Integer result of the one whose root is
+      // wherever both are in play — the Boolean result of the one whose root is
       // known cannot be pinned on this call.
       code: [
         "import { r4 } from 'fhirpath-ts/r4'",
@@ -1045,7 +1060,7 @@ describe('the walkers agree on a site’s context', () => {
         "  label = this.column('coding.first().display', { type: 'string' })",
         '}',
         "class Concept extends r4.defineView('CodeableConcept') {",
-        "  label = this.column('coding.count()', { type: 'integer' })",
+        "  label = this.criteria('coding.exists()')",
         '}',
         "class ProblemRow extends r4.defineView('Condition') {",
         "  n = this.column('code.label().length()')",

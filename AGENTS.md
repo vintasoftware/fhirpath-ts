@@ -249,8 +249,10 @@ hold the shared implementation rules:
   during DTO registration.
 - `typesOfSameKind` lists the types `typesOverlap` admits by value kind alone.
   `columnInputTypes` roots a column body's analysis on them, and
-  `expressionBodyInput` keeps a call's own types where dispatch admits them, so
-  the checker does not call an `ofType()` empty that the engine fills.
+  `expressionBodyInput` types a called body from the focus types dispatch
+  admits, so the checker does not call an `ofType()` empty that the engine fills.
+  Both rules go type by type. The engine asks only that one item fit, so in a
+  mixed collection a body may also see an item of another kind.
 - `resolveByInput` chooses the first registered declaration that accepts the
   focus.
 - `mergedDeclaration` in `src/analyzer/analyze.ts` widens source declarations
@@ -267,9 +269,12 @@ model says that they overlap.
 A call to a DTO column yields what the column's body yields. A column's `type` or
 `enum` is a claim about the row's value, checked by value kind, so the analyzer
 reads it at a call only when it cannot infer the body, and `columnSignature`
-widens it to that kind. The source pass has no body to infer, so
-`columnFunctionDeclaration` drops a complex claim. The type layer has only the
-field's type, which `ColumnFunction` maps to every FHIR type of that TypeScript
+widens it to that kind. The source pass does not infer the body, so
+`columnFunctionDeclaration` leaves the claim out: `type: 'string'` on `value`
+passes the check, and a call to it may yield a Quantity. Do not have it read the
+column's path instead: a view column may share its name with the registered
+column it calls (`sex = this.column('sex()')`), and the file shows only one of
+them when the DTO is imported. The type layer has only the field's type, which `ColumnFunction` maps to every FHIR type of that TypeScript
 form; `ClaimedColumn` marks a field whose claim does not cover the inferred
 expression, and carries the expression's type to the call. Mark only those
 fields: a marker on every claimed column changes field types for nothing.
