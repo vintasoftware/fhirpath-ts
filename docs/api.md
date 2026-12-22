@@ -1104,7 +1104,8 @@ const functions = {
 The body receives the call focus. `%context` and environment values remain the
 caller's. Results keep FHIRPath type information. Direct or indirect recursion is
 an error: a call to a function that is already running throws. The checker reports
-a call that always gets there as `recursive-call`. A literal body supplies its result type to callers. Add a signature
+a call it can prove always gets there as `recursive-call`
+([what it checks](static-checking.md#public-analyzer)). A literal body supplies its result type to callers. Add a signature
 result for a widened body, or use the manual call `type` escape hatch when the
 function is intentionally opaque. Function-local `env` values infer the same
 way as engine values; add `envTypes` only when they need refinement.

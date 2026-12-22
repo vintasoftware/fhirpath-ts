@@ -316,6 +316,17 @@ describe('custom functions in the analyzer', () => {
     expect(result).toEqual({ types: ['System.String'], single: true, ordered: true })
   })
 
+  it('reports recursion through a function that declares its result', () => {
+    const functions: Record<string, CustomFunction> = {
+      outer: { expression: 'inner()', signature: { result: { types: ['System.String'], single: true } } },
+      inner: { expression: 'outer()' },
+    }
+    for (const expression of ['outer()', 'inner()']) {
+      expect(analyzeExpression(expression, { model: r4Model, functions })).toMatchObject([{ code: 'recursive-call' }])
+      expect(() => evaluate(expression, patient, { functions })).toThrow('calls itself')
+    }
+  })
+
   it('keeps recursive and malformed expression bodies opaque', () => {
     const analyze = (expression: string, body: string) =>
       analyzeExpressionDetailed(expression, {

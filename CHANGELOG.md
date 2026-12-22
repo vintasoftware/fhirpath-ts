@@ -201,7 +201,8 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   always calls itself, with the new code `recursive-call`
   ([#175](https://github.com/vintasoftware/fhirpath-ts/issues/175)). The checker
   accepted such a call, which throws on every row. It still accepts recursion
-  that some data ends, such as one inside `iif()`.
+  it cannot prove, such as one inside `iif()`
+  ([limits](docs/static-checking.md#public-analyzer)).
 
 ## 0.7.0 - 2026-12-18
 

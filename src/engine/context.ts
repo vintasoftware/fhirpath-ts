@@ -617,7 +617,7 @@ function definesVariables(node: AstNode): boolean {
   return defines
 }
 
-function childNodes(node: AstNode): readonly AstNode[] {
+export function childNodes(node: AstNode): readonly AstNode[] {
   switch (node.kind) {
     case 'dot':
     case 'binary':

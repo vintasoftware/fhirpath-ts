@@ -63,6 +63,7 @@ import {
   hasArithmeticResult,
   negatedTypes,
 } from './operator-rules.ts'
+import { bodyOf, certainRecursion } from './recursion.ts'
 import { hasNestedUnboundedQuantifier } from './regex-safety.ts'
 import {
   applyResultRule,
@@ -539,12 +540,10 @@ class Analyzer {
   /** Every declaration of each host-supplied name; one entry unless the name is overloaded. */
   private readonly customFunctions: ReadonlyMap<string, readonly ResolvedDeclaration[]>
   private readonly declaredVariables: ReadonlyMap<string, AnalyzerVariableState>
+  /** The host's functions as given, which `certainRecursion` follows from body to body. */
+  private readonly functions: Readonly<Record<string, DeclaredFunction>>
   /** The function bodies being walked, as the evaluator's set of the same name holds them. */
   private readonly activeExpressionFunctions = new Set<ResolvedDeclaration>()
-  /** Inside a function body, in a part that a call to the outermost running function may not run. */
-  private mayNotRun = false
-  /** The functions the evaluator would call here: the analyzed expression's, with each running column's own over them. */
-  private bodyFunctions: Readonly<Record<string, DeclaredFunction>>
   /** Inside a called DTO column's body, where the row's DTO vars are not bound. */
   private inColumnBody = false
   /** The reports, at a call, of a DTO var a called column reads, so a call to that call keeps the var message. */
@@ -583,15 +582,15 @@ class Analyzer {
               type => this.model?.resolveType(type) ?? type
             )
           ))
+    this.functions = options?.functions ?? {}
     this.customFunctions = new Map(
-      Object.entries(options?.functions ?? {}).map(([name, declared]) => [
+      Object.entries(this.functions).map(([name, declared]) => [
         name,
         ('overloads' in declared ? declared.overloads : [declared]).map(declaration =>
           resolvedDeclaration(declaration, this.model, this.runtime)
         ),
       ])
     )
-    this.bodyFunctions = options?.functions ?? {}
     this.declaredVariables = new Map(Object.entries(normalizeEnvKeys(options?.variables)))
     this.rootFocus = {
       types: this.root.types,
@@ -697,7 +696,7 @@ class Analyzer {
       case 'typeOp':
         return this.walkTypeOp(node, input, scope)
       case 'instance':
-        return this.walkSkippable(() => this.walkInstance(node, input, scope))
+        return this.walkInstance(node, input, scope)
       /* v8 ignore start -- exhaustive fallback */
       default: {
         const unreachable: never = node
@@ -1006,6 +1005,9 @@ class Analyzer {
       return UNKNOWN
     }
     this.checkArity(node, resolved)
+    if (custom !== undefined) {
+      this.checkRecursion(node, custom)
+    }
     const signature = registered !== undefined ? FUNCTION_SIGNATURES[node.name] : this.toSignature(custom?.signature)
     if (!signature) {
       this.walkUncheckedArguments(node, input, scope)
@@ -1013,7 +1015,7 @@ class Analyzer {
       return expressionResult === undefined ? UNKNOWN : callResult(expressionResult, this.runtime)
     }
     this.checkCallInput(node, signature, input)
-    const { argStates, typeTarget } = this.walkSkippable(() => this.walkArguments(node, signature, input, scope))
+    const { argStates, typeTarget } = this.walkArguments(node, signature, input, scope)
     if (node.name === 'defineVariable') {
       this.registerVariable(node, input, argStates, scope)
     }
@@ -1037,6 +1039,29 @@ class Analyzer {
       return callResult(expressionResult, this.runtime)
     }
     return callResult(applyResultRule(signature.result, input, argStates), this.runtime)
+  }
+
+  /**
+   * Reports a call that always recurses. A call inside a body is part of the
+   * call to it, which is the one reported. Only the first declaration of a name
+   * is certain to run, because an empty focus runs it too.
+   */
+  private checkRecursion(node: AstNode & { kind: 'call' }, declaration: ResolvedDeclaration): void {
+    if (this.activeExpressionFunctions.size > 0 || declaration !== this.customFunctions.get(node.name)?.[0]) {
+      return
+    }
+    const entry = this.functions[node.name] as DeclaredFunction
+    const first = 'overloads' in entry ? (entry.overloads[0] as SingleDeclaredFunction) : entry
+    const repeated = certainRecursion(node.name, first, name => this.functions[name])
+    if (repeated !== undefined) {
+      this.report(
+        'recursive-call',
+        `Function '${repeated}' calls itself, directly or through another function`,
+        node.span,
+        'error',
+        repeated
+      )
+    }
   }
 
   /** Apply the expression-body and criteria rules in one place for signed and unsigned declarations. */
@@ -1101,8 +1126,7 @@ class Analyzer {
    * reported once, at the call, when the focus chose this declaration
    * (`reportsUnbound`; see `reportUnboundColumnName`). That includes a name
    * read by an expression function the body calls, which runs with the
-   * column's variables. A call that always reaches a function that is already
-   * running is reported too, at each call on the way (`recursive-call`).
+   * column's variables.
    */
   private walkExpressionFunction(
     node: AstNode & { kind: 'call' },
@@ -1112,29 +1136,13 @@ class Analyzer {
     reportsUnbound: boolean
   ): StaticState {
     const { name } = node
-    const expression = declaration.expression as NonNullable<ResolvedDeclaration['expression']>
     const ownVariables = declaration.ownVariables === true
-    // The declaration an empty focus runs too, so this one runs whatever the focus holds.
-    const alwaysRuns = reportsUnbound && declaration.declared === firstDeclaration(this.bodyFunctions[name])
     if (this.activeExpressionFunctions.has(declaration)) {
-      if (alwaysRuns && !this.mayNotRun) {
-        this.report(
-          'recursive-call',
-          `Function '${name}' calls itself, directly or through another function`,
-          node.span,
-          'error',
-          name
-        )
-      }
       return UNKNOWN
     }
-    let ast = expression.ast
+    const ast = bodyOf(declaration.expression)
     if (ast === undefined) {
-      try {
-        ast = parse(expression.source)
-      } catch {
-        return UNKNOWN
-      }
+      return UNKNOWN
     }
     // A DTO column starts with no variables (`ownVariables`), so caller defineVariable()
     // bindings cannot shadow its own env or supply names it does not bind.
@@ -1149,12 +1157,6 @@ class Analyzer {
     const diagnosticCount = this.diagnostics.length
     const inColumnBody = this.inColumnBody
     this.inColumnBody = inColumnBody || ownVariables
-    const { mayNotRun, bodyFunctions } = this
-    // The outermost call is the one reported, so it does not matter whether it runs.
-    this.mayNotRun = (mayNotRun && this.activeExpressionFunctions.size > 0) || !alwaysRuns
-    if (declaration.columnFunctions !== undefined) {
-      this.bodyFunctions = { ...bodyFunctions, ...declaration.columnFunctions }
-    }
     this.activeExpressionFunctions.add(declaration)
     this.frames.push(input)
     try {
@@ -1166,10 +1168,6 @@ class Analyzer {
         }
       } else {
         const dropped = this.diagnostics.splice(diagnosticCount)
-        const recursive = dropped.find(diagnostic => diagnostic.code === 'recursive-call')
-        if (recursive !== undefined) {
-          this.report('recursive-call', recursive.message, node.span, 'error', recursive.name)
-        }
         if (reportsUnbound && ownVariables) {
           this.reportUnboundColumnName(node, declaration.columnNames, dropped)
         } else if (!ownVariables && inColumnBody) {
@@ -1180,8 +1178,6 @@ class Analyzer {
       this.frames.pop()
       this.activeExpressionFunctions.delete(declaration)
       this.inColumnBody = inColumnBody
-      this.mayNotRun = mayNotRun
-      this.bodyFunctions = bodyFunctions
     }
   }
 
@@ -1287,26 +1283,8 @@ class Analyzer {
 
   /** Without a signature the arguments still walk (for their own diagnostics), each in a scope fork. */
   private walkUncheckedArguments(node: AstNode & { kind: 'call' }, input: StaticState, scope: VariableScope): void {
-    this.walkSkippable(() => {
-      for (const argument of node.args) {
-        this.walk(argument, input, forkScope(scope))
-      }
-    })
-  }
-
-  /**
-   * Walks a part the evaluator may skip: a function argument, which runs once
-   * for each item or only when the function reads it, the right operand of a
-   * logic operator, which the left one may decide, or the elements of an
-   * instance selector, which an empty focus does not build.
-   */
-  private walkSkippable<T>(walk: () => T): T {
-    const outer = this.mayNotRun
-    this.mayNotRun = true
-    try {
-      return walk()
-    } finally {
-      this.mayNotRun = outer
+    for (const argument of node.args) {
+      this.walk(argument, input, forkScope(scope))
     }
   }
 
@@ -1780,13 +1758,10 @@ class Analyzer {
     // like the runtime.
     const left = this.walk(node.left, input, forkScope(scope))
     const guardOutcome = GUARDED_RIGHT_OPERAND.get(node.operator)
-    const walkRight = () => this.walk(node.right, input, forkScope(scope))
     const right =
-      guardOutcome !== undefined
-        ? this.walkSkippable(() => this.walkGuarded(node.right, input, forkScope(scope), node.left, guardOutcome))
-        : node.operator === 'xor'
-          ? this.walkSkippable(walkRight)
-          : walkRight()
+      guardOutcome === undefined
+        ? this.walk(node.right, input, forkScope(scope))
+        : this.walkGuarded(node.right, input, forkScope(scope), node.left, guardOutcome)
     switch (node.operator) {
       case '+':
       case '-':
@@ -2093,12 +2068,9 @@ interface ResolvedDeclaration {
   minArity?: number
   maxArity?: number
   signature?: CustomFunctionSignature
-  expression?: { source: string; ast?: AstNode }
+  /** The host's body, as text or compiled (`bodyOf`). */
+  expression?: unknown
   criteria?: boolean
-  /** The host's declaration, unless this merges several. */
-  declared?: SingleDeclaredFunction
-  /** A DTO column's function table, which its body calls before the caller's functions. */
-  columnFunctions?: Readonly<Record<string, DeclaredFunction>>
   ownVariables?: boolean
   /** A DTO column's class vars, which a call does not bind, and `callerEnv` names, which its caller supplies. */
   columnNames?: ColumnNames
@@ -2121,45 +2093,19 @@ function resolvedDeclaration(
   }
   // An expression-defined function takes no arguments, which is how the runtime
   // calls it (`evaluateHostFunction`).
-  const expression = resolvedExpression(declared.expression)
   return {
-    declared,
     minArity: 0,
     maxArity: 0,
     ...(declared.signature !== undefined && { signature: declared.signature }),
-    ...(expression !== undefined && { expression }),
+    expression: declared.expression,
     ...(declared.criteria !== undefined && { criteria: declared.criteria }),
-    ...(COLUMN_FUNCTIONS in declared && {
-      ownVariables: true,
-      columnFunctions: (declared as { [COLUMN_FUNCTIONS]: Record<string, DeclaredFunction> })[COLUMN_FUNCTIONS],
-    }),
+    ...(COLUMN_FUNCTIONS in declared && { ownVariables: true }),
     ...(COLUMN_NAMES in declared && { columnNames: (declared as { [COLUMN_NAMES]: ColumnNames })[COLUMN_NAMES] }),
     ...((declared.env !== undefined || declared.envTypes !== undefined) && {
       variables: runtime
         ? runtimeAnalyzerEnvironmentVariables(declared.env, declared.envTypes, model)
         : analyzerEnvironmentVariables(declared.env, declared.envTypes, model),
     }),
-  }
-}
-
-/** The declaration of a function that a call with an empty focus runs. */
-function firstDeclaration(entry: DeclaredFunction | undefined): SingleDeclaredFunction | undefined {
-  return entry !== undefined && 'overloads' in entry
-    ? entry.overloads[0]
-    : (entry as SingleDeclaredFunction | undefined)
-}
-
-function resolvedExpression(expression: unknown): { source: string; ast?: AstNode } | undefined {
-  if (typeof expression === 'string') {
-    return { source: expression }
-  }
-  const compiled = expression as { source?: unknown; ast?: unknown } | undefined
-  if (typeof compiled?.source !== 'string') {
-    return undefined
-  }
-  return {
-    source: compiled.source,
-    ...(compiled.ast !== undefined && { ast: compiled.ast as AstNode }),
   }
 }
 
