@@ -41,6 +41,15 @@ describe('canonicalFocusType', () => {
     expect(canonicalFocusType(r4Model, raw)).toBe(expected)
   })
 
+  it("resolves a runtime type in a model with a namespace other than the runtime's `FHIR`", () => {
+    const cdaModel = {
+      ...r4Model,
+      namespace: 'CDA',
+      resolveType: (name: string) => (name === 'Act' ? 'CDA.Act' : undefined),
+    }
+    expect(canonicalFocusType(cdaModel, 'FHIR.Act')).toBe('CDA.Act')
+  })
+
   it.each(['Object', 'Nonesuch', 'Acme.Widget'])('leaves %s unknown, so callers stay silent', raw => {
     expect(canonicalFocusType(r4Model, raw)).toBeUndefined()
   })

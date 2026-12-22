@@ -200,11 +200,12 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   was false and `~` threw a `TypeError`, and the analyzer reports string
   functions on it
   ([#170](https://github.com/vintasoftware/fhirpath-ts/issues/170)).
-- A function with a declared input type checks a backbone element by the
-  element's full type name, such as `Patient.contact`. It accepted any backbone
-  element, so of two same-name columns for `HumanName` and `Patient.contact`,
-  `contact.label()` ran the one registered first. A call that no declaration
-  accepts now throws, as on other types.
+- **Breaking:** a function with a declared input type checks a backbone element
+  by the element's full type name, such as `Patient.contact`, and a call that no
+  declaration accepts throws, as on other types. It accepted any backbone
+  element: a column of an `Observation` DTO ran on `Observation.component`, and
+  of two same-name columns for `HumanName` and `Patient.contact`,
+  `contact.label()` ran the one registered first.
 - The analyzer and strict evaluation accept a resource type name that filters
   an abstract focus, and check the rest of the path on that type:
   `contained.where(Medication.code.exists())` and
