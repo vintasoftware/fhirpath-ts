@@ -371,10 +371,15 @@ export function collectionEquivalent(left: TypedValue[], right: TypedValue[]): b
   }
   const matchLeft = new Int32Array(count).fill(-1)
   const matchRight = new Int32Array(count).fill(-1)
-  const unmatched: number[] = []
   let firstFree = 0
+  let noFreeEdge: Uint8Array | undefined
+  let pairCache: Uint8Array | undefined
+  let parentLeft: Int32Array | undefined
+  let unvisited: Int32Array | undefined
+  let queue: Int32Array | undefined
   // Greedy pass: take the first free equivalent right item, skipping used ones
-  // without calling pairEquivalent. Only unmatched left items need augmentation.
+  // without calling pairEquivalent. When an item has no free match, augment
+  // immediately so a collection with no matching stops at the first unmatched item.
   for (let i = 0; i < count; i++) {
     const item = left[i] as TypedValue
     let matched = false
@@ -395,26 +400,39 @@ export function collectionEquivalent(left: TypedValue[], right: TypedValue[]): b
       }
     }
     if (!matched) {
-      unmatched.push(i)
-    }
-  }
-  if (unmatched.length === 0) {
-    return true
-  }
-  // Iterative BFS augmenting search so path length cannot overflow the call stack.
-  // Any item that failed the greedy pass has no equivalent item among the
-  // remaining free right items (free items only shrink as matches are added).
-  const noFreeEdge = new Uint8Array(count)
-  for (const index of unmatched) {
-    noFreeEdge[index] = 1
-  }
-  const pairCache = unmatched.length > 1 && count <= MAX_PAIR_CACHE_SIZE ? new Uint8Array(count * count) : undefined
-  const parentLeft = new Int32Array(count)
-  const unvisited = new Int32Array(count)
-  const queue = new Int32Array(count)
-  for (const start of unmatched) {
-    if (!augmentMatch(start, left, right, matchLeft, matchRight, noFreeEdge, pairCache, parentLeft, unvisited, queue)) {
-      return false
+      if (i === 0) {
+        return false
+      }
+      if (noFreeEdge === undefined) {
+        // Iterative BFS augmenting search so path length cannot overflow the call stack.
+        // Any item that failed the greedy step has no equivalent item among the
+        // remaining free right items (free items only shrink as matches are added).
+        noFreeEdge = new Uint8Array(count)
+        pairCache = count <= MAX_PAIR_CACHE_SIZE ? new Uint8Array(count * count) : undefined
+        parentLeft = new Int32Array(count)
+        unvisited = new Int32Array(count)
+        queue = new Int32Array(count)
+      }
+      noFreeEdge[i] = 1
+      if (
+        !augmentMatch(
+          i,
+          left,
+          right,
+          matchLeft,
+          matchRight,
+          noFreeEdge,
+          pairCache,
+          parentLeft as Int32Array,
+          unvisited as Int32Array,
+          queue as Int32Array
+        )
+      ) {
+        return false
+      }
+      while (firstFree < count && matchRight[firstFree] !== -1) {
+        firstFree++
+      }
     }
   }
   return true

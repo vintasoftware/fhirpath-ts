@@ -287,6 +287,8 @@ describe('equivalence (~, !~)', () => {
   it('handles large repeated collections without stack overflow or quadratic blowup', () => {
     const identical = Array.from({ length: 10_000 }, () => 'a')
     const oneDifferent = [...identical.slice(0, -1), 'b']
+    const disjointLeft = Array.from({ length: 10_000 }, (_, index) => `a${index}`)
+    const disjointRight = Array.from({ length: 10_000 }, (_, index) => `b${index}`)
     const codes = ['c1', 'c2', 'c3', 'c4', 'c5']
     const cycling = Array.from({ length: 3_000 }, (_, index) => codes[index % codes.length])
     const cyclingReversed = [...cycling].reverse()
@@ -294,6 +296,7 @@ describe('equivalence (~, !~)', () => {
     const started = performance.now()
     expect(evaluate('%a ~ %a', undefined, { env: { a: identical } })).toEqual([true])
     expect(evaluate('%a ~ %b', undefined, { env: { a: identical, b: oneDifferent } })).toEqual([false])
+    expect(evaluate('%a ~ %b', undefined, { env: { a: disjointLeft, b: disjointRight } })).toEqual([false])
     expect(evaluate('%a ~ %a', undefined, { env: { a: cycling } })).toEqual([true])
     expect(evaluate('%a ~ %b', undefined, { env: { a: cycling, b: cyclingReversed } })).toEqual([true])
     expect(evaluate('%a = %a', undefined, { env: { a: identical } })).toEqual([true])
@@ -793,6 +796,11 @@ describe('a FHIR Quantity with a comparator', () => {
     ['Observation.repeat(children()).comparator', ['<']],
   ])('%s -> %j', (expression, expected) => {
     expect(run(expression)).toEqual(expected)
+  })
+
+  it('stops at the first unmatched item in ~ before touching a later comparator Quantity', () => {
+    expect(run("('a' | Observation.value) ~ ('b' | 5 'mg')")).toEqual([false])
+    expect(run("('x' | 'a' | Observation.value) ~ ('x' | 'b' | 5 'mg')")).toEqual([false])
   })
 
   it('names the Quantity type, never the comparator', () => {
