@@ -1269,6 +1269,10 @@ export class ProblemRow extends fp.defineView('Condition') {
 }
 ```
 
+With the [`fhirpath-ts/vite` plugin](precompiled-dtos.md#setup), name a view module
+`*.dto.ts` or add it to the plugin's `dtos`: a view in a module that `dtos` does
+not match throws when it projects.
+
 A custom engine works the same way as `r4`: build it with
 `new FhirPathEngine(options)`, define DTOs on it, and register them. Columns see
 the engine's `env` and typed functions. Engine `vars` stay untyped in columns:
