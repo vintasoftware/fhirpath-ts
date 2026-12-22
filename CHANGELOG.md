@@ -182,8 +182,7 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   on a backbone element, `%resource` is typed as any type on the root's path,
   such as `Observation` or `Observation.component`: a call from another class
   reads what that class projects, and `from()` reads the element. A precompiled
-  build refuses a column that reads an element those types define differently,
-  and a call from a class whose root is not on the path. It refuses a call to a
+  build refuses a call from a class whose root is not on the path, and a call to a
   resource DTO's column on `%resource` too: narrow it first, as in
   `%resource.ofType(Observation).reportLabel()`. It also refuses a path over
   items of several types where one type stores another element under the JSON
@@ -198,11 +197,6 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   already threw. A column that still gives a value there, such as
   `coalesce(%resource.status, code.text)`, is not reported. A column meant for
   both callers can read `%resource.ofType(Observation).status`.
-- **Breaking:** a precompiled build refuses an element read from a mix of types
-  when its JSON key is another element of a type in the mix. On a Library,
-  `$this.combine(contained).effectivePeriod` is refused, because a contained
-  Observation writes its `effective` there. The compiled column returned that
-  value, and the engine does not.
 - An element read from a mix that includes `Resource`, such as
   `(Account | Account.contained).subject`, has every type a contained resource
   may give it. The checker reported `unknown-element` or `always-empty` on a path
