@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { evaluate } from '../api/evaluate.ts'
 import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
+import { r4Model } from '../r4/index.ts'
 
 describe('math functions', () => {
   it.each([
@@ -18,6 +19,8 @@ describe('math functions', () => {
     ['1.00000001.truncate()', [1]],
     ['(-1.56).truncate()', [-1]],
     ['1.round()', [1]],
+    ['1.5.round({})', []],
+    ['2.5.round({})', []],
     ['1.23456.round(3)', [1.235]],
     ['2.5.round()', [3]],
     ['(-2.5).round()', [-3]],
@@ -43,6 +46,27 @@ describe('math functions', () => {
     expect(() => evaluate("'a'.abs()")).toThrow(FhirPathTypeError)
     expect(() => evaluate("'a'.ceiling()")).toThrow(FhirPathTypeError)
     expect(() => evaluate('1.5.round(-1)')).toThrow(FhirPathTypeError)
+    // Invalid JSON inside a FHIR integer element must raise FhirPathTypeError, never a raw RangeError.
+    for (const bad of ['1', 'abc', {}, 1.5]) {
+      expect(() =>
+        evaluate(
+          '1.55.round(Patient.multipleBirth)',
+          { resourceType: 'Patient', multipleBirthInteger: bad },
+          { model: r4Model }
+        )
+      ).toThrow(FhirPathTypeError)
+    }
+    // A valueless primitive (extension-only _field) is empty, so round() propagates empty.
+    expect(
+      evaluate(
+        '1.55.round(Patient.multipleBirth)',
+        {
+          resourceType: 'Patient',
+          _multipleBirthInteger: { extension: [{ url: 'http://example.org/ext', valueString: 'x' }] },
+        },
+        { model: r4Model }
+      )
+    ).toEqual([])
   })
 
   it('power always returns a Decimal', () => {

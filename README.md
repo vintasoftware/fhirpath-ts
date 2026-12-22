@@ -535,7 +535,9 @@ version or model, an intentional difference, or a deferred feature.
 
 Property tests cover parser round trips, decimal arithmetic, and temporal
 comparisons. Generated expressions are also compared with fhirpath.js. A weekly
-job checks for changes in the upstream official suite (FHIR/fhir-test-cases).
+workflow watches for drift in the upstream official suites
+(`FHIR/fhir-test-cases`), fhirpath.js and fhirpath-py test cases, npm
+`fhirpath` releases, and published FHIRPath specification releases.
 
 See [Conformance](docs/conformance.md) for counts, skip categories, phase checks,
 reference-suite results, and test maintenance. See

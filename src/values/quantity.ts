@@ -3,7 +3,15 @@ import { Decimal } from './decimal.ts'
 import { jsonValue } from './json-numbers.ts'
 import { asNumeric } from './numeric.ts'
 import { type QuantityValue, SYSTEM_QUANTITY, type TypedValue, typeLocalName } from './typed-value.ts'
-import { canonicalizeUnit, type CanonicalUnit, fromBase, isSpecialUnit, sameDimensions, toBase } from './ucum.ts'
+import {
+  baseEqualityKey,
+  canonicalizeUnit,
+  compareInBase,
+  compareRational,
+  convertUnitValue,
+  isSpecialUnit,
+  sameDimensions,
+} from './ucum.ts'
 
 /**
  * FHIR Quantity and its specializations coerce to System.Quantity for
@@ -159,6 +167,9 @@ export function coerceQuantity(item: TypedValue): QuantityValue | undefined {
   if (raw.comparator !== undefined) {
     throw new FhirPathRuntimeError(`Cannot use a ${item.type} that has a comparator as a quantity`)
   }
+  if (raw.code !== undefined && typeof raw.code !== 'string') {
+    return undefined
+  }
   if (raw.system === UCUM_SYSTEM && typeof raw.code === 'string' && UCUM_TIME_TO_CALENDAR[raw.code] !== undefined) {
     return { value, unit: UCUM_TIME_TO_CALENDAR[raw.code] as string, calendar: true }
   }
@@ -268,7 +279,7 @@ export function quantityEqualityKey(quantity: QuantityValue): string {
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([dimension, exponent]) => `${dimension}${exponent}`)
     .join('.')
-  return `U${dimensions}|${decimalKey(toBase(quantity.value, canonical))}`
+  return `U${dimensions}|${baseEqualityKey(quantity.value, canonical)}`
 }
 
 function decimalKey(value: Decimal): string {
@@ -285,37 +296,49 @@ function compareUcum(a: QuantityValue, b: QuantityValue): -1 | 0 | 1 | undefined
   if (!(canonicalA && canonicalB && sameDimensions(canonicalA, canonicalB))) {
     return undefined
   }
-  return toBase(a.value, canonicalA).compare(toBase(b.value, canonicalB))
+  return compareInBase(a.value, canonicalA, b.value, canonicalB)
 }
 
 /**
- * Equivalence: calendar durations match their UCUM twins (`1 year ~ 1 'a'`), and
- * values compare rounded to the least precise operand: the one whose last digit
- * is worth more in base units. The other converts into its unit and both round
- * to its scale, so `4 'g' ~ 4040 'mg'` and `4040 'mg' ~ 4 'g'` are both true
- * (4.04 g rounds to 4), while `4040 'mg' ~ 4.0409 'g'` is false (4040.9 mg
- * rounds to 4041).
+ * Equivalence (spec "Quantity Equivalence"): calendar durations match their UCUM
+ * twins (`1 year ~ 1 'a'`); quantities with different commensurable units are
+ * converted to the least granular unit and compared with decimal equivalence
+ * (trailing zeroes ignored in determining precision).
  */
 export function quantitiesEquivalent(a: QuantityValue, b: QuantityValue): boolean {
   const ucumA = asUcum(a)
   const ucumB = asUcum(b)
+  if (ucumA.unit === ucumB.unit) {
+    return ucumA.value.equivalent(ucumB.value)
+  }
   const canonicalA = canonicalizeUnit(ucumA.unit)
   const canonicalB = canonicalizeUnit(ucumB.unit)
-  if (canonicalA && canonicalB && sameDimensions(canonicalA, canonicalB)) {
-    const aIsCoarse = lastDigitWorth(ucumA.value, canonicalA).compare(lastDigitWorth(ucumB.value, canonicalB)) >= 0
-    const [coarse, coarseUnit, fine, fineUnit] = aIsCoarse
-      ? [ucumA.value, canonicalA, ucumB.value, canonicalB]
-      : [ucumB.value, canonicalB, ucumA.value, canonicalA]
-    const scale = Math.max(coarse.scale, 0)
-    return coarse.round(scale).equals(fromBase(toBase(fine, fineUnit), coarseUnit).round(scale))
+  if (!(canonicalA && canonicalB && sameDimensions(canonicalA, canonicalB))) {
+    return false
   }
-  const scale = Math.max(Math.min(a.value.scale, b.value.scale), 0)
-  return compareUcum({ ...ucumA, value: ucumA.value.round(scale) }, { ...ucumB, value: ucumB.value.round(scale) }) === 0
-}
-
-/** What one unit in a value's last place is worth in base units: 10^-scale × the unit's factor. */
-function lastDigitWorth(value: Decimal, unit: CanonicalUnit): Decimal {
-  return new Decimal(1n, value.scale).multiply(unit.factor)
+  const factorOrder = compareRational(canonicalA.factor, canonicalB.factor)
+  if (factorOrder === 0) {
+    if (canonicalA.offset === undefined && canonicalB.offset === undefined) {
+      return ucumA.value.equivalent(ucumB.value)
+    }
+    const scaleA = ucumA.value.trimTrailingZeros().scale
+    const scaleB = ucumB.value.trimTrailingZeros().scale
+    const scale = Math.min(scaleA, scaleB)
+    // Both units have the same step size; convert the higher-precision operand
+    // into the lower-precision operand's unit so the less-precise value keeps
+    // its original rounding bin without offset drift (.15 / .67), and break
+    // equal-precision ties symmetrically by converting into the offset unit.
+    const keepA = scaleA < scaleB || (scaleA === scaleB && canonicalA.offset !== undefined)
+    const [valueA, valueB] = keepA
+      ? [ucumA.value, convertUnitValue(ucumB.value, canonicalB, canonicalA)]
+      : [convertUnitValue(ucumA.value, canonicalA, canonicalB), ucumB.value]
+    return valueA.round(scale).equals(valueB.round(scale))
+  }
+  const [valueA, valueB] =
+    factorOrder > 0
+      ? [ucumA.value, convertUnitValue(ucumB.value, canonicalB, canonicalA)]
+      : [convertUnitValue(ucumA.value, canonicalA, canonicalB), ucumB.value]
+  return valueA.equivalent(valueB)
 }
 
 /**
@@ -396,7 +419,7 @@ export function convertQuantity(quantity: QuantityValue, targetUnit: string): Qu
   if (!(source && target && sameDimensions(source, target))) {
     return undefined
   }
-  return { value: fromBase(toBase(quantity.value, source), target), unit: targetUnit, calendar: false }
+  return { value: convertUnitValue(quantity.value, source, target), unit: targetUnit, calendar: false }
 }
 
 function convertCalendar(
@@ -432,8 +455,7 @@ function convertCalendar(
   if (!(source && sameDimensions(source, secondsPerTarget))) {
     return undefined
   }
-  const converted = quantity.value.multiply(source.factor).divide(secondsPerTarget.factor)
-  return converted === undefined ? undefined : { value: converted, unit: targetUnit, calendar: true }
+  return { value: convertUnitValue(quantity.value, source, secondsPerTarget), unit: targetUnit, calendar: true }
 }
 
 /**
@@ -482,7 +504,7 @@ export function alignQuantities(
   if (!(canonicalA && canonicalB && sameDimensions(canonicalA, canonicalB))) {
     return undefined
   }
-  const order = canonicalA.factor.compare(canonicalB.factor)
+  const order = compareRational(canonicalA.factor, canonicalB.factor)
   // The spec picks the more granular unit; on a tie an annotated or named unit says more than `1`.
   const targetUnit = order < 0 || (order === 0 && a.unit !== '1') ? a.unit : b.unit
   const left = convertQuantity(a, targetUnit)

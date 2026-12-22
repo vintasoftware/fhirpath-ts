@@ -212,6 +212,14 @@ describe('equality (=, !=)', () => {
     expect(evaluate("1 year = 1 'a'")).toEqual([])
     expect(evaluate("1 second = 1 's'")).toEqual([true])
   })
+
+  it('collection equality returns false if any pair is false, even after an empty pair', () => {
+    expect(evaluate('(@2018 | 1) = (@2018-02 | 2)')).toEqual([false])
+    expect(evaluate('(@2018 | 1) != (@2018-02 | 2)')).toEqual([true])
+    expect(evaluate('(@2018 | 1) = (@2018-02 | 1)')).toEqual([])
+    expect(evaluate("(1 'cm' | 2 'g') = (1 's' | 3 'g')")).toEqual([false])
+    expect(evaluate("(1 'cm' | 2 'g') = (1 's' | 2 'g')")).toEqual([])
+  })
 })
 
 describe('equivalence (~, !~)', () => {
@@ -220,7 +228,8 @@ describe('equivalence (~, !~)', () => {
     ['{} ~ 1', [false]],
     ['1 ~ 1', [true]],
     ['1 ~ 1.0', [true]],
-    ['1.010 ~ 1.012', [false]],
+    ['1.010 ~ 1.012', [true]],
+    ['1.011 ~ 1.012', [false]],
     ['1.01 ~ 1.012', [true]],
     ['0.012 ~ 0.0124', [true]],
     ["'abc' ~ 'ABC'", [true]],
@@ -235,6 +244,69 @@ describe('equivalence (~, !~)', () => {
     ["1 ~ 'abc'", [false]],
   ])('%s -> %j', (expression, expected) => {
     expect(evaluate(expression)).toEqual(expected)
+  })
+
+  it('multi-item ~ is order-independent even when item equivalence is non-transitive', () => {
+    // 2 ~ 2.0, 2 ~ 1.5, and 1.6 ~ 2.0 are true, while 1.6 ~ 1.5 is false;
+    // greedy matching fails when 2 consumes 2.0 first.
+    for (const expression of [
+      '(2 | 1.6) ~ (2.0 | 1.5)',
+      '(2 | 1.6) ~ (1.5 | 2.0)',
+      '(1.6 | 2) ~ (2.0 | 1.5)',
+      '(1.6 | 2) ~ (1.5 | 2.0)',
+      '(2.0 | 1.5) ~ (2 | 1.6)',
+      '(1.5 | 2.0) ~ (2 | 1.6)',
+      "(5 'g' | 4.6 'g') ~ (5000 'mg' | 4500 'mg')",
+      "(5 'g' | 4.6 'g') ~ (4500 'mg' | 5000 'mg')",
+      "(4.6 'g' | 5 'g') ~ (5000 'mg' | 4500 'mg')",
+      "(5000 'mg' | 4500 'mg') ~ (5 'g' | 4.6 'g')",
+    ]) {
+      expect(evaluate(expression), expression).toEqual([true])
+    }
+    for (const expression of [
+      '(2 | 1.4) ~ (2.0 | 1.5)',
+      '(2 | 1.4) ~ (1.5 | 2.0)',
+      '(2 | 1.6).combine(1.6) ~ (2.0 | 1.5).combine(1.5)',
+      "(5 'g' | 4.4 'g') ~ (5000 'mg' | 4500 'mg')",
+    ]) {
+      expect(evaluate(expression), expression).toEqual([false])
+    }
+    // Multi-hop and multi-unmatched augmenting paths:
+    // 10 ~ 9.51 and 10 ~ 10.4; 9.5 ~ 9.51 and 9.5 ~ 9.461; 9.46 ~ 9.461 only.
+    expect(evaluate('(2 | 1 | 3) ~ (3 | 2 | 1)')).toEqual([true])
+    expect(evaluate('(10 | 9.5 | 9.46) ~ (9.51 | 9.461 | 10.4)')).toEqual([true])
+    expect(
+      evaluate('%a ~ %b', undefined, {
+        env: { a: [10, 10, 9.5, 9.5, 9.46, 9.46], b: [9.51, 9.51, 9.461, 9.461, 10.4, 10.4] },
+      })
+    ).toEqual([true])
+    expect(evaluate('%a ~ %b', undefined, { env: { a: [2, 2, 1.6, 1.6], b: [2.0, 2.0, 1.5, 1.5] } })).toEqual([true])
+    expect(evaluate('%a ~ %b', undefined, { env: { a: [2, 2, 1.6, 1.4], b: [2.0, 2.0, 1.5, 1.5] } })).toEqual([false])
+  })
+
+  it('handles large repeated collections without stack overflow or quadratic blowup', () => {
+    const identical = Array.from({ length: 10_000 }, () => 'a')
+    const oneDifferent = [...identical.slice(0, -1), 'b']
+    const disjointLeft = Array.from({ length: 10_000 }, (_, index) => `a${index}`)
+    const disjointRight = Array.from({ length: 10_000 }, (_, index) => `b${index}`)
+    const codes = ['c1', 'c2', 'c3', 'c4', 'c5']
+    const cycling = Array.from({ length: 3_000 }, (_, index) => codes[index % codes.length])
+    const cyclingReversed = [...cycling].reverse()
+
+    const started = performance.now()
+    expect(evaluate('%a ~ %a', undefined, { env: { a: identical } })).toEqual([true])
+    expect(evaluate('%a ~ %b', undefined, { env: { a: identical, b: oneDifferent } })).toEqual([false])
+    expect(evaluate('%a ~ %b', undefined, { env: { a: disjointLeft, b: disjointRight } })).toEqual([false])
+    expect(evaluate('%a ~ %a', undefined, { env: { a: cycling } })).toEqual([true])
+    expect(evaluate('%a ~ %b', undefined, { env: { a: cycling, b: cyclingReversed } })).toEqual([true])
+    expect(evaluate('%a = %a', undefined, { env: { a: identical } })).toEqual([true])
+    expect(evaluate('%a.distinct().count()', undefined, { env: { a: identical } })).toEqual([1])
+    expect(evaluate('%a.distinct().count()', undefined, { env: { a: cycling } })).toEqual([5])
+    // Larger than MAX_PAIR_CACHE_SIZE with multiple items requiring augmentation.
+    const largeLeft = [...Array.from({ length: 4_100 }, () => 2), 1.6, 1.6]
+    const largeRight = [...Array.from({ length: 4_100 }, () => 2.0), 1.5, 1.5]
+    expect(evaluate('%a ~ %b', undefined, { env: { a: largeLeft, b: largeRight } })).toEqual([true])
+    expect(performance.now() - started).toBeLessThan(1_000)
   })
 })
 
@@ -724,6 +796,11 @@ describe('a FHIR Quantity with a comparator', () => {
     ['Observation.repeat(children()).comparator', ['<']],
   ])('%s -> %j', (expression, expected) => {
     expect(run(expression)).toEqual(expected)
+  })
+
+  it('stops at the first unmatched item in ~ before touching a later comparator Quantity', () => {
+    expect(run("('a' | Observation.value) ~ ('b' | 5 'mg')")).toEqual([false])
+    expect(run("('x' | 'a' | Observation.value) ~ ('x' | 'b' | 5 'mg')")).toEqual([false])
   })
 
   it('names the Quantity type, never the comparator', () => {

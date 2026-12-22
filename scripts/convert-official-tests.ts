@@ -3,7 +3,9 @@
  * committed JSON the Vitest runner reads. Preserves groups, invalid/predicate/mode
  * attributes, and multiple outputs.
  *
- * Run from packages/fhirpath: node scripts/convert-official-tests.ts
+ * Usage:
+ *   node scripts/convert-official-tests.ts           # convert vendored XMLs
+ *   node scripts/convert-official-tests.ts --fetch   # fetch master XMLs first, then convert
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -11,6 +13,13 @@ import { resolve } from 'node:path'
 import { XMLParser } from 'fast-xml-parser'
 
 import type { OfficialGroup, OfficialTest } from '../src/testing/official-harness.ts'
+import {
+  fetchText,
+  readUpstreamManifest,
+  resolveContainedFile,
+  testDataFile,
+  writePlainJson,
+} from './test-corpus-utils.ts'
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -39,8 +48,16 @@ function textOf(node: unknown): string {
   return String(node)
 }
 
+async function fetchSuite(release: 'r4' | 'r5'): Promise<void> {
+  const { repo, branch } = readUpstreamManifest().officialSuites
+  const url = `https://raw.githubusercontent.com/${repo}/${branch}/${release}/fhirpath/tests-fhir-${release}.xml`
+  const xml = await fetchText(url)
+  writeFileSync(testDataFile('official', release, `tests-fhir-${release}.xml`), xml)
+}
+
 function convert(release: 'r4' | 'r5'): void {
-  const directory = resolve(import.meta.dirname, '../test-data/official', release)
+  const directory = testDataFile('official', release)
+  const fixturesDir = resolve(directory, 'fixtures')
   const xml = readFileSync(resolve(directory, `tests-fhir-${release}.xml`), 'utf8')
   const document = parser.parse(xml) as { tests: { group: unknown } }
   const groups: OfficialGroup[] = []
@@ -67,7 +84,12 @@ function convert(release: 'r4' | 'r5'): void {
         outputs: [],
       }
       if (testNode['@_inputfile'] !== undefined) {
-        test.inputfile = String(testNode['@_inputfile'])
+        const inputfile = String(testNode['@_inputfile'])
+        resolveContainedFile(fixturesDir, inputfile, {
+          extensions: ['.xml', '.json'],
+          label: `official ${release} inputfile`,
+        })
+        test.inputfile = inputfile
       }
       if (testNode['@_predicate'] === 'true') {
         test.predicate = true
@@ -102,9 +124,14 @@ function convert(release: 'r4' | 'r5'): void {
     }
     groups.push(group)
   }
-  writeFileSync(resolve(directory, 'tests.json'), `${JSON.stringify(groups, null, 2)}\n`)
+  writePlainJson(resolve(directory, 'tests.json'), groups)
   console.log(`wrote ${release}/tests.json: ${groups.length} groups, ${testCount} tests`)
 }
 
-convert('r4')
-convert('r5')
+const shouldFetch = process.argv.includes('--fetch')
+for (const release of ['r4', 'r5'] as const) {
+  if (shouldFetch) {
+    await fetchSuite(release)
+  }
+  convert(release)
+}

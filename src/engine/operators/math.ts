@@ -20,7 +20,7 @@ import {
   systemTypeOf,
   type TypedValue,
 } from '../../values/typed-value.ts'
-import { canonicalizeUnit, isSpecialUnit, sameDimensions } from '../../values/ucum.ts'
+import { canonicalizeUnit, isSpecialUnit, ratioInBase, sameDimensions, toBase } from '../../values/ucum.ts'
 import type { BinaryOperatorTable, UnaryOperatorImpl } from './index.ts'
 
 type ArithmeticOperator = '+' | '-' | '*' | '/' | 'div' | 'mod'
@@ -112,9 +112,7 @@ function calendarMultiplicative(operator: '*' | '/', left: QuantityValue, right:
     const leftCanonical = canonicalizeUnit(leftUcum.unit)
     const rightCanonical = canonicalizeUnit(rightUcum.unit)
     if (leftCanonical && rightCanonical && sameDimensions(leftCanonical, rightCanonical)) {
-      const ratio = leftUcum.value
-        .multiply(leftCanonical.factor)
-        .divide(rightUcum.value.multiply(rightCanonical.factor))
+      const ratio = ratioInBase(leftUcum.value, leftCanonical, rightUcum.value, rightCanonical)
       return ratio === undefined ? [] : [{ type: SYSTEM_QUANTITY, value: { value: ratio, unit: '1', calendar: false } }]
     }
     return quantityArithmetic('/', leftUcum, rightUcum)
@@ -138,7 +136,7 @@ function dimensionlessValue(quantity: QuantityValue): Decimal | undefined {
   if (!canonical || Object.keys(canonical.dimensions).length > 0) {
     return undefined
   }
-  return quantity.value.multiply(canonical.factor)
+  return toBase(quantity.value, canonical)
 }
 
 function calendarAsUcum(quantity: QuantityValue): QuantityValue {

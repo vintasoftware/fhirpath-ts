@@ -2,9 +2,10 @@ import { Decimal } from './decimal.ts'
 
 /**
  * Minimal UCUM support: enough units for quantity comparison, conversion, the
- * official test suites, and clinical questionnaires. Factors are exact
- * Decimals, so `1 'm' = 100 'cm'` holds without float drift. Anything outside
- * this table still works as an opaque unit that only compares with itself.
+ * official test suites, and clinical questionnaires. Factors are exact rational
+ * fractions, so `1 'm' = 100 'cm'` and `60 '/min' = 1 'Hz'` hold without float
+ * or decimal-division drift. Anything outside this table still works as an
+ * opaque unit that only compares with itself.
  *
  * UCUM special units are not ratio scales. The offset temperatures (Celsius,
  * Fahrenheit, Réaumur) convert to kelvin; the others, such as the bel, neper,
@@ -52,6 +53,7 @@ const ATOMS: Readonly<Record<string, UnitAtom>> = {
   // Temperature reduces to the Rankine degree, so every factor stays an exact decimal:
   // 1 K = 1.8 °R, and the offset temperatures add their offset first.
   K: { dimension: 'K', factor: '1.8', prefixable: true },
+  '[degR]': { dimension: 'K', factor: '1', prefixable: false },
   Cel: { dimension: 'K', factor: '1.8', prefixable: true, special: { kind: 'offset', offset: '273.15' } },
   '[degF]': { dimension: 'K', factor: '1', prefixable: false, special: { kind: 'offset', offset: '459.67' } },
   '[degRe]': { dimension: 'K', factor: '2.25', prefixable: false, special: { kind: 'offset', offset: '218.52' } },
@@ -88,6 +90,7 @@ const ATOMS: Readonly<Record<string, UnitAtom>> = {
  * reduces once, in table order, so a definition may name an earlier entry.
  */
 const DERIVED: Readonly<Record<string, { factor: string; unit: string }>> = {
+  Hz: { factor: '1', unit: '1/s' },
   N: { factor: '1', unit: 'kg.m/s2' },
   Pa: { factor: '1', unit: 'N/m2' },
   // UCUM defines the meter of mercury column as 133.3220 kPa.
@@ -119,9 +122,100 @@ const SPECIAL_UNITS: ReadonlySet<string> = new Set(
   )
 )
 
+/** Exact rational fraction `num / den` in lowest terms with `den > 0`. */
+export interface Rational {
+  readonly num: bigint
+  readonly den: bigint
+}
+
+const ZERO: Rational = { num: 0n, den: 1n }
+const ONE: Rational = { num: 1n, den: 1n }
+
+function gcd(a: bigint, b: bigint): bigint {
+  let x = a < 0n ? -a : a
+  let y = b < 0n ? -b : b
+  while (y !== 0n) {
+    const remainder = x % y
+    x = y
+    y = remainder
+  }
+  return x
+}
+
+function reduce(num: bigint, den: bigint): Rational {
+  if (num === 0n) {
+    return ZERO
+  }
+  if (den === 1n) {
+    return { num, den }
+  }
+  const sign = den < 0n ? -1n : 1n
+  const n = sign * num
+  const d = sign * den
+  const divisor = gcd(n, d)
+  return { num: n / divisor, den: d / divisor }
+}
+
+function decimalStringToRational(text: string): Rational {
+  const decimal = Decimal.fromString(text) as Decimal
+  return reduce(decimal.digits, 10n ** BigInt(decimal.scale))
+}
+
+function multiplyRational(a: Rational, b: Rational): Rational {
+  return reduce(a.num * b.num, a.den * b.den)
+}
+
+function divideRational(a: Rational, b: Rational): Rational {
+  return reduce(a.num * b.den, a.den * b.num)
+}
+
+function powRational(base: Rational, exponent: number): Rational {
+  if (exponent === 0) {
+    return ONE
+  }
+  const power = BigInt(Math.abs(exponent))
+  const num = base.num ** power
+  const den = base.den ** power
+  // `base` is already in lowest terms, so `num` and `den` remain coprime.
+  return exponent < 0 ? { num: den, den: num } : { num, den }
+}
+
+/** Exact cross-multiplied comparison of two rationals with positive denominators. */
+export function compareRational(a: Rational, b: Rational): -1 | 0 | 1 {
+  const left = a.num * b.den
+  const right = b.num * a.den
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+function rationalToDecimal(value: Rational, minScale = 0): Decimal {
+  if (value.num === 0n) {
+    return Decimal.zero()
+  }
+  let den = value.den
+  let twos = 0
+  while (den % 2n === 0n) {
+    den /= 2n
+    twos += 1
+  }
+  let fives = 0
+  while (den % 5n === 0n) {
+    den /= 5n
+    fives += 1
+  }
+  const exactScale = Math.max(twos, fives)
+  const scaledNum = value.num * 2n ** BigInt(exactScale - twos) * 5n ** BigInt(exactScale - fives)
+  const decimal = new Decimal(scaledNum, exactScale)
+  if (den === 1n) {
+    return decimal
+  }
+  // Non-terminating decimal (denominator has prime factors other than 2 and 5).
+  const numerator = exactScale >= minScale ? decimal : decimal.withScale(minScale)
+  return numerator.divide(new Decimal(den, 0)) as Decimal
+}
+
 export interface CanonicalUnit {
-  /** Multiplier to base units, exact. */
-  factor: Decimal
+  /** Multiplier to base units, exact rational fraction. */
+  factor: Rational
   /** Added before the factor, for an offset temperature. */
   offset?: Decimal
   /** Dimension exponents, e.g. `g/m` → { g: 1, m: -1 }. Dimensionless entries are dropped. */
@@ -130,14 +224,14 @@ export interface CanonicalUnit {
 
 /**
  * Real UCUM exponents are single-digit (m2, cm3, s2). Larger ones would make
- * powDecimal multiply huge exact BigInts — a tiny expression could hang the
+ * powRational build huge exact BigInts — a tiny expression could hang the
  * process — so anything past this stays an opaque unit.
  */
 const MAX_EXPONENT_MAGNITUDE = 9
 
 /** One unit term reduced to base dimensions, before its exponent is applied. */
 interface ResolvedUnit {
-  factor: Decimal
+  factor: Rational
   dimensions: Readonly<Record<string, number>>
   special?: UnitAtom['special']
 }
@@ -147,7 +241,7 @@ const UNITS = new Map<string, ResolvedUnit & { prefixable: boolean }>()
 for (const [key, atom] of Object.entries(ATOMS)) {
   const exponent = VOLUME_ATOMS.has(key) ? 3 : 1
   UNITS.set(key, {
-    factor: Decimal.fromString(atom.factor) as Decimal,
+    factor: decimalStringToRational(atom.factor),
     dimensions: atom.dimension === '1' ? {} : { [atom.dimension]: exponent },
     prefixable: atom.prefixable,
     ...(atom.special !== undefined && { special: atom.special }),
@@ -157,7 +251,7 @@ for (const [key, { factor, unit }] of Object.entries(DERIVED)) {
   // Every definition reduces; a table error fails here, when the module loads.
   const definition = canonicalizeUnit(unit) as CanonicalUnit
   UNITS.set(key, {
-    factor: definition.factor.multiply(Decimal.fromString(factor) as Decimal),
+    factor: multiplyRational(definition.factor, decimalStringToRational(factor)),
     dimensions: definition.dimensions,
     prefixable: true,
   })
@@ -185,7 +279,7 @@ function parseComponent(text: string): ResolvedUnit | undefined {
   if (!resolved || resolved.special !== undefined) {
     return undefined
   }
-  return { factor: powDecimal(resolved.factor, exponent), dimensions: scaled(resolved.dimensions, exponent) }
+  return { factor: powRational(resolved.factor, exponent), dimensions: scaled(resolved.dimensions, exponent) }
 }
 
 /** A unit symbol, optionally after a prefix its unit takes. */
@@ -197,7 +291,7 @@ function resolveUnit(text: string): ResolvedUnit | undefined {
   for (const [prefix, prefixFactor] of Object.entries(PREFIXES)) {
     const unit = text.startsWith(prefix) ? UNITS.get(text.slice(prefix.length)) : undefined
     if (unit?.prefixable) {
-      return { ...unit, factor: unit.factor.multiply(Decimal.fromString(prefixFactor) as Decimal) }
+      return { ...unit, factor: multiplyRational(unit.factor, decimalStringToRational(prefixFactor)) }
     }
   }
   return undefined
@@ -205,21 +299,6 @@ function resolveUnit(text: string): ResolvedUnit | undefined {
 
 function scaled(dimensions: Readonly<Record<string, number>>, exponent: number): Record<string, number> {
   return Object.fromEntries(Object.entries(dimensions).map(([dimension, power]) => [dimension, power * exponent]))
-}
-
-function powDecimal(base: Decimal, exponent: number): Decimal {
-  if (exponent === 0) {
-    return new Decimal(1n, 0)
-  }
-  let result = new Decimal(1n, 0)
-  for (let i = 0; i < Math.abs(exponent); i++) {
-    result = result.multiply(base)
-  }
-  if (exponent < 0) {
-    // Factors are exact positive decimals, so the inverse always exists.
-    return new Decimal(1n, 0).divide(result) as Decimal
-  }
-  return result
 }
 
 /**
@@ -241,7 +320,7 @@ function withoutAnnotations(unit: string): string {
 export function canonicalizeUnit(unit: string): CanonicalUnit | undefined {
   const expression = withoutAnnotations(unit)
   const [numerator = '', ...denominators] = expression.split('/')
-  let factor = new Decimal(1n, 0)
+  let factor = ONE
   let offset: Decimal | undefined
   const dimensions: Record<string, number> = {}
   const apply = (componentText: string, sign: 1 | -1): boolean => {
@@ -255,7 +334,7 @@ export function canonicalizeUnit(unit: string): CanonicalUnit | undefined {
     if (!component) {
       return false
     }
-    factor = sign === 1 ? factor.multiply(component.factor) : (factor.divide(component.factor) as Decimal)
+    factor = sign === 1 ? multiplyRational(factor, component.factor) : divideRational(factor, component.factor)
     for (const [dimension, power] of Object.entries(component.dimensions)) {
       const next = (dimensions[dimension] ?? 0) + sign * power
       if (next === 0) {
@@ -281,15 +360,48 @@ export function canonicalizeUnit(unit: string): CanonicalUnit | undefined {
   return offset === undefined ? { factor, dimensions } : { factor, offset, dimensions }
 }
 
-/** A value in base units: (value + offset) × factor. */
-export function toBase(value: Decimal, unit: CanonicalUnit): Decimal {
-  return (unit.offset === undefined ? value : value.add(unit.offset)).multiply(unit.factor)
+function toBaseUnreduced(value: Decimal, unit: CanonicalUnit): Rational {
+  const shifted = unit.offset === undefined ? value : value.add(unit.offset)
+  return { num: shifted.digits * unit.factor.num, den: 10n ** BigInt(shifted.scale) * unit.factor.den }
 }
 
-/** The inverse of `toBase`. Factors are never zero, so the division always succeeds. */
-export function fromBase(base: Decimal, unit: CanonicalUnit): Decimal {
-  const value = base.divide(unit.factor) as Decimal
-  return unit.offset === undefined ? value : value.subtract(unit.offset)
+/** Exact comparison of `(a, unitA)` and `(b, unitB)` in base units, with no rounding. */
+export function compareInBase(a: Decimal, unitA: CanonicalUnit, b: Decimal, unitB: CanonicalUnit): -1 | 0 | 1 {
+  return compareRational(toBaseUnreduced(a, unitA), toBaseUnreduced(b, unitB))
+}
+
+/** Canonical reduced fraction key in base units; two same-dimension quantities share a key iff `compareInBase` is 0. */
+export function baseEqualityKey(value: Decimal, unit: CanonicalUnit): string {
+  const raw = toBaseUnreduced(value, unit)
+  const reduced = reduce(raw.num, raw.den)
+  return `${reduced.num}/${reduced.den}`
+}
+
+/** Convert `value` from `source` to `target` in one exact rational step (rounding only if the converted value is non-terminating). */
+export function convertUnitValue(value: Decimal, source: CanonicalUnit, target: CanonicalUnit): Decimal {
+  const shifted = source.offset === undefined ? value : value.add(source.offset)
+  const ratio = reduce(
+    shifted.digits * source.factor.num * target.factor.den,
+    10n ** BigInt(shifted.scale) * source.factor.den * target.factor.num
+  )
+  const converted = rationalToDecimal(ratio, shifted.scale)
+  return target.offset === undefined ? converted : converted.subtract(target.offset)
+}
+
+/** A value in base units as a Decimal: `(value + offset) × factor`. */
+export function toBase(value: Decimal, unit: CanonicalUnit): Decimal {
+  const raw = toBaseUnreduced(value, unit)
+  return rationalToDecimal(reduce(raw.num, raw.den), value.scale)
+}
+
+/** Exact ratio `(a × unitA.factor) / (b × unitB.factor)` as a Decimal, or undefined when `b` is zero. */
+export function ratioInBase(a: Decimal, unitA: CanonicalUnit, b: Decimal, unitB: CanonicalUnit): Decimal | undefined {
+  if (b.isZero()) {
+    return undefined
+  }
+  const numA = toBaseUnreduced(a, unitA)
+  const numB = toBaseUnreduced(b, unitB)
+  return rationalToDecimal(reduce(numA.num * numB.den, numA.den * numB.num), Math.max(a.scale, b.scale))
 }
 
 /**

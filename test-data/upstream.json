@@ -1,0 +1,23 @@
+{
+  "spec": {
+    "packageListUrl": "https://hl7.org/fhirpath/package-list.json",
+    "version": "3.0.0",
+    "releasePath": "https://hl7.org/fhirpath/STU3/"
+  },
+  "officialSuites": {
+    "repo": "FHIR/fhir-test-cases",
+    "branch": "master"
+  },
+  "fhirpathJs": {
+    "repo": "HL7/fhirpath.js",
+    "branch": "master",
+    "tag": "6.0.0",
+    "commit": "146ec99267884177d49a791437b876d2920273ed"
+  },
+  "fhirpathPy": {
+    "repo": "beda-software/fhirpath-py",
+    "branch": "master",
+    "commit": "41de3574e6586d8a9ad13b5246325e89ed3f7ec8",
+    "files": ["3.2_paths.yaml", "5.2.8_coalesce.yaml"]
+  }
+}

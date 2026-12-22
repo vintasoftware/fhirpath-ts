@@ -1,5 +1,7 @@
 import { Temporal } from '../../values/datetime.ts'
+import { Decimal } from '../../values/decimal.ts'
 import { isElementKey, jsonEquals, sameSidecars } from '../../values/json-equality.ts'
+import { jsonValue } from '../../values/json-numbers.ts'
 import { asNumeric } from '../../values/numeric.ts'
 import {
   coerceQuantityPair,
@@ -228,9 +230,7 @@ export function pairEquivalent(a: TypedValue, b: TypedValue): boolean {
   const numericA = asNumeric(a)
   const numericB = asNumeric(b)
   if (numericA && numericB) {
-    // Rounded to the least precise operand.
-    const scale = Math.min(numericA.value.scale, numericB.value.scale)
-    return numericA.value.round(scale).equals(numericB.value.round(scale))
+    return numericA.value.equivalent(numericB.value)
   }
   if (a.value instanceof Temporal && b.value instanceof Temporal) {
     return compareTemporal(a.value, b.value) === 0
@@ -287,9 +287,21 @@ function normalizeString(value: string): string {
   return value.replace(/\s/g, ' ').toLowerCase()
 }
 
+function asDecimalValue(value: unknown): Decimal | undefined {
+  if (value instanceof Decimal) {
+    return value
+  }
+  return typeof value === 'number' ? Decimal.fromNumber(value) : undefined
+}
+
 function deepEquivalent(a: unknown, b: unknown): boolean {
   if (a === b) {
     return true
+  }
+  const decimalA = asDecimalValue(a)
+  const decimalB = asDecimalValue(b)
+  if (decimalA !== undefined && decimalB !== undefined) {
+    return decimalA.equivalent(decimalB)
   }
   if (typeof a === 'string' && typeof b === 'string') {
     return normalizeString(a) === normalizeString(b)
@@ -299,7 +311,7 @@ function deepEquivalent(a: unknown, b: unknown): boolean {
       Array.isArray(a) &&
       Array.isArray(b) &&
       a.length === b.length &&
-      a.every((item, index) => deepEquivalent(item, b[index]))
+      a.every((_, index) => deepEquivalent(jsonValue(a, index), jsonValue(b, index)))
     )
   }
   if (typeof a === 'object' && a !== null && typeof b === 'object' && b !== null) {
@@ -308,11 +320,13 @@ function deepEquivalent(a: unknown, b: unknown): boolean {
     const keysB = Object.keys(b).filter(isValueKey)
     return (
       keysA.length === keysB.length &&
-      keysA.every(key => deepEquivalent((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) &&
+      keysA.every(key =>
+        deepEquivalent(jsonValue(a as Record<string, unknown>, key), jsonValue(b as Record<string, unknown>, key))
+      ) &&
       sameSidecars(a as Record<string, unknown>, b as Record<string, unknown>, deepEquivalent)
     )
   }
-  return a === b
+  return false
 }
 
 /** Excludes a complex value's `id` and `_field` siblings; `sameSidecars` compares the siblings. */
@@ -320,7 +334,7 @@ function isValueKey(key: string): boolean {
   return key !== 'id' && isElementKey(key)
 }
 
-/** Collection `=`: empty operand → empty; different lengths → false; ordered pairwise. */
+/** Collection `=`: empty operand → empty; different lengths → false; ordered pairwise (spec "= (Equals)"). */
 export function collectionEquals(left: TypedValue[], right: TypedValue[]): boolean | undefined {
   if (left.length === 0 || right.length === 0) {
     return undefined
@@ -328,40 +342,170 @@ export function collectionEquals(left: TypedValue[], right: TypedValue[]): boole
   if (left.length !== right.length) {
     return false
   }
-  let result = true
+  let hasEmpty = false
   for (let i = 0; i < left.length; i++) {
     const pair = pairEquals(left[i] as TypedValue, right[i] as TypedValue)
-    if (pair === undefined) {
-      return undefined
+    if (pair === false) {
+      return false
     }
-    result = result && pair
+    if (pair === undefined) {
+      hasEmpty = true
+    }
   }
-  return result
+  return hasEmpty ? undefined : true
 }
 
-/** Collection `~`: both empty → true; order-independent multiset matching. */
+const MAX_PAIR_CACHE_SIZE = 4096
+
+/** Collection `~`: both empty → true; order-independent multiset matching (bipartite matching). */
 export function collectionEquivalent(left: TypedValue[], right: TypedValue[]): boolean {
-  if (left.length === 0 && right.length === 0) {
-    return true
-  }
-  if (left.length !== right.length) {
+  const count = left.length
+  if (count !== right.length) {
     return false
   }
-  const used = new Array<boolean>(right.length).fill(false)
-  for (const item of left) {
+  if (count === 0) {
+    return true
+  }
+  if (count === 1) {
+    return pairEquivalent(left[0] as TypedValue, right[0] as TypedValue)
+  }
+  const matchLeft = new Int32Array(count).fill(-1)
+  const matchRight = new Int32Array(count).fill(-1)
+  let firstFree = 0
+  let noFreeEdge: Uint8Array | undefined
+  let pairCache: Uint8Array | undefined
+  let parentLeft: Int32Array | undefined
+  let unvisited: Int32Array | undefined
+  let queue: Int32Array | undefined
+  // Greedy pass: take the first free equivalent right item, skipping used ones
+  // without calling pairEquivalent. When an item has no free match, augment
+  // immediately so a collection with no matching stops at the first unmatched item.
+  for (let i = 0; i < count; i++) {
+    const item = left[i] as TypedValue
     let matched = false
-    for (let i = 0; i < right.length; i++) {
-      if (!used[i] && pairEquivalent(item, right[i] as TypedValue)) {
-        used[i] = true
+    for (let j = firstFree; j < count; j++) {
+      if (matchRight[j] !== -1) {
+        continue
+      }
+      if (pairEquivalent(item, right[j] as TypedValue)) {
+        matchLeft[i] = j
+        matchRight[j] = i
+        if (j === firstFree) {
+          while (firstFree < count && matchRight[firstFree] !== -1) {
+            firstFree++
+          }
+        }
         matched = true
         break
       }
     }
     if (!matched) {
-      return false
+      if (i === 0) {
+        return false
+      }
+      if (noFreeEdge === undefined) {
+        // Iterative BFS augmenting search so path length cannot overflow the call stack.
+        // Any item that failed the greedy step has no equivalent item among the
+        // remaining free right items (free items only shrink as matches are added).
+        noFreeEdge = new Uint8Array(count)
+        pairCache = count <= MAX_PAIR_CACHE_SIZE ? new Uint8Array(count * count) : undefined
+        parentLeft = new Int32Array(count)
+        unvisited = new Int32Array(count)
+        queue = new Int32Array(count)
+      }
+      noFreeEdge[i] = 1
+      if (
+        !augmentMatch(
+          i,
+          left,
+          right,
+          matchLeft,
+          matchRight,
+          noFreeEdge,
+          pairCache,
+          parentLeft as Int32Array,
+          unvisited as Int32Array,
+          queue as Int32Array
+        )
+      ) {
+        return false
+      }
+      while (firstFree < count && matchRight[firstFree] !== -1) {
+        firstFree++
+      }
     }
   }
   return true
+}
+
+function isPairEquivalent(
+  left: TypedValue[],
+  right: TypedValue[],
+  leftIndex: number,
+  rightIndex: number,
+  pairCache: Uint8Array | undefined
+): boolean {
+  if (pairCache === undefined) {
+    return pairEquivalent(left[leftIndex] as TypedValue, right[rightIndex] as TypedValue)
+  }
+  const key = leftIndex * right.length + rightIndex
+  const cached = pairCache[key]
+  if (cached !== 0) {
+    return cached === 2
+  }
+  const equivalent = pairEquivalent(left[leftIndex] as TypedValue, right[rightIndex] as TypedValue)
+  pairCache[key] = equivalent ? 2 : 1
+  return equivalent
+}
+
+function augmentMatch(
+  startLeft: number,
+  left: TypedValue[],
+  right: TypedValue[],
+  matchLeft: Int32Array,
+  matchRight: Int32Array,
+  noFreeEdge: Uint8Array,
+  pairCache: Uint8Array | undefined,
+  parentLeft: Int32Array,
+  unvisited: Int32Array,
+  queue: Int32Array
+): boolean {
+  const count = right.length
+  for (let j = 0; j < count; j++) {
+    unvisited[j] = j
+  }
+  let unvisitedCount = count
+  let head = 0
+  let tail = 0
+  queue[tail++] = startLeft
+  while (head < tail && unvisitedCount > 0) {
+    const leftIndex = queue[head++] as number
+    const skipFree = noFreeEdge[leftIndex] === 1
+    let index = 0
+    while (index < unvisitedCount) {
+      const j = unvisited[index] as number
+      const previous = matchRight[j] as number
+      if ((skipFree && previous === -1) || !isPairEquivalent(left, right, leftIndex, j, pairCache)) {
+        index++
+        continue
+      }
+      parentLeft[j] = leftIndex
+      if (previous === -1) {
+        let currentRight = j
+        while (currentRight !== -1) {
+          const currentLeft = parentLeft[currentRight] as number
+          const nextRight = matchLeft[currentLeft] as number
+          matchRight[currentRight] = currentLeft
+          matchLeft[currentLeft] = currentRight
+          currentRight = nextRight
+        }
+        return true
+      }
+      unvisited[index] = unvisited[--unvisitedCount] as number
+      queue[tail++] = previous
+    }
+  }
+  return false
 }
 
 function wrap(value: boolean | undefined): TypedValue[] {

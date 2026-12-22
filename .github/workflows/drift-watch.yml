@@ -1,8 +1,18 @@
-# Upstream drift watch (report-only): re-converts the official FHIRPath suites
-# from FHIR/fhir-test-cases@master and fails this scheduled run when new or
-# changed cases have appeared since the vendored snapshot. It never blocks PRs —
-# a red run is the signal to re-vendor (update the XMLs, re-run the converter,
-# and triage new cases through the skip manifests).
+# Upstream drift watch (report-only): runs weekly and on manual dispatch, and
+# never blocks PRs. Four independent jobs check for upstream drift so one red
+# check never hides the others:
+#
+#   1. official-suites    — re-converts FHIR/fhir-test-cases@master XMLs and
+#                           diffs test-data/official/ (attaches a patch on drift).
+#   2. fhirpathjs-cases   — re-converts HL7/fhirpath.js@master and
+#                           beda-software/fhirpath-py@master extras and diffs
+#                           test-data/fhirpathjs/ (attaches a patch on drift).
+#   3. fhirpathjs-release — compares the npm `fhirpath` latest release against
+#                           the version this repository tests against.
+#   4. fhirpath-spec      — compares published releases in HL7's
+#                           package-list.json against the targeted version in
+#                           test-data/upstream.json (reports newer ballots in
+#                           the step summary without failing).
 name: Upstream drift watch
 
 on:
@@ -15,7 +25,8 @@ permissions:
   contents: read
 
 jobs:
-  drift:
+  official-suites:
+    name: Official FHIRPath XML suites
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -30,20 +41,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Fetch upstream suites from FHIR/fhir-test-cases@master
-        run: |
-          curl -fsSL -o test-data/official/r4/tests-fhir-r4.xml \
-            https://raw.githubusercontent.com/FHIR/fhir-test-cases/master/r4/fhirpath/tests-fhir-r4.xml
-          curl -fsSL -o test-data/official/r5/tests-fhir-r5.xml \
-            https://raw.githubusercontent.com/FHIR/fhir-test-cases/master/r5/fhirpath/tests-fhir-r5.xml
-
-      - name: Re-run the converter
-        run: node scripts/convert-official-tests.ts
+      - name: Fetch and convert official suites from FHIR/fhir-test-cases@master
+        run: node scripts/convert-official-tests.ts --fetch
 
       - name: Diff against the vendored snapshot
         run: |
           if git diff --quiet -- test-data/official; then
-            echo "No upstream drift: the vendored suites match fhir-test-cases@master."
+            {
+              echo "## Official FHIRPath XML suites"
+              echo
+              echo "No upstream drift: the vendored suites match \`FHIR/fhir-test-cases@master\`."
+            } >> "$GITHUB_STEP_SUMMARY"
           else
             {
               echo "## Upstream drift detected in FHIR/fhir-test-cases@master"
@@ -52,16 +60,93 @@ jobs:
               git diff --stat -- test-data/official
               echo '```'
               echo
-              echo "Re-vendor the XMLs, re-run scripts/convert-official-tests.ts, and triage new cases through the skip manifests."
+              echo "Re-vendor with \`node scripts/convert-official-tests.ts --fetch\` and triage new cases through the skip manifests."
             } >> "$GITHUB_STEP_SUMMARY"
-            git diff -- test-data/official > upstream-drift.patch
+            git diff -- test-data/official > official-suites-drift.patch
             exit 1
           fi
 
-      - name: Upload drift patch
+      - name: Upload official-suites drift patch
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: upstream-drift
-          path: upstream-drift.patch
+          name: official-suites-drift
+          path: official-suites-drift.patch
           if-no-files-found: ignore
+
+  fhirpathjs-cases:
+    name: fhirpath.js & fhirpath-py test cases
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Fetch and convert upstream YAML cases from master
+        run: node scripts/convert-fhirpathjs-tests.ts --latest
+
+      - name: Diff against the vendored snapshot
+        run: |
+          if git diff --quiet -- test-data/fhirpathjs && [ -z "$(git ls-files --others --exclude-standard -- test-data/fhirpathjs)" ]; then
+            {
+              echo "## fhirpath.js & fhirpath-py test cases"
+              echo
+              echo "No upstream drift: the vendored corpus matches \`HL7/fhirpath.js@master\` and \`beda-software/fhirpath-py@master\` extras."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## Upstream drift detected in fhirpath.js / fhirpath-py test cases"
+              echo
+              echo '```'
+              git status --short -- test-data/fhirpathjs
+              git diff --stat -- test-data/fhirpathjs
+              echo '```'
+              echo
+              echo "Update \`test-data/upstream.json\`, run \`node scripts/convert-fhirpathjs-tests.ts\`, and triage differences in \`test-data/fhirpathjs/quirk-manifest.ts\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            git add -N -- test-data/fhirpathjs
+            git diff -- test-data/fhirpathjs > fhirpathjs-cases-drift.patch
+            exit 1
+          fi
+
+      - name: Upload fhirpathjs-cases drift patch
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fhirpathjs-cases-drift
+          path: fhirpathjs-cases-drift.patch
+          if-no-files-found: ignore
+
+  fhirpathjs-release:
+    name: fhirpath.js npm releases
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Check latest npm fhirpath release
+        run: node scripts/check-upstream-drift.ts fhirpathjs-release
+
+  fhirpath-spec:
+    name: FHIRPath spec releases
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Check HL7 FHIRPath package-list.json
+        run: node scripts/check-upstream-drift.ts fhirpath-spec

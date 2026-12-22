@@ -5,29 +5,32 @@ import { canonicalizeUnit } from './ucum.ts'
 
 describe('unit canonicalization', () => {
   it('resolves prefixed units', () => {
-    expect(canonicalizeUnit('mg')?.factor.toString()).toBe('0.001')
-    expect(canonicalizeUnit('kg')?.factor.toString()).toBe('1000')
-    expect(canonicalizeUnit('cm')?.factor.toString()).toBe('0.01')
-    expect(canonicalizeUnit('ms')?.factor.toString()).toBe('0.001')
+    expect(canonicalizeUnit('mg')?.factor).toEqual({ num: 1n, den: 1000n })
+    expect(canonicalizeUnit('kg')?.factor).toEqual({ num: 1000n, den: 1n })
+    expect(canonicalizeUnit('cm')?.factor).toEqual({ num: 1n, den: 100n })
+    expect(canonicalizeUnit('ms')?.factor).toEqual({ num: 1n, den: 1000n })
   })
 
   it('keeps atom matches ahead of prefix splits', () => {
     expect(canonicalizeUnit('min')?.dimensions).toEqual({ s: 1 })
-    expect(canonicalizeUnit('min')?.factor.toString()).toBe('60')
-    expect(canonicalizeUnit('mo')?.factor.toString()).toBe('2629800')
+    expect(canonicalizeUnit('min')?.factor).toEqual({ num: 60n, den: 1n })
+    expect(canonicalizeUnit('mo')?.factor).toEqual({ num: 2629800n, den: 1n })
   })
 
   it('handles exponents and compound units', () => {
     expect(canonicalizeUnit('m2')?.dimensions).toEqual({ m: 2 })
-    expect(canonicalizeUnit('cm2')?.factor.toString()).toBe('0.0001')
+    expect(canonicalizeUnit('cm2')?.factor).toEqual({ num: 1n, den: 10000n })
     expect(canonicalizeUnit('g/m')?.dimensions).toEqual({ g: 1, m: -1 })
     expect(canonicalizeUnit('kg.m/s2')?.dimensions).toEqual({ g: 1, m: 1, s: -2 })
     expect(canonicalizeUnit('m/m')?.dimensions).toEqual({})
+    expect(canonicalizeUnit('/min')?.factor).toEqual({ num: 1n, den: 60n })
+    expect(canonicalizeUnit('/h')?.factor).toEqual({ num: 1n, den: 3600n })
+    expect(canonicalizeUnit('min-1')?.factor).toEqual({ num: 1n, den: 60n })
   })
 
   it('handles volumes and dimensionless units', () => {
     expect(canonicalizeUnit('L')?.dimensions).toEqual({ m: 3 })
-    expect(canonicalizeUnit('mL')?.factor.toString()).toBe('0.000001')
+    expect(canonicalizeUnit('mL')?.factor).toEqual({ num: 1n, den: 1000000n })
     expect(canonicalizeUnit('%')?.dimensions).toEqual({})
     expect(canonicalizeUnit('1')?.dimensions).toEqual({})
   })
@@ -38,11 +41,11 @@ describe('unit canonicalization', () => {
       dimensions: { g: 1, m: 1, s: -2 },
     })
     expect(canonicalizeUnit('kPa')?.dimensions).toEqual({ g: 1, m: -1, s: -2 })
-    expect(canonicalizeUnit('kPa')?.factor.toString()).toBe('1000000')
+    expect(canonicalizeUnit('kPa')?.factor).toEqual({ num: 1000000n, den: 1n })
     // UCUM defines the meter of mercury column as 133.3220 kPa; the milli prefix applies to it.
     // Base units are grams, so a pascal is 1000 g/(m.s2).
-    expect(canonicalizeUnit('mm[Hg]')?.factor.toNumber()).toBe(133.322 * 1000)
-    expect(canonicalizeUnit('cm[Hg]')?.factor.toNumber()).toBe(1333.22 * 1000)
+    expect(canonicalizeUnit('mm[Hg]')?.factor).toEqual({ num: 133322n, den: 1n })
+    expect(canonicalizeUnit('cm[Hg]')?.factor).toEqual({ num: 1333220n, den: 1n })
     expect(canonicalizeUnit('m[Hg]2')?.dimensions).toEqual({ g: 2, m: -2, s: -4 })
   })
 
@@ -133,12 +136,41 @@ describe('cross-unit quantity semantics', () => {
   })
 
   it('powers of ten are dimensionless units', () => {
-    expect(canonicalizeUnit('10*3')?.factor.toString()).toBe('1000')
-    expect(canonicalizeUnit('10^-3')?.factor.toString()).toBe('0.001')
+    expect(canonicalizeUnit('10*3')?.factor).toEqual({ num: 1000n, den: 1n })
+    expect(canonicalizeUnit('10^-3')?.factor).toEqual({ num: 1n, den: 1000n })
     expect(canonicalizeUnit('10*3/L')?.dimensions).toEqual({ m: -3 })
     expect(evaluate("1 '10*3' + 1")).toEqual([{ value: 1001, unit: '1' }])
     expect(evaluate("1 '10*3' = 1000 '1'")).toEqual([true])
     expect(evaluate("1 '10*3/L' + 1 '/mL'")).toEqual([{ value: 2, unit: '10*3/L' }])
+  })
+
+  it('compares and deduplicates frequency units (/min, /h, /d, /s, Hz) exactly', () => {
+    for (const [expression, expected] of [
+      ["60 '/min' = 1 'Hz'", [true]],
+      ["60 '/min' = 1 '/s'", [true]],
+      ["60 '/min' <= 1 'Hz'", [true]],
+      ["60 '/min' > 1 'Hz'", [false]],
+      ["60 '/min' < 1 'Hz'", [false]],
+      ["60 '/min' >= 1 'Hz'", [true]],
+      ["61 '/min' > 1 'Hz'", [true]],
+      ["59 '/min' < 1 'Hz'", [true]],
+      ["3600 '/h' = 1 'Hz'", [true]],
+      ["3600 '/h' <= 1 'Hz'", [true]],
+      ["3600 '/h' > 1 'Hz'", [false]],
+      ["86400 '/d' = 1 'Hz'", [true]],
+      ["60 '/min' ~ 1 'Hz'", [true]],
+      ["3600 '/h' ~ 1 'Hz'", [true]],
+      ["60 '/min' ~ 1 '/s'", [true]],
+      ["(60 '/min' | 1 'Hz').count()", [1]],
+      ["(60 '/min').combine(1 'Hz').distinct().count()", [1]],
+      ["(3600 '/h' | 60 '/min' | 86400 '/d' | 1 '/s' | 1 'Hz').distinct().count()", [1]],
+      ["(60 '/min').toQuantity('Hz') = 1 'Hz'", [true]],
+      ["(60 '/min').toQuantity('/s') = 1 '/s'", [true]],
+      ["(3600 '/h').toQuantity('Hz') = 1 'Hz'", [true]],
+      ['1 year / (-2 years)', [{ value: -0.5, unit: '1' }]],
+    ] as [string, unknown[]][]) {
+      expect(evaluate(expression), expression).toEqual(expected)
+    }
   })
 
   it('an annotation or percent unit meets a plain number in its own unit', () => {
@@ -221,15 +253,28 @@ describe('UCUM special units', () => {
     expect(evaluate("'1 \\'B\\''.toQuantity('dB')")).toEqual([])
   })
 
-  it('rounds ~ to the least precise operand, whichever side it is on', () => {
+  it('converts to the least granular unit for ~, whichever side it is on', () => {
     for (const [left, right, equivalent] of [
       ["4 'g'", "4040 'mg'", true],
-      ["4040 'mg'", "4.0409 'g'", false],
+      ["4040 'mg'", "4.0409 'g'", true],
       ["4040 'mg'", "4.0404 'g'", true],
       ["4 'g'", "4600 'mg'", false],
       ["23 'Cel'", "73.4 '[degF]'", true],
       ["23 'Cel'", "74 '[degF]'", true],
-      ["23.0 'Cel'", "74 '[degF]'", false],
+      ["23.0 'Cel'", "74 '[degF]'", true],
+      ["23.1 'Cel'", "74 '[degF]'", false],
+      ["274.4 'K'", "1 'Cel'", true],
+      ["274 'K'", "1.2 'Cel'", true],
+      ["274 'K'", "1.25 'Cel'", true],
+      ["274 'K'", "1.4 'Cel'", false],
+      ["273 'K'", "0.1 'Cel'", true],
+      ["273.15 'K'", "0.01 'Cel'", false],
+      ["273.15 'K'", "0.4 'Cel'", false],
+      ["459.67 '[degR]'", "0.01 '[degF]'", false],
+      ["460 '[degR]'", "0.1 '[degF]'", true],
+      ["2 '/min'", "0.0333333333333333 'Hz'", true],
+      ["1 'Hz'", "1 '1/s'", true],
+      ["2 '[degR]'", "1.111111111111111 'K'", true],
       ['1 year', "1 'a'", true],
       ["1 'B'", "1.0 'B'", true],
       ["1 'g'", "1 's'", false],
