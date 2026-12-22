@@ -170,6 +170,26 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   the subject itself, against the root type
   ([#160](https://github.com/vintasoftware/fhirpath-ts/issues/160),
   [#172](https://github.com/vintasoftware/fhirpath-ts/issues/172)).
+- **Breaking:** in a view whose root is not a resource, the TypeScript types,
+  `analyzeDto()`, and `fhirpath-check` read `%resource` and `%rootResource` as
+  the root element, which is what they hold at runtime. In a view on
+  `Observation.component`, `%resource.status` was typed as the Observation's
+  status and was empty unless the call passed `env: { resource }`. It now
+  infers `unknown`, is an `unknown-element` error, and is refused by a
+  precompiled build; `%resource.code` is typed as the component's code. A view
+  that reads the resource from the call's `env` declares it with
+  `callerEnv: { resource: { type: 'Observation' } }`. In a `defineDto()` column
+  on a backbone element, `%resource` is typed as any type on the root's path,
+  such as `Observation` or `Observation.component`: a call from another class
+  reads what that class projects, and `from()` reads the element. A precompiled
+  build refuses a column that reads an element those types define differently,
+  and a call from a class whose root is not on the path. It refuses a call to a
+  resource DTO's column on `%resource` too: narrow it first, as in
+  `%resource.ofType(Observation).reportLabel()`. It also refuses a path over
+  items of several types where one type stores another element under the JSON
+  key it reads, such as `effective` over an Observation and a Questionnaire,
+  which has an `effectivePeriod`
+  ([#185](https://github.com/vintasoftware/fhirpath-ts/issues/185)).
 
 ### Fixed
 
