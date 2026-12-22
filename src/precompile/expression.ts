@@ -840,27 +840,29 @@ class Compiler {
     if (matching.length === 0) {
       return { items: '[]' }
     }
-    // A static type that only some of its values match: `Resource` for
-    // `ofType(Patient)`, or `string` for `ofType(string)`, which a `code` is not.
-    const partial = types.filter(type => {
+    // `resourceType` in JSON tells a resource from any other value, except from one
+    // with an element of that name: R4's `ExampleScenario.instance`.
+    const target = model.resolveType(parts.at(-1) as string)
+    const resource = model.resolveType('Resource')
+    if (
+      target !== undefined &&
+      resource !== undefined &&
+      model.isSubtypeOf(target, resource) &&
+      matching.every(type => type === target) &&
+      candidates.every(type => model.getElement(type, 'resourceType') === undefined)
+    ) {
+      const name = JSON.stringify(typeLocalName(target))
+      return { items: `${this.unit.helper('ofResourceType')}(${this.items(focus, node)}, ${name})` }
+    }
+    // A static type that only some of its values match, such as `string` for
+    // `ofType(string)`, which a `code` is not.
+    const partial = types.some(type => {
       const own = possible([type])
       const count = own.filter(matches).length
       return count > 0 && count < own.length
     })
-    if (partial.length === 0) {
+    if (!partial) {
       throw new Unsupported(`ofType(${parts.join('.')}) after a step that mixes its types`, node.span)
-    }
-    const target = model.resolveType(parts.at(-1) as string)
-    const resource = model.resolveType('Resource')
-    if (
-      partial.length === types.length &&
-      target !== undefined &&
-      resource !== undefined &&
-      model.isSubtypeOf(target, resource) &&
-      matching.every(type => type === target)
-    ) {
-      const name = JSON.stringify(typeLocalName(target))
-      return { items: `${this.unit.helper('ofResourceType')}(${this.items(focus, node)}, ${name})` }
     }
     throw new Unsupported(`ofType(${parts.join('.')}) on a focus only the data can tell apart`, node.span)
   }

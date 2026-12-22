@@ -102,6 +102,16 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
     ],
   },
   {
+    name: 'system-typed-id-and-url',
+    evidence:
+      'fhirpath.js types an element id and Extension.url as System.String, the type code in their R4 definitions. The same definitions name the FHIR type in the structuredefinition-fhir-type extension (string for Element.id and Resource.id, uri for Extension.url), and the FHIR R4 FHIRPath page keeps FHIR.string apart from System.String; documented in docs/conformance.md.',
+    keys: [
+      '6.3_types.yaml@r4||Patient.id is System.String',
+      "6.3_types.yaml||Patient.contact.name.family.extension('http://hl7.org/fhir/StructureDefinition/humanname-own-prefix').url is System.String",
+      "extensions.yaml||Patient.communication.preferred.extension('test').value.id is System.String",
+    ],
+  },
+  {
     name: 'primitive-equality-ignores-extensions',
     evidence:
       'fhirpath.js returns false when two valued bare FHIR primitives have the same value but different _field extensions. FHIRPath 3.0.0 compares valued primitives by their value alone (complex-value equality and valueless-primitive equality still compare _field children); documented in docs/conformance.md.',

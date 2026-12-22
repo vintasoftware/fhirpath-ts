@@ -20,7 +20,7 @@ export interface JsonElement {
   /**
    * The element's type, as a local name: `dateTime`, `Reference`, a backbone
    * path such as `Patient.contact`, or `Resource`. An element the model types
-   * as a System type, such as `Resource.id`, has its FHIR primitive, `string`.
+   * as a System type has its FHIR primitive.
    */
   type: string
   isCollection: boolean

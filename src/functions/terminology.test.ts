@@ -793,7 +793,7 @@ describe('syncWhenPossible', () => {
     const options = { ...asyncOptions(provider), syncWhenPossible: true }
     expect(evaluateAsync('Observation.status', observation, options)).toEqual(['final'])
     expect(compile('Observation.id').evaluateTypedAsync(observation, options)).toEqual([
-      { type: 'System.String', value: 'o1' },
+      { type: 'FHIR.string', value: 'o1' },
     ])
     expect(provider.calls).toEqual([])
   })

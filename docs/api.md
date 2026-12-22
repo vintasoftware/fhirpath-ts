@@ -592,7 +592,10 @@ With typed input:
   the derived one, and may be typed (see
   [`%context` apart from the input](#context-apart-from-the-input)).
 
-JSON input is its own `%resource` and `%rootResource`, as before.
+JSON input is its own `%resource` and `%rootResource`. That includes a DTO
+`from()` subject: in a view on `Observation.component` both are the component,
+not the Observation, because a JSON component does not say which resource holds
+it. Pass what a column needs from the resource as a `callerEnv` value.
 
 `toTyped()` types a JSON value the host found itself. With `{ in: resource }`
 it finds the value inside that resource by object identity, so the value keeps
@@ -732,8 +735,7 @@ walking FHIR JSON knows the type to convert to. A choice element's key carries
 its type: `r4.jsonElement('Observation', 'effectiveDateTime')` is
 `{ key: 'effectiveDateTime', type: 'dateTime', isCollection: false, isPrimitive: true }`.
 It is undefined for a key the type does not have, including a choice element's
-stem alone. An element the R4 model types as a System type, such as
-`Resource.id`, has its FHIR primitive type, `string`.
+stem alone.
 
 ### x-fhir-query
 
@@ -1288,6 +1290,11 @@ always reads the engine's `env` and calls the engine's functions, projected or
 called, so a per-call value or function of the same name does not reach it: the
 columns' types came from the engine's own.
 
+A shared package can export these modules with `declaration: true` and no type
+annotations. The emitted declarations name the R4 interfaces, such as
+`HumanName` and `ObservationComponent`, from `fhirpath-ts/r4`, which exports them
+for this and for your own annotations.
+
 ### DTO environment and variables
 
 Use `env` for lookup values owned by a DTO:
@@ -1427,8 +1434,9 @@ A DTO or view on a resource type accepts a value whose `resourceType` is that
 type: `{ resourceType: 'Patient' }`, a generated or `@medplum/fhirtypes`
 `Patient`, an array of them, or a Bundle. Any other type is a compile error,
 including `unknown` and `{ resourceType: string }`. A datatype root such as
-`CodeableConcept` accepts any object. `DtoInput<typeof Dto>` names the accepted
-input.
+`CodeableConcept` accepts any object, and `from()` reads it as that type: in a
+view on `Observation.component`, `value.ofType(Quantity)` finds the component's
+`valueQuantity`. `DtoInput<typeof Dto>` names the accepted input.
 
 A Bundle is accepted as a whole by a DTO without required columns, so its
 entries are checked only at runtime: each entry resource must carry the DTO's

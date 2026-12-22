@@ -2,7 +2,13 @@ import type { ElementInfo, ModelProvider } from '../model/provider.ts'
 import { Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
 import { jsonValue } from '../values/json-numbers.ts'
-import { FHIR_PRIMITIVE_TO_SYSTEM, OBJECT_TYPE, toTypedValue, type TypedValue } from '../values/typed-value.ts'
+import {
+  FHIR_PRIMITIVE_TO_SYSTEM,
+  isResource,
+  OBJECT_TYPE,
+  toTypedValue,
+  type TypedValue,
+} from '../values/typed-value.ts'
 import { childValue } from './element-origin.ts'
 
 export function isFhirPrimitiveType(typeName: string): boolean {
@@ -113,7 +119,7 @@ export function readModelProperty(model: ModelProvider, item: TypedValue, name: 
 }
 
 /** `id` and `extension` on an already-navigated primitive come from its `_field` sibling. */
-function readPrimitiveMetadata(item: TypedValue, name: string): TypedValue[] | undefined {
+export function readPrimitiveMetadata(item: TypedValue, name: string): TypedValue[] | undefined {
   if (item.primitiveElement === undefined || (name !== 'id' && name !== 'extension')) {
     return undefined
   }
@@ -123,7 +129,7 @@ function readPrimitiveMetadata(item: TypedValue, name: string): TypedValue[] | u
     return []
   }
   if (name === 'id') {
-    return [childValue({ type: 'System.String', value }, item, name)]
+    return [childValue({ type: 'FHIR.string', value }, item, name)]
   }
   if (!Array.isArray(value)) {
     return [childValue({ type: 'FHIR.Extension', value }, item, name)]
@@ -158,6 +164,18 @@ function convertValues(
 }
 
 /**
+ * A JSON value the host says is a `type`, typed as navigation types an element.
+ * A resource states its own type and keeps it, and a type the model does not
+ * define gives none. Undefined when the value is absent.
+ */
+export function typedJson(value: unknown, type: string, model: ModelProvider): TypedValue | undefined {
+  const canonical = model.resolveType(type)
+  return canonical === undefined || isResource(value)
+    ? toTypedValue(value)
+    : convertSingle(value, undefined, canonical.slice(model.namespace.length + 1))
+}
+
+/**
  * One element from its JSON value and `_field` sibling, typed by its model type
  * name. Undefined when both are absent.
  */
@@ -165,7 +183,7 @@ export function convertSingle(raw: unknown, sibling: unknown, typeName: string):
   if ((raw === undefined || raw === null) && (sibling === undefined || sibling === null)) {
     return undefined
   }
-  // Element ids and primitive value elements carry System types directly.
+  // A primitive's `value` element carries its System type directly.
   if (typeName.startsWith('System.')) {
     return raw === undefined || raw === null ? undefined : { type: typeName, value: raw }
   }

@@ -449,7 +449,8 @@ or is always empty. Every other error depends on the data: `singleton-required`
 holds when the collection may have more than one item; `operand-type`,
 `input-type`, and `invalid-argument` throw only when the values they read are
 present; and a `datatype-root` such as `HumanName.family` matches typed input,
-though not JSON. A host that refuses only expressions that cannot work on any data
+though not JSON; a DTO or view column never reports it, because `from()` gives its
+subject the root's type. A host that refuses only expressions that cannot work on any data
 filters on both:
 
 ```ts

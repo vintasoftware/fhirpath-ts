@@ -642,6 +642,16 @@ describe('DTO projection', () => {
     expect(fp.register(ConditionDtoOnFp).project(condition, ConditionRow).name).toBe('Hypertension')
   })
 
+  it('strict mode checks a datatype DTO against its root type', () => {
+    class Misspelled extends r4.defineDto('CodeableConcept') {
+      label = this.column('txt')
+    }
+    expect(Misspelled.from({ text: 'x' }).label).toBeUndefined()
+    expect(() => Misspelled.from({ text: 'x' }, { strict: true })).toThrow(
+      "Element 'txt' is not defined on FHIR.CodeableConcept"
+    )
+  })
+
   it('DTO env applies when projecting, over a per-call name of its own', () => {
     class Toned extends r4.defineDto('Observation', { env: { tones: [{ code: 'final', tone: 'success' }] } }) {
       tone = this.column('%tones.where(code = %context.status).tone', { type: 'string', default: 'neutral' })
@@ -2089,19 +2099,16 @@ describe('analyzeDto', () => {
     expect(analyzeDto(Named, { model: r4Model, functions: engine.defaults.functions ?? {} })).toEqual([])
   })
 
-  it('flags a type-name root on a datatype fhirType, where the runtime navigates to empty', () => {
-    // Prefixing paths with the type name still works on a resource DTO; on a
-    // datatype DTO the runtime has no resourceType to match, so the column
-    // would be empty.
+  it('accepts a type-name root on a datatype fhirType, the type a projection gives its subject', () => {
     class Prefixed extends r4.defineView('CodeableConcept') {
       displayText = this.column('CodeableConcept.text', { type: 'string' })
     }
     class Relative extends r4.defineView('CodeableConcept') {
       displayText = this.column('(text | coding.display.first() | coding.first().code).first()')
     }
-    expect(analyzeDto(Prefixed, { model: r4Model }).map(f => [f.member, f.code])).toEqual([
-      ['displayText', 'datatype-root'],
-    ])
+    expect(analyzeDto(Prefixed, { model: r4Model })).toEqual([])
+    expect(Prefixed.from({ text: 'x' }).displayText).toBe('x')
+    expect(Prefixed.from({ text: 'x' }, { strict: true }).displayText).toBe('x')
     expect(analyzeDto(Relative, { model: r4Model })).toEqual([])
   })
 })

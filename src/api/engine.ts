@@ -2,7 +2,11 @@ import { mergeEnvKeys, type NameTable } from '../engine/context.ts'
 import { FhirPathTypeError } from '../errors.ts'
 import { type JsonElement, jsonElement, toFhirJson } from '../fhir/fhir-json.ts'
 import type { ModelProvider } from '../model/provider.ts'
-import type { R4TypeOf } from '../r4/generated/type-maps.ts'
+// Through the r4 entry, not the generated file: the declarations of a project that
+// imports only the root entry, such as one whose engine comes from another package,
+// then name R4 types as `fhirpath-ts/r4` exports. Without it, TypeScript finds no
+// exported name (TS2742).
+import type { R4TypeOf } from '../r4/index.ts'
 import type {
   DeclaredRootInput,
   EmptyFhirpathTypeContext,
