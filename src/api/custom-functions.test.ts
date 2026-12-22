@@ -327,6 +327,22 @@ describe('custom functions in the analyzer', () => {
     }
   })
 
+  it('does not report a call that may run another declaration of its name', () => {
+    const on = (type: string, expression: string) => ({ expression, signature: { input: { types: [type] } } })
+    const functions: Record<string, CustomFunction> = {
+      loop: { expression: 'loop()' },
+      // An empty focus runs the first declaration.
+      endsFirst: { overloads: [on('Patient', 'id'), on('HumanName', 'loop()')] },
+      loopsFirst: { overloads: [on('HumanName', 'loop()'), on('Patient', 'id')] },
+      through: { expression: 'loopsFirst()' },
+    }
+    const input = { resourceType: 'Patient', id: 'p' }
+    for (const expression of ['name.endsFirst()', 'loopsFirst()', 'through()']) {
+      expect(analyzeExpression(expression, { model: r4Model, inputType: 'Patient', functions })).toEqual([])
+      expect(() => evaluate(expression, input, { model: r4Model, functions })).not.toThrow()
+    }
+  })
+
   it('keeps recursive and malformed expression bodies opaque', () => {
     const analyze = (expression: string, body: string) =>
       analyzeExpressionDetailed(expression, {

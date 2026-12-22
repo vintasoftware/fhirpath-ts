@@ -305,12 +305,12 @@ copied, so a derived engine and a column's own table hold the same one.
 
 The analyzer reports `recursive-call` only for a call that throws whatever the
 data. `certainRecursion` in `src/analyzer/recursion.ts` decides it from the
-declarations alone, whatever result type they declare. It leaves out what the evaluator may skip (function arguments, the
-right operand of a logic operator, and an instance selector's elements) and
-does not follow an overloaded name from a body, because the focus selects the
-declaration. The reported call itself must select the first declaration of its
-name, which an empty focus runs too. The checker accepts recursion in the parts
-left out, and a build refuses it.
+declarations alone, whatever result type they declare. It leaves out what the
+evaluator may skip (function arguments, the right operand of a logic operator,
+and an instance selector's elements) and does not follow an overloaded name from
+a body, because the focus selects the declaration. The reported call itself must
+select the first declaration of its name, which an empty focus runs too. The
+checker accepts recursion in the parts left out, and a build refuses it.
 
 ## Instance selectors
 
