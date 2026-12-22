@@ -282,6 +282,23 @@ describe('DTO projection', () => {
       "Function 'label' expects FHIR.HumanName as input, but the focus is FHIR.Patient.contact"
     )
 
+    // The declaration registered first does not take the focus of the second.
+    class ConceptDto extends r4.defineDto('CodeableConcept') {
+      label = this.column('text')
+    }
+    class ComponentDto extends r4.defineDto('Observation.component') {
+      label = this.column('code.text')
+    }
+    const observation = {
+      resourceType: 'Observation',
+      code: { text: 'Panel' },
+      component: [{ code: { text: 'Systolic' } }],
+    }
+    for (const engine of [r4.register(ConceptDto, ComponentDto), r4.register(ComponentDto, ConceptDto)]) {
+      expect(engine.evaluate('component.label()', observation)).toEqual(['Systolic'])
+      expect(engine.evaluate('code.label()', observation)).toEqual(['Panel'])
+    }
+
     // `code` is also a primitive type.
     class CodeDto extends r4.defineDto('SubstanceSpecification.code') {
       remark = this.column('comment')
