@@ -692,9 +692,17 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     onRowError: ProjectOptions['onRowError']
   ): unknown[] {
     const { merged, env } = this.dtoOptions(dto, options)
-    const planned = planFixedColumns(dtoDefinition(dto).columns, this.compileCached)
+    const definition = dtoDefinition(dto)
+    const planned = planFixedColumns(definition.columns, this.compileCached)
     return (
-      projectRows(input, planned, merged, onRowError && { onRowError, checkSubject: subjectMatchesDto(dto) }, env)
+      projectRows(
+        input,
+        planned,
+        merged,
+        onRowError && { onRowError, checkSubject: subjectMatchesDto(dto) },
+        env,
+        definition
+      )
         // Materialize each row as a class instance, so the DTO's own methods
         // and getters see the projected values. The instance already holds
         // every column field, so the writes keep its fast property layout.

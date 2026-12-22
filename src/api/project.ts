@@ -8,6 +8,7 @@ import { toCollection, type TypedValue, unwrapAll } from '../values/typed-value.
 import { type BundleLike, toSubjects } from './bundle.ts'
 import { columnShaper, type PathColumn, type RowPosition } from './column-shape.ts'
 import { type Compiler, ContextFactory, type EvaluateOptions } from './compile.ts'
+import type { DtoDefinition } from './dto.ts'
 import { assertStrictExpression } from './strict.ts'
 
 /**
@@ -193,14 +194,16 @@ export function rowRecord(planned: PlannedColumns, values: readonly unknown[]): 
  * reads the same values. Runtime `%rowIndex` and `%rowTotal` replace matching
  * environment entries. Every row is read before the caller builds row objects
  * from the values (`rowRecord`, or a DTO instance). `env`, when given, builds
- * the env table in place of `options.env` (see `ContextFactory`).
+ * the env table in place of `options.env` (see `ContextFactory`). `roots`, a
+ * DTO's definition, gives the types strict evaluation checks each column on.
  */
 export function projectRows(
   input: unknown,
   planned: PlannedColumns,
   options: EvaluateOptions,
   rowErrors?: RowErrorHandling,
-  env?: () => NameTable<TypedValue[]>
+  env?: () => NameTable<TypedValue[]>,
+  roots?: Pick<DtoDefinition, 'fhirType' | 'columnRoots'>
 ): unknown[][] {
   const contexts = new ContextFactory(options, env)
   const subjects = toSubjects(input)
@@ -216,7 +219,7 @@ export function projectRows(
       const strictOptions = { ...options, env: { ...options.env, rowIndex: index, rowTotal: total } }
       for (const [name, plannedColumn] of planned) {
         column = name
-        assertStrictExpression(plannedColumn.ast, root, strictOptions)
+        assertStrictExpression(plannedColumn.ast, root, strictOptions, roots?.columnRoots[name], roots?.fhirType)
       }
       column = undefined
     }

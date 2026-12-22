@@ -37,7 +37,7 @@ import {
   rootTypeMatches,
   type ValueKind,
 } from '../values/type-compat.ts'
-import { FHIR_PRIMITIVE_TO_SYSTEM, systemTypeOfName, typeLocalName } from '../values/typed-value.ts'
+import { systemTypeOfName, typeLocalName } from '../values/typed-value.ts'
 
 /** An expression the compiler does not translate; the message says which part and why. */
 export class Unsupported extends Error {
@@ -386,7 +386,6 @@ class Compiler {
       if (matching.length === types.length) {
         return focus
       }
-      /* v8 ignore next 3 -- the checker reports a type name that is not the root's type */
       if (matching.length > 0 || model.resolveType(node.name) !== undefined || resolveSystemTypeName(node.name)) {
         throw new Unsupported(`the type name '${node.name}' on a focus that is not always that type`, node.span)
       }
@@ -423,13 +422,10 @@ class Compiler {
    * sibling, which a JSON value does not carry.
    */
   private primitive(types: readonly string[]): string | undefined {
-    const { model } = this.unit
-    if (types.some(type => isPrimitiveType(model, type))) {
+    if (types.some(isPrimitiveType)) {
       return 'a primitive'
     }
-    return this.unit.possible(types).some(type => isPrimitiveType(model, type))
-      ? 'a value that may be a primitive'
-      : undefined
+    return this.unit.possible(types).some(isPrimitiveType) ? 'a value that may be a primitive' : undefined
   }
 
   /**
@@ -906,9 +902,8 @@ class Compiler {
 }
 
 /** A System type or a FHIR primitive: a value with no elements to navigate in JSON. */
-function isPrimitiveType(model: ModelProvider, type: string): boolean {
-  const local = typeLocalName(type)
-  return type.startsWith('System.') || (type === `${model.namespace}.${local}` && local in FHIR_PRIMITIVE_TO_SYSTEM)
+function isPrimitiveType(type: string): boolean {
+  return systemTypeOfName(type) !== undefined
 }
 
 /** The JSON key of one type of a choice element: `value` + `Quantity`. */

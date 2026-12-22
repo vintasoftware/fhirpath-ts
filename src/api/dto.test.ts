@@ -278,6 +278,27 @@ describe('DTO projection', () => {
     expect(analyzeDto(ConceptDto)).toEqual([])
   })
 
+  it('matches a backbone element by its full type name', () => {
+    class NameDto extends r4.defineDto('HumanName') {
+      label = this.column('family')
+    }
+    class ContactDto extends r4.defineDto('Patient.contact') {
+      label = this.column('name.family')
+    }
+    const subject = { resourceType: 'Patient', name: [{ family: 'Doe' }], contact: [{ name: { family: 'Kin' } }] }
+    expect(r4.register(NameDto, ContactDto).evaluate('contact.label()', subject)).toEqual(['Kin'])
+    expect(() => r4.register(NameDto).evaluate('contact.label()', subject)).toThrow(
+      "Function 'label' expects FHIR.HumanName as input, but the focus is FHIR.Patient.contact"
+    )
+
+    // `code` is also a primitive type.
+    class CodeDto extends r4.defineDto('SubstanceSpecification.code') {
+      remark = this.column('comment')
+    }
+    const specification = { resourceType: 'SubstanceSpecification', code: [{ comment: 'c' }] }
+    expect(r4.register(CodeDto).evaluate('code.remark()', specification, { strict: true })).toEqual(['c'])
+  })
+
   it('collects every column when a field initializer collects another DTO', () => {
     // A plain field can run arbitrary code, including code that asks for another
     // DTO's definition — registering one on an engine is enough. The inner
@@ -939,6 +960,34 @@ describe('base DTOs', () => {
       code: 'Condition',
       severity: 'Condition',
     })
+  })
+
+  it('strict projection checks a DTO on its declared root, as analyzeDto does', () => {
+    const patient = { resourceType: 'Patient' as const, id: 'p', name: [{ family: 'Doe' }] }
+    const medication = { resourceType: 'Medication' as const, id: 'm', code: { text: 'aspirin' } }
+    class Labelled extends r4.defineDto('Resource') {
+      label = this.column('Patient.name.first().family | Medication.code.text')
+    }
+    expect(analyzeDto(Labelled)).toEqual([])
+    const rows = Labelled.from([patient, medication], { strict: true })
+    expect(rows.map(row => row.label)).toEqual(['Doe', 'aspirin'])
+    // An inherited column keeps the root it was written for, and a var reads the root of the class that projects.
+    class PatientDto extends r4.defineDto('Patient', { base: Labelled, vars: { family: 'name.first().family' } }) {
+      family = this.column('%family')
+    }
+    expect(PatientDto.from(patient, { strict: true })).toMatchObject({ label: 'Doe', family: 'Doe' })
+
+    // An element that only a subtype has, whichever subtype the data holds.
+    class BySubtype extends r4.defineDto('Resource') {
+      family = this.column('name.first().family')
+    }
+    expect(analyzeDto(BySubtype).map(finding => finding.code)).toEqual(['subtype-element'])
+    expect(() => BySubtype.from(patient, { strict: true })).toThrow('[subtype-element]')
+    // JSON of a datatype names no type, so only the declared root can check it.
+    class Name extends r4.defineDto('HumanName') {
+      family = this.column('familyName')
+    }
+    expect(() => Name.from({ family: 'Doe' }, { strict: true })).toThrow('[unknown-element]')
   })
 
   it('a redeclared column overrides the inherited one in place', () => {

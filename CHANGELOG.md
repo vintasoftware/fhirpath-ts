@@ -37,6 +37,18 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   and a write through it throws a `TypeError`. Per-call options (`env`, `vars`, `functions`, and per-call
   expression function `env`) are still read afresh on every call. To change a
   default, build a new engine or pass options per call.
+- **Breaking:** projecting a DTO or view with `strict: true` checks its columns
+  and the `vars` it runs with on the declared type, as `analyzeDto()` checks its
+  columns, where it used the type of the data. A `Resource` DTO can read
+  `Patient.name.first().family | Medication.code.text`, which threw
+  `unknown-element`. It now refuses an element that only a subtype has: write
+  `Patient.name` or `ofType(Patient).name` instead of `name` on a `Resource`
+  DTO. The same holds for the body of an expression function a column calls,
+  which `analyzeDto()` does not report: call it as `Patient.f()`, declare its
+  input type, or start its body with `Patient`. On a datatype, primitive, or
+  backbone root, whose JSON names no type, it now applies every rule, such as
+  `unknown-element`, `operand-type`, and `singleton-required`. `%resource` and
+  `%rootResource` keep the type of the data.
 - **Breaking:** the analyzer and the TypeScript inference type what
   `extension(url)` returns as `Extension` items, as `extension.where(url = ...)`
   already was. `fhirpath-check`, the ESLint rule, `analyzeExpression()`,
@@ -213,6 +225,27 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   text. `evaluate()`, `toString()`, and DTO columns returned it with `Z`
   ([#161](https://github.com/vintasoftware/fhirpath-ts/issues/161)). The value
   compares as before.
+- Unary `-` and `+` convert a FHIR `Quantity`, and its subtypes such as `Age`,
+  as the binary operators do: `-Observation.value` gives `-185 'kg'`, where it
+  threw. The analyzer and the TypeScript inference type the result as a
+  `System.Quantity`
+  ([#178](https://github.com/vintasoftware/fhirpath-ts/issues/178)).
+- `SubstanceSpecification.code`, a backbone element, is no longer read as a
+  FHIR `code`. `=`, `~`, and `distinct()` compare it by its children, where `=`
+  was false and `~` threw a `TypeError`, and the analyzer reports string
+  functions on it
+  ([#170](https://github.com/vintasoftware/fhirpath-ts/issues/170)).
+- **Breaking:** a function with a declared input type checks a backbone element
+  by the element's full type name, such as `Patient.contact`, and a call that no
+  declaration accepts throws, as on other types. It accepted any backbone
+  element: a column of an `Observation` DTO ran on `Observation.component`, and
+  of two same-name columns for `HumanName` and `Patient.contact`,
+  `contact.label()` ran the one registered first.
+- The analyzer and strict evaluation accept a resource type name that filters
+  an abstract focus, and check the rest of the path on that type:
+  `contained.where(Medication.code.exists())` and
+  `Bundle.entry.resource.select(Patient.name)` reported `unknown-element`
+  ([#152](https://github.com/vintasoftware/fhirpath-ts/issues/152)).
 - A registered DTO column may call a column of the same name on another type,
   such as a `Patient` DTO's `label` that reads `name.label()`. Called as a
   function, it threw "calls itself"

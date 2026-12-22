@@ -132,14 +132,17 @@ export function describeTypes(types: readonly string[]): string {
 }
 
 /**
- * Resolves a focus type through its full name, then its local name. Unknown names
- * return undefined so callers can skip claims the model cannot support.
+ * Resolves a focus type through its full name, then its name after the first
+ * segment. The runtime writes that segment as `FHIR` whatever the model's
+ * namespace, and the rest of a backbone type is its whole path
+ * (`Patient.contact`). Unknown names return undefined so callers can skip
+ * claims the model cannot support.
  */
 export function canonicalFocusType(model: ModelProvider, raw: string): string | undefined {
   if (raw.startsWith('System.')) {
     return raw
   }
-  return model.resolveType(raw) ?? model.resolveType(typeLocalName(raw))
+  return model.resolveType(raw) ?? model.resolveType(raw.slice(raw.indexOf('.') + 1))
 }
 
 /** True when every `type` value is a `base` value, including FHIR-primitive → System subtyping. */
@@ -147,7 +150,7 @@ function typeSatisfies(model: ModelProvider, type: string, base: string): boolea
   if (type === base || model.isSubtypeOf(type, base)) {
     return true
   }
-  return base.startsWith('System.') && FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(type)] === base
+  return base.startsWith('System.') && systemTypeOfName(type) === base
 }
 
 /**
