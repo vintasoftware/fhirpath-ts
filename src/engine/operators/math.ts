@@ -5,11 +5,12 @@ import { Temporal } from '../../values/datetime.ts'
 import type { Decimal } from '../../values/decimal.ts'
 import { asNumeric, numericResult, widerKind } from '../../values/numeric.ts'
 import {
-  alignQuantities,
+  addQuantities,
   calendarToUcumLoose,
   coerceQuantity,
   composeUnits,
   promoteQuantity,
+  withCalendarWord,
 } from '../../values/quantity.ts'
 import { addDuration } from '../../values/temporal-arithmetic.ts'
 import {
@@ -59,18 +60,14 @@ function temporalArithmetic(operator: ArithmeticOperator, a: TypedValue, b: Type
     throw new FhirPathTypeError(`Operator '${operator}' is not defined for date/time values`)
   }
   const result = addDuration(a.value as Temporal, b.value as QuantityValue, operator === '+' ? 1 : -1)
-  return result === undefined ? [] : [{ type: a.type, value: result }]
+  return result === undefined ? [] : [{ type: systemTypeOf(a) ?? a.type, value: result }]
 }
 
 function quantityArithmetic(operator: ArithmeticOperator, left: QuantityValue, right: QuantityValue): TypedValue[] {
   if (operator === '+' || operator === '-') {
     // Convertible units align on the more granular one (spec "Math" operators); else empty.
-    const aligned = alignQuantities(left, right)
-    if (!aligned) {
-      return []
-    }
-    const value = operator === '+' ? aligned.left.add(aligned.right) : aligned.left.subtract(aligned.right)
-    return [{ type: SYSTEM_QUANTITY, value: { value, unit: aligned.unit, calendar: aligned.calendar } }]
+    const sum = addQuantities(left, right, operator === '+' ? 1 : -1)
+    return sum === undefined ? [] : [{ type: SYSTEM_QUANTITY, value: sum }]
   }
   if (operator === '*' || operator === '/') {
     // UCUM special units (temperatures, logarithmic units) do not scale.
@@ -103,7 +100,9 @@ function calendarMultiplicative(operator: '*' | '/', left: QuantityValue, right:
       if (factor !== undefined) {
         // Scaling a duration keeps its calendar unit: 1 year / 2 = 0.5 years.
         const scaled = left.value.divide(factor)
-        return scaled === undefined ? [] : [{ type: SYSTEM_QUANTITY, value: { ...left, value: scaled } }]
+        return scaled === undefined
+          ? []
+          : [{ type: SYSTEM_QUANTITY, value: withCalendarWord({ ...left, value: scaled }) }]
       }
     }
     // Ratios of durations are well defined; both sides drop to their UCUM twins
@@ -130,7 +129,7 @@ function calendarMultiplicative(operator: '*' | '/', left: QuantityValue, right:
     return []
   }
   const value = calendar.value.multiply(factor)
-  return [{ type: SYSTEM_QUANTITY, value: { ...calendar, value } }]
+  return [{ type: SYSTEM_QUANTITY, value: withCalendarWord({ ...calendar, value }) }]
 }
 
 /** The scalar value of a dimensionless quantity (2000 'g/kg' → 2); else undefined. */

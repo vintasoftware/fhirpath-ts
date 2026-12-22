@@ -72,6 +72,65 @@ describe('type-level operators', () => {
     expectTypeOf<FhirpathResult<'2 + 3'>>().toEqualTypeOf<number[]>()
     expectTypeOf<FhirpathResult<'5 - 3'>>().toEqualTypeOf<number[]>()
     expectTypeOf<FhirpathResult<"2 'mg' * 3">>().toEqualTypeOf<SystemQuantity[]>()
+    // A number meets a Quantity as a Quantity in `+` and `-` too, on either side.
+    expectTypeOf<FhirpathResult<"2 'mg' + 3">>().toEqualTypeOf<SystemQuantity[]>()
+    expectTypeOf<FhirpathResult<"3 - 2 'mg'">>().toEqualTypeOf<SystemQuantity[]>()
+  })
+
+  it('types an arithmetic result as the System value the evaluator builds', () => {
+    // The result is a System value, so `as()` and `ofType()` on it match the System type
+    // and not the FHIR type of the operand it came from.
+    expectTypeOf<FhirpathResult<'Patient.birthDate + 1 day'>>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<'(Patient.birthDate + 1 day).as(Date)'>>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<'(1 day + Patient.birthDate).as(Date)'>>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<"(Patient.name.family.first() + 'x').ofType(String)">>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<'(1 + 1.5).as(Decimal)'>>().toEqualTypeOf<number[]>()
+    expectTypeOf<FhirpathResult<'(1 + 1.5).as(Integer)'>>().toEqualTypeOf<unknown[]>()
+    // A FHIR integer element plus an Integer is a System.Integer, which `ofType(Integer)` keeps.
+    expectTypeOf<FhirpathResult<'(Patient.multipleBirth.ofType(integer) + 1).ofType(Integer)'>>().toEqualTypeOf<
+      number[]
+    >()
+  })
+
+  it('types each operand pair as the analyzer does: a Quantity profile, a Long, a date, and an empty operand', () => {
+    expectTypeOf<FhirpathResult<'Condition.onset.ofType(Age) * 2'>>().toEqualTypeOf<SystemQuantity[]>()
+    expectTypeOf<FhirpathResult<'MedicationRequest.dispenseRequest.expectedSupplyDuration / 2'>>().toEqualTypeOf<
+      SystemQuantity[]
+    >()
+    expectTypeOf<FhirpathResult<'5L + 1'>>().toEqualTypeOf<bigint[]>()
+    expectTypeOf<FhirpathResult<'5L + 1.5'>>().toEqualTypeOf<number[]>()
+    expectTypeOf<FhirpathResult<"2 'mg' + Patient.birthDate">>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<'{} + 1'>>().toEqualTypeOf<never[]>()
+    expectTypeOf<FhirpathResult<'{} / 1 day'>>().toEqualTypeOf<never[]>()
+  })
+
+  it('reads a Quantity profile as a Quantity in the number-or-Quantity functions, and a unary sign as the analyzer does', () => {
+    expectTypeOf<FhirpathResult<'Condition.onset.ofType(Age).round()'>>().toEqualTypeOf<SystemQuantity[]>()
+    expectTypeOf<FhirpathResult<'Observation.value.ofType(Quantity).round()'>>().toEqualTypeOf<SystemQuantity[]>()
+    expectTypeOf<FhirpathResult<'(1.5).round()'>>().toEqualTypeOf<number[]>()
+    expectTypeOf<FhirpathResult<"-(2 'mg')">>().toEqualTypeOf<SystemQuantity[]>()
+    expectTypeOf<FhirpathResult<'-Patient.multipleBirth.ofType(integer)'>>().toEqualTypeOf<number[]>()
+    // The evaluator throws on a unary sign for a FHIR Quantity, and the analyzer returns unknown.
+    expectTypeOf<FhirpathResult<'-Condition.onset.ofType(Age)'>>().toEqualTypeOf<unknown[]>()
+    expectTypeOf<FhirpathResult<'-Observation.value.ofType(Quantity)'>>().toEqualTypeOf<unknown[]>()
+    // A sign over a number or a Quantity is decided member by member, as the analyzer's `negatedTypes` does.
+    expectTypeOf<FhirpathResult<'-Observation.value.round()'>>().toEqualTypeOf<(number | SystemQuantity)[]>()
+    expectTypeOf<FhirpathResult<"-iif(true, 1, 2 'mg')">>().toEqualTypeOf<(number | SystemQuantity)[]>()
+    expectTypeOf<FhirpathResult<"-(2 'mg' | Observation.value.ofType(Quantity))">>().toEqualTypeOf<unknown[]>()
+    // An empty input has no kind to read, so the analyzer names both a number and a Quantity.
+    expectTypeOf<FhirpathResult<'{}.round()'>>().toEqualTypeOf<(number | SystemQuantity)[]>()
+    expectTypeOf<FhirpathResult<'({} + 1).round()'>>().toEqualTypeOf<(number | SystemQuantity)[]>()
+  })
+
+  it('leaves an arithmetic result unknown when a pair of operand types has no result the analyzer names', () => {
+    // A choice element of mixed kinds may hold a Quantity or a date for one item and a boolean for another.
+    expectTypeOf<FhirpathResult<'Patient.multipleBirth + 1'>>().toEqualTypeOf<unknown[]>()
+    expectTypeOf<FhirpathResult<'1 + Patient.multipleBirth'>>().toEqualTypeOf<unknown[]>()
+    expectTypeOf<FhirpathResult<'1 day + Patient.deceased'>>().toEqualTypeOf<unknown[]>()
+    expectTypeOf<FhirpathResult<'Observation.value / 2'>>().toEqualTypeOf<unknown[]>()
+    // `+` and `-` are the only operators a date and a Quantity share.
+    expectTypeOf<FhirpathResult<"Patient.birthDate * 2 'd'">>().toEqualTypeOf<unknown[]>()
+    expectTypeOf<FhirpathResult<"2 'd' - Patient.birthDate">>().toEqualTypeOf<unknown[]>()
   })
 
   it('infers string, collection, comparison, equality, membership, and Boolean results', () => {

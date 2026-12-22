@@ -57,6 +57,9 @@ const ATOMS: Readonly<Record<string, UnitAtom>> = {
   '[degRe]': { dimension: 'K', factor: '2.25', prefixable: false, special: { kind: 'offset', offset: '218.52' } },
   '1': { dimension: '1', factor: '1', prefixable: false },
   '%': { dimension: '1', factor: '0.01', prefixable: false },
+  // UCUM's "the number ten for arbitrary powers": `10*3` is 10^3 once the exponent applies.
+  '10*': { dimension: '1', factor: '10', prefixable: false },
+  '10^': { dimension: '1', factor: '10', prefixable: false },
   // The other UCUM special units: logarithmic, trigonometric, and root scales.
   B: NON_RATIO_METRIC,
   'B[SPL]': NON_RATIO_METRIC,

@@ -127,6 +127,36 @@ export const ALLOWED_ATTRIBUTES: ReadonlySet<string> = new Set([
 
 const XHTML_NAMESPACE = 'http://www.w3.org/1999/xhtml'
 
+/** Inline elements permitted inside `<p>` (block/structural elements are rejected). */
+const INLINE_ELEMENTS: ReadonlySet<string> = new Set([
+  'a',
+  'abbr',
+  'acronym',
+  'b',
+  'bdo',
+  'big',
+  'br',
+  'cite',
+  'code',
+  'dfn',
+  'em',
+  'i',
+  'img',
+  'kbd',
+  'q',
+  's',
+  'samp',
+  'small',
+  'span',
+  'strike',
+  'strong',
+  'sub',
+  'sup',
+  'tt',
+  'u',
+  'var',
+])
+
 /** Characters outside the XML 1.0 `Char` production, including lone surrogates. */
 const INVALID_XML_CHAR = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u
 
@@ -192,6 +222,8 @@ export function validateNarrative(xhtml: string): boolean {
           return false
         }
         sawRoot = true
+      } else if (stack.includes('p') && !INLINE_ELEMENTS.has(tag.name)) {
+        return false
       }
       hasContent ||= tag.name === 'img'
       if (!tag.selfClosing) {

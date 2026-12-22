@@ -352,4 +352,69 @@ export const SKIP_MANIFEST: SkipEntry[] = [
     reason:
       "suite sorts the name without a family first under -family; FHIRPath 3.0.0 makes an empty key lower than every value, so it sorts last descending and the first name is 'maiden'",
   },
+  ...skipCases(
+    BOTH_SUITES,
+    [
+      ['testLessThan', 'testLessThan33'],
+      ['testLessOrEqual', 'testLessOrEqual30'],
+      ['testGreaterThan', 'testGreaterThan30'],
+      ['testSystemQuantity', 'testQuantityUnitOnly1'],
+      ['testSystemQuantity', 'testQuantityUnitOnly2'],
+      ['testSystemQuantity', 'testQuantityUnitOnly3'],
+    ],
+    {
+      category: 'quirk',
+      runtimeOnly: true,
+      reason:
+        'suite refuses to match a FHIR Quantity with only unit text against a UCUM code; this engine treats unit text as the quantity unit (docs/conformance.md); fhirpath.js also refuses to read unit text as a UCUM unit, but throws on most of these cases and returns false for one',
+    }
+  ),
+  ...skipCases(
+    BOTH_SUITES,
+    [
+      ['testSystemQuantity', 'testSystemQuantity19'],
+      ['testSystemQuantity', 'testSystemQuantity20'],
+    ],
+    {
+      category: 'quirk',
+      runtimeOnly: true,
+      reason:
+        "suite turns '1 year'.toQuantity() into UCUM 1 'a' (its own description notes this is before the committee); this engine keeps calendar words as calendar durations, matching fhirpath.js",
+    }
+  ),
+  ...skipCases(
+    BOTH_SUITES,
+    [
+      'testQuantityArithmetic34',
+      'testQuantityArithmetic35',
+      'testQuantityArithmetic36',
+      'testQuantityArithmetic37',
+      'testQuantityArithmetic38',
+      'testQuantityArithmetic39',
+      'testQuantityArithmetic42',
+      'testQuantityArithmetic43',
+      'testQuantityArithmetic44',
+      'testQuantityArithmetic45',
+    ].map(test => ['testQuantityArithmetic', test] as const),
+    {
+      category: 'quirk',
+      runtimeOnly: true,
+      reason:
+        "suite adds a plain number or `1 '1'` to a quantity with another unit (`1 'mg' + 1 = 2 'mg'`); FHIRPath 3.0.0 \"Addition\" gives empty when the units are not commensurable (a plain number is a Quantity with unit '1'), and fhirpath.js returns empty too",
+    }
+  ),
+  ...skipCases(
+    BOTH_SUITES,
+    [
+      'testQuantityArithmetic54',
+      'testQuantityArithmetic55',
+      'testQuantityArithmetic56',
+    ].map(test => ['testQuantityArithmetic', test] as const),
+    {
+      category: 'quirk',
+      runtimeOnly: true,
+      reason:
+        "suite expects `1 'mg' = 1` to be false; FHIRPath 3.0.0 \"Quantity Equality\" gives empty when the units are not commensurable (`1 'cm' = 1 's'` is empty), and `1 'mg' = 1` compares `1 'mg'` with `1 '1'`; fhirpath.js returns false",
+    }
+  ),
 ]

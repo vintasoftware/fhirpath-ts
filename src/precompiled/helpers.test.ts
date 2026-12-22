@@ -52,7 +52,12 @@ describe('precompiled helpers', () => {
     expect(helpers.deepEqualAll([{ a: [1, 2] }], [{ a: [1] }])).toBe(false)
     expect(helpers.deepEqualAll([{ a: [1, 2] }], [{ a: 1 }])).toBe(false)
     expect(helpers.deepEqualAll([{ a: 1 }], [{ a: [1] }])).toBe(false)
-    expect(helpers.deepEqualAll([{ a: 1, _a: { id: 'x' } }], [{ a: 1 }])).toBe(true)
+    // A primitive's id and extension are child elements, in its `_field` sibling; none equals an absent sibling.
+    expect(helpers.deepEqualAll([{ a: 1, _a: { id: 'x' } }], [{ a: 1 }])).toBe(false)
+    expect(helpers.deepEqualAll([{ a: 1, _a: { id: 'x' } }], [{ a: 1, _a: { id: 'x' } }])).toBe(true)
+    expect(helpers.deepEqualAll([{ a: [1, 2], _a: [null, { id: 'x' }] }], [{ a: [1, 2] }])).toBe(false)
+    expect(helpers.deepEqualAll([{ a: [1, 2], _a: [null, null] }], [{ a: [1, 2] }])).toBe(true)
+    expect(helpers.deepEqualAll([{ a: 1, _a: {} }], [{ a: 1 }])).toBe(true)
     expect(helpers.deepEqualAll([{ a: 1 }], [{ a: 1 }, { a: 1 }])).toBe(false)
     expect(helpers.deepEqualAll([], [{ a: 1 }])).toBeUndefined()
     expect(helpers.equal(['a', 'b'], ['a'])).toBe(false)

@@ -281,6 +281,67 @@ export interface CompactTypeOperatorRules {
   as: readonly ['narrow']
 }
 
+export interface CompactArithmeticRules {
+  'String,String': { '+': 'System.String' }
+  'Temporal,Quantity': { '+': 'left'; '-': 'left' }
+  'Quantity,Temporal': { '+': 'right' }
+  'Numeric,Numeric': {
+    '+': 'wider'
+    '-': 'wider'
+    '*': 'wider'
+    '/': 'System.Decimal'
+    div: 'wider-whole'
+    mod: 'wider'
+  }
+  'Quantity,Quantity': {
+    '+': 'System.Quantity'
+    '-': 'System.Quantity'
+    '*': 'System.Quantity'
+    '/': 'System.Quantity'
+  }
+  'Quantity,Numeric': { '+': 'System.Quantity'; '-': 'System.Quantity'; '*': 'System.Quantity'; '/': 'System.Quantity' }
+  'Numeric,Quantity': { '+': 'System.Quantity'; '-': 'System.Quantity'; '*': 'System.Quantity'; '/': 'System.Quantity' }
+}
+
+export interface CompactValueKinds {
+  'System.Boolean': 'Boolean'
+  'System.String': 'String'
+  'System.Integer': 'Numeric'
+  'System.Long': 'Numeric'
+  'System.Decimal': 'Numeric'
+  'System.Date': 'Temporal'
+  'System.DateTime': 'Temporal'
+  'System.Time': 'Temporal'
+  'System.Quantity': 'Quantity'
+}
+
+export type CompactQuantityTypeName =
+  'Quantity' | 'Age' | 'Distance' | 'Duration' | 'Count' | 'SimpleQuantity' | 'MoneyQuantity'
+
+export interface CompactPrimitiveSystems {
+  boolean: 'System.Boolean'
+  integer: 'System.Integer'
+  positiveInt: 'System.Integer'
+  unsignedInt: 'System.Integer'
+  integer64: 'System.Long'
+  decimal: 'System.Decimal'
+  date: 'System.Date'
+  dateTime: 'System.DateTime'
+  instant: 'System.DateTime'
+  time: 'System.Time'
+  string: 'System.String'
+  code: 'System.String'
+  id: 'System.String'
+  markdown: 'System.String'
+  uri: 'System.String'
+  url: 'System.String'
+  canonical: 'System.String'
+  oid: 'System.String'
+  uuid: 'System.String'
+  base64Binary: 'System.String'
+  xhtml: 'System.String'
+}
+
 export interface CompactPrefixParselets {
   identifier: readonly ['identifier', 'prefix', 0, 'none', 'none', 'identifier']
   literal: readonly ['literal', 'prefix', 0, 'none', 'none', 'literal']

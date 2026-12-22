@@ -3,18 +3,24 @@ import { describe, expect, it } from 'vitest'
 import { r4Model } from '../r4/index.ts'
 import {
   canonicalFocusType,
-  commonValueKind,
+  commonItemKind,
   typesOverlap,
   unsatisfiedInput,
   valueKindOfTypeName,
 } from './type-compat.ts'
 
-describe('commonValueKind', () => {
+describe('commonItemKind', () => {
   it('returns a kind only when every candidate has the same behavior', () => {
-    expect(commonValueKind(['FHIR.string', 'FHIR.code', 'System.String'])).toBe('String')
-    expect(commonValueKind(['FHIR.string', 'System.Integer'])).toBeUndefined()
-    expect(commonValueKind([])).toBeUndefined()
-    expect(commonValueKind(undefined)).toBeUndefined()
+    expect(commonItemKind(['FHIR.string', 'FHIR.code', 'System.String'])).toBe('String')
+    expect(commonItemKind(['FHIR.string', 'System.Integer'])).toBeUndefined()
+    expect(commonItemKind([])).toBeUndefined()
+    expect(commonItemKind(undefined)).toBeUndefined()
+  })
+
+  it('reads every Quantity specialization as a Quantity, where a type is compatible only with its model', () => {
+    expect(commonItemKind(['FHIR.Quantity', 'FHIR.Age', 'FHIR.Duration', 'FHIR.SimpleQuantity'])).toBe('Quantity')
+    expect(commonItemKind(['System.Quantity', 'FHIR.Age'])).toBe('Quantity')
+    expect(valueKindOfTypeName('FHIR.Age')).toBe('Complex')
   })
 })
 

@@ -26,14 +26,14 @@ import { describeArity, functions } from '../functions/registry.ts'
 import { sortKeys } from '../functions/sort.ts'
 import { invalidRegexFlagMessage, unsupportedConversionMessage } from '../functions/string.ts'
 import type { ElementInfo, ModelProvider } from '../model/provider.ts'
-import type { AstNode } from '../parser/ast.ts'
+import type { AstNode, BinaryOperator } from '../parser/ast.ts'
 import { parse } from '../parser/parser.ts'
 import type { FhirpathTypeDeclarations } from '../typed/infer.ts'
 import type { TemporalKind } from '../values/datetime.ts'
 import { integerLiteral } from '../values/numeric.ts'
 import {
   canonicalFocusType,
-  commonValueKind,
+  commonItemKind,
   isTypeIdentifier,
   resolveByInput,
   resolveSystemTypeName,
@@ -57,7 +57,12 @@ import {
   varDeclaration,
 } from './declarations.ts'
 import type { AnalyzerCheckCode } from './diagnostic-codes.ts'
-import { applyOperatorResultRule, applyTypeOperatorResultRule } from './operator-rules.ts'
+import {
+  applyOperatorResultRule,
+  applyTypeOperatorResultRule,
+  hasArithmeticResult,
+  negatedTypes,
+} from './operator-rules.ts'
 import { hasNestedUnboundedQuantifier } from './regex-safety.ts'
 import {
   applyResultRule,
@@ -548,7 +553,7 @@ class Analyzer {
   private readonly rootFocus: StaticState
   private readonly focusTypeRules: FocusTypeRules = {
     resolve: parts => this.resolveTypeName(parts).type,
-    passes: (type, parts) => typeMatches(this.model, type, parts, 'is', () => false),
+    passes: (type, parts) => typeMatches(this.model, type, parts, 'is'),
     isSubtypeOf: (type, base) => this.model?.isSubtypeOf(type, base) === true,
   }
 
@@ -676,7 +681,10 @@ class Analyzer {
       case 'unary': {
         const operand = this.walk(node.operand, input, scope)
         this.requireKind(operand, 'Numeric', node.operand.span, `unary '${node.operator}' expects a single number`)
-        return operand
+        // Unary `+` returns its item; `-` builds a new System number.
+        return node.operator === '-'
+          ? { types: negatedTypes(operand.types), single: operand.single, ordered: operand.ordered }
+          : operand
       }
       case 'binary':
         return this.walkBinary(node, input, scope)
@@ -1474,7 +1482,7 @@ class Analyzer {
     if (node.name !== 'min' && node.name !== 'max') {
       return
     }
-    const kind = commonValueKind(input.types)
+    const kind = commonItemKind(input.types)
     if (kind === 'Boolean' || kind === 'Complex') {
       this.report(
         'operand-type',
@@ -1624,7 +1632,7 @@ class Analyzer {
     for (const type of types) {
       if (this.isTypeCompatible(type, target)) {
         survivors.add(type)
-      } else if (this.isTypeCompatible(target, type)) {
+      } else if (this.isTypeCompatible(target, type) || this.mayHoldPrimitive(type, target)) {
         survivors.add(target)
       }
     }
@@ -1666,12 +1674,19 @@ class Analyzer {
     }
   }
 
-  /** True when every `type` value is a `base` value, including FHIR-primitive → System subtyping. */
+  /** True when every `type` value is a `base` value. A FHIR primitive is not its System twin. */
   private isTypeCompatible(type: string, base: string): boolean {
-    if (type === base || this.model?.isSubtypeOf(type, base) === true) {
-      return true
-    }
-    return base.startsWith('System.') && FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(type)] === base
+    return type === base || this.model?.isSubtypeOf(type, base) === true
+  }
+
+  /**
+   * A System-typed candidate may hold a FHIR primitive of that System type: a
+   * declared result names the System form (`System.String`), and the value it
+   * yields can be a `code`. The reverse does not hold: a FHIR primitive is never a
+   * System value, so `ofType(System.String)` on a `code` is always empty.
+   */
+  private mayHoldPrimitive(candidate: string, primitive: string): boolean {
+    return candidate.startsWith('System.') && FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(primitive)] === candidate
   }
 
   /** Check a type-name argument; returns its canonical name, or undefined when unknown. */
@@ -1897,48 +1912,40 @@ class Analyzer {
     return singleState(type === undefined || model === undefined ? undefined : [type])
   }
 
-  private checkArithmetic(operator: string, left: StaticState, right: StaticState, span: SourceSpan): void {
+  private checkArithmetic(operator: BinaryOperator, left: StaticState, right: StaticState, span: SourceSpan): void {
     if (isCollection(left) || isCollection(right)) {
       this.report('singleton-required', `Operator '${operator}' expects single-item operands${NARROW_HINT}`, span)
       return
     }
-    const leftKind = commonValueKind(left.types)
-    const rightKind = commonValueKind(right.types)
+    const leftKind = commonItemKind(left.types)
+    const rightKind = commonItemKind(right.types)
     if (leftKind === undefined || rightKind === undefined || leftKind === 'Complex' || rightKind === 'Complex') {
       return
     }
-    const scalars: ValueKind[] = ['Numeric', 'Quantity']
-    const valid =
-      (operator === '+' && leftKind === 'String' && rightKind === 'String') ||
-      ((operator === '+' || operator === '-') &&
-        ((leftKind === 'Numeric' && rightKind === 'Numeric') ||
-          (leftKind === 'Quantity' && rightKind === 'Quantity') ||
-          (leftKind === 'Temporal' && rightKind === 'Quantity'))) ||
-      ((operator === '*' || operator === '/') && scalars.includes(leftKind) && scalars.includes(rightKind)) ||
-      ((operator === 'div' || operator === 'mod') && leftKind === 'Numeric' && rightKind === 'Numeric')
-    if (!valid) {
+    // The pair table that types the result also says which pairs the evaluator throws on.
+    if (!hasArithmeticResult(operator, leftKind, rightKind)) {
       this.report('operand-type', `Operator '${operator}' is not defined for these operand types`, span)
     }
   }
 
   private checkComparable(left: StaticState, right: StaticState, span: SourceSpan): void {
-    const leftKind = commonValueKind(left.types)
-    const rightKind = commonValueKind(right.types)
+    const leftKind = commonItemKind(left.types)
+    const rightKind = commonItemKind(right.types)
     if (leftKind === undefined || rightKind === undefined) {
       return
     }
-    if (leftKind === 'Boolean' || rightKind === 'Boolean' || leftKind !== rightKind) {
+    if (leftKind === 'Boolean' || rightKind === 'Boolean' || !sameScale(leftKind, rightKind)) {
       this.report('operand-type', 'Comparison operands must be single values of comparable types', span)
     }
   }
 
   private checkEquality(left: StaticState, right: StaticState, span: SourceSpan): void {
-    const leftKind = commonValueKind(left.types)
-    const rightKind = commonValueKind(right.types)
+    const leftKind = commonItemKind(left.types)
+    const rightKind = commonItemKind(right.types)
     if (leftKind === undefined || rightKind === undefined || leftKind === 'Complex' || rightKind === 'Complex') {
       return
     }
-    if (leftKind !== rightKind) {
+    if (!sameScale(leftKind, rightKind)) {
       this.report(
         'equality-incompatible',
         `${leftKind} and ${rightKind} operands can never be equal (FHIRPath strict evaluation)`,
@@ -1948,7 +1955,7 @@ class Analyzer {
   }
 
   private requireKind(state: StaticState, kind: ValueKind, span: SourceSpan, message: string): void {
-    const actual = commonValueKind(state.types)
+    const actual = commonItemKind(state.types)
     if (actual === undefined) {
       return
     }
@@ -1967,6 +1974,19 @@ class Analyzer {
   ): void {
     this.diagnostics.push({ severity, code, message, span, ...(name !== undefined && { name }) })
   }
+}
+
+/**
+ * A number or a Quantity. Integer and Decimal convert implicitly to a Quantity
+ * (FHIRPath "Conversion"), so the two meet in arithmetic, comparison, and
+ * equality; whether their units agree is for the evaluator to say.
+ */
+function isScalar(kind: ValueKind): boolean {
+  return kind === 'Numeric' || kind === 'Quantity'
+}
+
+function sameScale(left: ValueKind, right: ValueKind): boolean {
+  return left === right || (isScalar(left) && isScalar(right))
 }
 
 /** The conversions that take a format argument, with the kind they produce. */

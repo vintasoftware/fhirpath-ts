@@ -111,13 +111,40 @@ describe('cross-unit quantity semantics', () => {
     expect(evaluate("1 'm' + 20 'cm'")).toEqual([{ value: 120, unit: 'cm' }])
     expect(evaluate("20 'cm' + 1 'm'")).toEqual([{ value: 120, unit: 'cm' }])
     expect(evaluate("1 'kg' - 100 'g'")).toEqual([{ value: 900, unit: 'g' }])
-    expect(evaluate('1 year + 6 months')).toEqual([{ value: 18, unit: 'month' }])
-    expect(evaluate('1 week + 1 day')).toEqual([{ value: 8, unit: 'day' }])
+    expect(evaluate('1 year + 6 months')).toEqual([{ value: 18, unit: 'months' }])
+    expect(evaluate('1 week + 1 day')).toEqual([{ value: 8, unit: 'days' }])
     expect(evaluate("1 'mg' + 1 'bananas'")).toEqual([])
     expect(evaluate('1 year + 1 day')).toEqual([])
     // Calendar week-and-below are exact UCUM twins, so mixed addition converts.
     expect(evaluate("1 day + 1 'd'")).toEqual([{ value: 2, unit: 'd' }])
     expect(evaluate("1 year + 1 'a'")).toEqual([])
+  })
+
+  it('a calendar result takes the word for its value, whichever operation made it', () => {
+    expect(evaluate('(1 day + 1 day).unit')).toEqual(['days'])
+    expect(evaluate('(2 days - 1 day).unit')).toEqual(['day'])
+    expect(evaluate('(1 day | 2 days).sum().unit')).toEqual(['days'])
+    expect(evaluate('(1 year | 6 months).sum().unit')).toEqual(['months'])
+    expect(evaluate('(1 day | 3 days).avg().unit')).toEqual(['days'])
+    expect(evaluate('(1 year / 2).unit')).toEqual(['years'])
+    expect(evaluate('(1 day * 2).unit')).toEqual(['days'])
+    expect(evaluate('(2 days / 2).unit')).toEqual(['day'])
+    expect(evaluate('(1.4 days).round().unit')).toEqual(['day'])
+  })
+
+  it('powers of ten are dimensionless units', () => {
+    expect(canonicalizeUnit('10*3')?.factor.toString()).toBe('1000')
+    expect(canonicalizeUnit('10^-3')?.factor.toString()).toBe('0.001')
+    expect(canonicalizeUnit('10*3/L')?.dimensions).toEqual({ m: -3 })
+    expect(evaluate("1 '10*3' + 1")).toEqual([{ value: 1001, unit: '1' }])
+    expect(evaluate("1 '10*3' = 1000 '1'")).toEqual([true])
+    expect(evaluate("1 '10*3/L' + 1 '/mL'")).toEqual([{ value: 2, unit: '10*3/L' }])
+  })
+
+  it('an annotation or percent unit meets a plain number in its own unit', () => {
+    expect(evaluate("1 + 2 '{tablets}'")).toEqual([{ value: 3, unit: '{tablets}' }])
+    expect(evaluate("2 '{tablets}' + 1")).toEqual([{ value: 3, unit: '{tablets}' }])
+    expect(evaluate("5 '%' + 1")).toEqual([{ value: 105, unit: '%' }])
   })
 
   it('multiplication and division compose units', () => {

@@ -410,7 +410,7 @@ export const RESOLVED_INFERENCE_CAPABILITIES = {
     reference: {
       kind: 'official',
       suite: 'r4',
-      groupIndex: 75,
+      groupIndex: 79,
       testIndex: 4,
     },
   },
@@ -427,7 +427,7 @@ export const RESOLVED_INFERENCE_CAPABILITIES = {
     reference: {
       kind: 'official',
       suite: 'r4',
-      groupIndex: 76,
+      groupIndex: 80,
       testIndex: 4,
     },
   },
@@ -584,7 +584,7 @@ export const RESOLVED_INFERENCE_CAPABILITIES = {
     reference: {
       kind: 'official',
       suite: 'r4',
-      groupIndex: 49,
+      groupIndex: 50,
       testIndex: 0,
     },
   },
@@ -601,7 +601,7 @@ export const RESOLVED_INFERENCE_CAPABILITIES = {
     reference: {
       kind: 'official',
       suite: 'r4',
-      groupIndex: 52,
+      groupIndex: 54,
       testIndex: 0,
     },
   },
@@ -618,7 +618,7 @@ export const RESOLVED_INFERENCE_CAPABILITIES = {
     reference: {
       kind: 'official',
       suite: 'r4',
-      groupIndex: 50,
+      groupIndex: 52,
       testIndex: 0,
     },
   },
@@ -635,7 +635,7 @@ export const RESOLVED_INFERENCE_CAPABILITIES = {
     reference: {
       kind: 'official',
       suite: 'r4',
-      groupIndex: 53,
+      groupIndex: 55,
       testIndex: 0,
     },
   },
@@ -652,7 +652,7 @@ export const RESOLVED_INFERENCE_CAPABILITIES = {
     reference: {
       kind: 'official',
       suite: 'r5',
-      groupIndex: 65,
+      groupIndex: 67,
       testIndex: 5,
     },
   },
@@ -669,7 +669,7 @@ export const RESOLVED_INFERENCE_CAPABILITIES = {
     reference: {
       kind: 'official',
       suite: 'r5',
-      groupIndex: 66,
+      groupIndex: 68,
       testIndex: 4,
     },
   },
