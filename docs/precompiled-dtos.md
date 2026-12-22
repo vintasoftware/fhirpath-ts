@@ -214,12 +214,10 @@ columns it calls, that:
 A call from a class with the column's root, or a root FHIR derives from it,
 compiles: a `Resource` DTO's `%resource.id` runs on a `Patient` view.
 
-The engine keeps the names of the functions that are running and throws at a
-call to one of them. So a build refuses a call to a column named `label` that
-calls `label()` again, directly or through other columns: a column that calls
-itself, even where a base case would end the recursion, and a `Patient` DTO's
-`label` that calls a `HumanName` DTO's `label`. Projected, that `Patient`
-column is not a running function, and it compiles.
+The engine throws at a call to a column that is already running. So a build
+refuses a call to a column that calls itself, directly or through other columns,
+even where a base case would end the recursion. A `Patient` DTO's `label` that
+calls a `HumanName` DTO's `label` is not recursion, and it compiles.
 
 A called column starts with no variables, so a build refuses a call to a column
 that reads its DTO's `vars`, also from the DTO's own columns and vars: the

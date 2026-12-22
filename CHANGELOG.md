@@ -238,6 +238,19 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   these declarations name, and `fhirpath-ts` exports `BaseFields`,
   `LenientResource`, `MergeContextMaps`, and `MergeFhirpathTypeContexts`
   ([#159](https://github.com/vintasoftware/fhirpath-ts/issues/159)).
+- A registered DTO column may call a column of the same name on another type,
+  such as a `Patient` DTO's `label` that reads `name.label()`. Called as a
+  function, it threw "calls itself"
+  ([#174](https://github.com/vintasoftware/fhirpath-ts/issues/174)). A
+  precompiled build compiles the call too. A function that does call itself,
+  directly or through others, still throws.
+- `analyzeDto()`, `fhirpath-check`, the other analyzer entry points, and strict
+  evaluation report a call to an expression-defined function or DTO column that
+  always calls itself, with the new code `recursive-call`
+  ([#175](https://github.com/vintasoftware/fhirpath-ts/issues/175)). The checker
+  accepted such a call, which throws on every row. It still accepts recursion
+  it cannot prove, such as one inside `iif()`
+  ([limits](docs/static-checking.md#public-analyzer)).
 
 ## 0.7.0 - 2026-12-18
 
