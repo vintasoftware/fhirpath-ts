@@ -111,9 +111,10 @@ A type with subtypes that lacks an element stands for the subtypes that have it,
 once another focus type has the element: `subject` on `Account | Resource` may be
 an ActivityDefinition's CodeableConcept. The analyzer reads all of them
 (`typesHolding`), and the type layer gives up (`SubtypeOnlyElement`), because
-listing subtypes would cost instantiations. The compiler reads the same rule from
-the analyzer's states, and refuses the element when their JSON keys differ
-(`typesDefining`).
+listing subtypes would cost instantiations. The compiler reads the element under
+the JSON keys of every type the focus may hold, because each value uses a key of
+its own type, and refuses it when a key is another element of one of those types
+(`storesOther`).
 
 Normalize host declaration names through `src/typed/context-maps.ts`. Per-call
 declarations override engine defaults, matching runtime option merging.
@@ -316,11 +317,14 @@ caller's `vars` or `defineVariable()` would otherwise hide the DTO's own env
 value that the column's type was inferred from, and give one declaration two
 answers. Engine-level expression functions keep seeing the caller's variables.
 
-`reportCallContextRead` reports the other thing a called body takes from its
-caller: an `unknown-element` on a path that starts at `%context`, `%resource`, or
-`%rootResource`. The rest of a called body's diagnostics stay dropped, because
-the column's class reports them. Strict evaluation throws on the same read, so
-this is an error too.
+A called body also takes `%context`, `%resource`, and `%rootResource` from its
+caller. An element that the caller's value lacks reads as empty in the body, and
+the call is an `unknown-element` error only when the body's result is then always
+empty (`reportEmptyColumn`). A body that still gives a value, such as
+`coalesce(%resource.status, code.text)` or a criteria's `false`, is not reported:
+`unknown-element` is in `DATA_INDEPENDENT_ERROR_CODES`, so hosts and builds refuse
+the call it marks. Strict evaluation throws on every such read. The rest of a
+called body's diagnostics stay dropped, because the column's class reports them.
 
 ## Recursion
 
@@ -749,9 +753,7 @@ engine is in the output.
   (`kindOf`), whether its `id` and `extension` sit in a `_name` sibling
   (`primitive`), whether a kept decimal can arrive (`mayBeDecimal`), what
   `ofType()` keeps, and which host declaration fits. A rule that reads
-  `state.types` alone states why a subtype cannot change its answer, as
-  element lookup does: a subtype inherits the element. A type that lacks the
-  element does not answer for its subtypes (`typesDefining`).
+  `state.types` alone states why a subtype cannot change its answer.
 - The engine checks a host function's declared input type against the items,
   and throws when none fits. The compiler has only the static types, so a call
   compiles when each type the focus may hold fits the declaration alone.

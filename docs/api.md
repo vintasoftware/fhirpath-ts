@@ -606,9 +606,10 @@ caller's. Its `%resource` is typed as any type on the root's path, here the
 Observation or the component, so `%resource.status` is accepted there, and it
 is still empty when `from()` projects the DTO. The call is checked with the
 caller's `%resource`: `reportStatus()` in a view on `Observation.component` is an
-`unknown-element` error, because the component has no `status`. To call the column
-from both, read `%resource.ofType(Observation).status`, which is empty there. The
-same check covers `%context` and `%rootResource`.
+`unknown-element` error, because the component has no `status` and the call is
+always empty. To call the column from both, read
+`%resource.ofType(Observation).status`, which is empty there. The same check
+covers `%context` and `%rootResource`.
 
 `toTyped()` types a JSON value the host found itself. With `{ in: resource }`
 it finds the value inside that resource by object identity, so the value keeps

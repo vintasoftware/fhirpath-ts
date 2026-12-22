@@ -191,19 +191,18 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   which has an `effectivePeriod`
   ([#185](https://github.com/vintasoftware/fhirpath-ts/issues/185)).
 - **Breaking:** `analyzeDto()` and `fhirpath-check` report a call to a DTO column
-  that reads, from `%resource`, `%rootResource`, or `%context`, an element the
-  caller's value does not have. In a view on `Observation.component`, a call to a
-  column that reads `%resource.status` is an `unknown-element` error, and a
-  precompiled build refuses it. The row was always empty, and strict evaluation
-  already threw. A column meant for both callers can read
-  `%resource.ofType(Observation).status`, which is empty in such a view and is
-  not reported.
+  that is always empty, because the column reads an element that the caller's
+  `%resource`, `%rootResource`, or `%context` does not have. In a view on
+  `Observation.component`, a call to a column `%resource.status` is an
+  `unknown-element` error, and a precompiled build refuses it. Strict evaluation
+  already threw. A column that still gives a value there, such as
+  `coalesce(%resource.status, code.text)`, is not reported. A column meant for
+  both callers can read `%resource.ofType(Observation).status`.
 - **Breaking:** a precompiled build refuses an element read from a mix of types
-  when a value the mix may hold stores that element under another JSON key. On an
-  Account, `$this.combine(contained).subject` compiled to code that missed a
-  contained ActivityDefinition's `subjectReference`. The build now compiles more
-  of the other paths over such a mix, such as
-  `$this.combine(contained).name.family` on a Patient.
+  when its JSON key is another element of a type in the mix. On a Library,
+  `$this.combine(contained).effectivePeriod` is refused, because a contained
+  Observation writes its `effective` there. The compiled column returned that
+  value, and the engine does not.
 - An element read from a mix that includes `Resource`, such as
   `(Account | Account.contained).subject`, has every type a contained resource
   may give it. The checker reported `unknown-element` or `always-empty` on a path
@@ -309,6 +308,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   accepted such a call, which throws on every row. It still accepts recursion
   it cannot prove, such as one inside `iif()`
   ([limits](docs/static-checking.md#public-analyzer)).
+- A precompiled column reads an element of a mix of types under the JSON key of
+  each type. On an Account, `$this.combine(contained).subject` missed a contained
+  ActivityDefinition's `subjectReference`. Such a path compiles where the build
+  refused it, as `(extension | component).value` on an Observation does.
 - The analyzer warns `always-empty` for `ofType()`, `as()`, and `as` with a FHIR
   primitive that the focus only specializes: `Patient.gender.ofType(string)` is
   empty, because `gender` is a `code`

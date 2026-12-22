@@ -2241,38 +2241,48 @@ describe('%resource in a class rooted at an element', () => {
     expect(ComponentDto.from(component)).toEqual({ reportStatus: undefined })
   })
 
-  it('reports a call whose column reads an element the caller has no value for', () => {
+  it('reports a call that is always empty, because the caller has no value for what its column reads', () => {
     class ConceptDto extends r4.defineDto('CodeableConcept') {
       codings = this.column('%context.coding')
     }
     const withConcept = r4.register(ConceptDto)
     class ComponentDto extends withConcept.defineDto('Observation.component') {
       reportStatus = this.column('%resource.status')
-      isFinal = this.criteria("%resource.status = 'final'")
+      viaVariable = this.column("defineVariable('r', %resource).select(%r.status)")
       nested = this.column('$this.reportStatus()')
       typo = this.column('statuss')
+      // These have a value whatever the caller is.
+      isFinal = this.criteria("%resource.status = 'final'")
+      hasStatus = this.criteria('%resource.status')
+      statusOrText = this.column('coalesce(%resource.status, code.text)')
+      guarded = this.column("iif(%resource is Observation, %resource.status, 'component')")
     }
     const fp = withConcept.register(ComponentDto)
     class ComponentRow extends fp.defineView('Observation.component') {
       status = this.column('reportStatus()')
-      final = this.column('isFinal()')
+      viaVariable = this.column('viaVariable()')
       nested = this.column('nested()')
       codings = this.column('code.codings()')
       typo = this.column('typo()')
+      final = this.column('isFinal()')
+      hasStatus = this.column('hasStatus()')
+      statusOrText = this.column('statusOrText()')
+      guarded = this.column('guarded()')
     }
-    const missing = (column: string, variable: string, element: string) =>
-      `Column '${column}()' reads the %${variable} of this call: ` +
-      `Element '${element}' is not defined on FHIR.Observation.component`
+    const missing = (column: string, element: string) =>
+      `Column '${column}()' is always empty here: Element '${element}' is not defined on FHIR.Observation.component`
     expect(analyzeDto(ComponentRow).map(finding => [finding.member, finding.code, finding.message])).toEqual([
-      ['status', 'unknown-element', missing('reportStatus', 'resource', 'status')],
-      ['final', 'unknown-element', missing('isFinal', 'resource', 'status')],
-      [
-        'nested',
-        'unknown-element',
-        `Column 'nested()' reads the %resource of this call: ${missing('reportStatus', 'resource', 'status')}`,
-      ],
-      ['codings', 'unknown-element', missing('codings', 'context', 'coding')],
+      ['status', 'unknown-element', missing('reportStatus', 'status')],
+      ['viaVariable', 'unknown-element', missing('viaVariable', 'status')],
+      ['nested', 'unknown-element', `Column 'nested()' is always empty here: ${missing('reportStatus', 'status')}`],
+      ['codings', 'unknown-element', missing('codings', 'coding')],
     ])
+    expect({ ...ComponentRow.from(component) }).toEqual({
+      final: false,
+      hasStatus: false,
+      statusOrText: 'Systolic',
+      guarded: 'component',
+    })
     // The class reports its own mistake, and a call from the Observation is right.
     expect(analyzeDto(ComponentDto).map(finding => finding.member)).toEqual(['typo'])
     class Row extends fp.defineView('Observation') {
