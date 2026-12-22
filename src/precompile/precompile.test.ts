@@ -873,6 +873,7 @@ describe('expressions the compiler refuses', () => {
     ['$total', /\$total here/],
     ['name.select($total)', /\$total here/],
     ['contained.ofType(DomainResource)', /only the data can tell apart/],
+    ['contained.where(Patient.active)', /the type name 'Patient' on a focus that is not always that type/],
     ['telecom.rank.distinct().count() > 1 and birthDate.distinct().exists()', /distinct\(\) on/],
     // The engine checks a host function's input type against the items, which only the data holds.
     [

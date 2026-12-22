@@ -222,6 +222,15 @@ too, with the unit rule in [Convert quantities](../README.md#convert-quantities)
   `240 's'`. FHIR R4/R5 and fhirpath.js do not convert these, and the FHIR R6
   build makes math that needs such a conversion empty.
 
+`hasValue()` is true for `Narrative.div`, where fhirpath.js returns false. The
+FHIR R4 FHIRPath page makes it true for "a FHIR primitive" with a primitive
+value, and the R4 definition of
+[`xhtml`](https://hl7.org/fhir/R4/xhtml.profile.json) has
+`kind: primitive-type`. `Narrative.div` also carries the constraint `ele-1`,
+`hasValue() or (children().count() > id.count())`, which a narrative without
+children satisfies only when `hasValue()` is true. Without a model, the element
+is a plain string and gives the same answer.
+
 For quantity equivalence (`~`) between offset units of equal granularity
 (`K`/`Cel` and `[degR]`/`[degF]`), FHIRPath 3.0.0 ("Quantity Equivalence") says
 to convert into the left operand's unit. Converting into the left operand's unit
