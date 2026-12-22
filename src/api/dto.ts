@@ -285,21 +285,21 @@ class ColumnMarker {
   }
 }
 
-// The aliases in `column()`'s signature are exported from this module (the
-// package does not export them) because declaration emit writes that signature
-// out for a function that returns a class extending `DtoBase`. An alias it
-// cannot name is expanded without end, until tsc runs out of memory.
-
 /** The options a column of this kind accepts. */
-export type ColumnOptionsOf<Kind extends DtoKind> = Kind extends 'dto' ? DtoColumnOptions : ViewColumnOptions
+type ColumnOptionsOf<Kind extends DtoKind> = Kind extends 'dto' ? DtoColumnOptions : ViewColumnOptions
 
 /** The `pick` check applies to view columns, the only ones with `choices`. */
-export type KindConstraint<Kind extends DtoKind, Options> = Kind extends 'dto' ? unknown : PickConstraint<Options>
+type KindConstraint<Kind extends DtoKind, Options> = Kind extends 'dto' ? unknown : PickConstraint<Options>
 
 /**
  * `required` is allowed only where the input type can name what it demands: a
  * path of singular element names from the root. Any other expression is
  * rejected at the option, and `default` covers it instead.
+ *
+ * Exported from this module, not from the package, so that declaration emit can
+ * name it: for a function that returns a class extending `DtoBase`, tsc writes
+ * `column()`'s signature out, and expands this alias until it runs out of
+ * memory when it has no name for it.
  */
 export type RequiredConstraint<Root extends string, Expr extends string, Options> = Options extends { required: true }
   ? [RequiredPathInput<Root, Expr>] extends [never]
@@ -310,7 +310,7 @@ export type RequiredConstraint<Root extends string, Expr extends string, Options
   : unknown
 
 /** A required column's field type: the inferred value without `undefined`, marked with its path. */
-export type RequiredColumnResult<Expr extends string, Root extends string, Context extends object> = Exclude<
+type RequiredColumnResult<Expr extends string, Root extends string, Context extends object> = Exclude<
   ColumnResult<{ path: Expr }, Root, Context>,
   undefined
 > &
