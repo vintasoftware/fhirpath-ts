@@ -930,8 +930,14 @@ describe('expressions the compiler refuses', () => {
   // The JSON key alone does not say which element it holds: a property's
   // `valueQuantity` is a key of an extension's `value`, a Questionnaire's
   // `effectivePeriod` one of an Observation's `effective`, and an
-  // ExampleScenario's instance has an element named `resourceType`.
+  // ExampleScenario's instance has an element named `resourceType`. A contained
+  // QuestionnaireResponse has a plain `source`, and a Consent a choice.
   it.each([
+    [
+      'Consent',
+      '$this.combine(contained).source.ofType(Reference)',
+      /ofType\(Reference\) after a step that mixes its types/,
+    ],
     [
       'Device',
       'extension.combine(property).value.ofType(Quantity)',

@@ -171,7 +171,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   such as `Observation` or `Observation.component`: a call from another class
   reads what that class projects, and `from()` reads the element. A precompiled
   build refuses a column that reads an element those types define differently,
-  and a call from a class whose root is not on the path
+  and a call from a class whose root is not on the path. It also refuses a path
+  over items of several types where one type stores another element under the
+  JSON key it reads, such as `effective` over an Observation and a
+  Questionnaire, which has an `effectivePeriod`
   ([#185](https://github.com/vintasoftware/fhirpath-ts/issues/185)).
 
 ### Fixed

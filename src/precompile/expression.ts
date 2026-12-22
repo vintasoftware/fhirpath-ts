@@ -889,7 +889,8 @@ class Compiler {
     }
     let keys: string[] | undefined
     let decimal: string | undefined
-    for (const type of types) {
+    // A type without the element may have subtypes with it: `Resource` stands for each resource.
+    for (const type of this.unit.possible(types)) {
       const element = model.getElement(type, left.name)
       if (element === undefined) {
         continue
