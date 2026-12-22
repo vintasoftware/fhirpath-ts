@@ -10,7 +10,7 @@ export const typeOperator: TypeOperatorImpl = (context, operator, operand, type)
   if (item === undefined) {
     return []
   }
-  const matches = itemMatchesType(context, item, type.parts)
+  const matches = itemMatchesType(context, item, type.parts, operator)
   if (operator === 'is') {
     return wrapBoolean(matches)
   }

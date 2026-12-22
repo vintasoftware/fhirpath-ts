@@ -143,14 +143,6 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   `Extension { url: ... }` selector refuses a url that a `uri` cannot hold, such
   as one with a space. Values do not change, and the analyzer and the TypeScript
   inference agree.
-- **Breaking:** `ofType()`, `as()`, and the `as` operator match a FHIR primitive
-  that specializes the named one, as `is` does and FHIRPath 3.0.0 says ("or a
-  subclass thereof"): `Patient.gender.ofType(string)` returns the code, where it
-  was empty. `string` also takes `code`, `id`, and `markdown`; `uri` takes
-  `url`, `canonical`, `oid`, and `uuid`; and `integer` takes `positiveInt` and
-  `unsignedInt`. Name the narrower type to select it alone. The analyzer and
-  the TypeScript inference already typed these calls this way
-  ([#179](https://github.com/vintasoftware/fhirpath-ts/issues/179)).
 - **Breaking:** `from()` and `project()` read the subject of a DTO or view whose
   root is not a resource, such as `HumanName`, `Quantity`, or
   `Observation.component`, as that type, as a DTO column called from another

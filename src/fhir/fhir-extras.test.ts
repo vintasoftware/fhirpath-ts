@@ -76,11 +76,11 @@ describe('choice element navigation', () => {
     expect(evaluate('Patient.birthDate.as(Date)', patient, options)).toEqual([])
     expect(evaluate('Patient.birthDate.as(System.DateTime)', patient, options)).toEqual([])
     expect(evaluate('Patient.gender.as(System.Boolean)', male, options)).toEqual([])
-    // The FHIR type answers, and so does a type it specializes.
+    // The FHIR type answers, and a FHIR subtype does not match its parent (testFHIRPathAsFunction11).
     expect(evaluate('Observation.value.as(string)', observationString, options)).toEqual(['FOO'])
     expect(evaluate('Observation.value.as(FHIR.string)', observationString, options)).toEqual(['FOO'])
     expect(evaluate('Patient.gender.as(code)', male, options)).toEqual(['male'])
-    expect(evaluate('Patient.gender.as(string)', male, options)).toEqual(['male'])
+    expect(evaluate('Patient.gender.as(string)', male, options)).toEqual([])
   })
 
   it('as() matches a System value by its System type', () => {

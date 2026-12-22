@@ -230,10 +230,12 @@ perform.
 ## Type tests
 
 `typeMatches` in `src/engine/type-matching.ts` answers `is`, `as`, `as()`, and
-`ofType()` alike: the named type or a type the model derives from it, and never
-the System twin of a FHIR primitive. The analyzer's guards and the precompiler
-call it, and `NarrowCandidates` in `src/typed/parser.ts` states the same rule for
-the type layer. Do not give one of the four its own rule.
+`ofType()`, for the evaluator, the precompiler, and the analyzer's guards. None
+matches the System twin of a FHIR primitive. `ofType()` and `as` match a name
+that System primitives share, such as `string` or `integer`, exactly:
+`gender.ofType(string)` is empty while `gender is string` is true. This follows
+FHIR's R4 page rather than FHIRPath 3.0.0 (`docs/conformance.md`); do not make
+them match subtypes of those names.
 
 `scripts/generate-r4-model.ts` types an element whose definition has a System
 type code by its `structuredefinition-fhir-type` extension, so `id` is a
