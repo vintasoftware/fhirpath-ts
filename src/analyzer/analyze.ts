@@ -553,7 +553,7 @@ class Analyzer {
   private readonly rootFocus: StaticState
   private readonly focusTypeRules: FocusTypeRules = {
     resolve: parts => this.resolveTypeName(parts).type,
-    passes: (type, parts) => typeMatches(this.model, type, parts, 'is'),
+    passes: (type, parts) => typeMatches(this.model, type, parts),
     isSubtypeOf: (type, base) => this.model?.isSubtypeOf(type, base) === true,
   }
 

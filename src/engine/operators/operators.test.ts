@@ -876,15 +876,45 @@ describe('is / as', () => {
     expect(evaluate('Patient.name.ofType(Element).count()', named, options)).toEqual([1])
   })
 
-  it('as/ofType still demand an exact match for the primitive/System name ambiguity', () => {
-    // testFHIRPathAsFunction11/16 (official suite): "Contested: code type is a
-    // subtype of string" — gender.is(string) is true, but as/ofType stay exact here.
-    const gendered = { ...patient, gender: 'male' }
+  // FHIRPath 3.0.0 defines all three with "or a subclass thereof", and the R4
+  // StructureDefinitions derive these types from the named one.
+  it.each([
+    ['string', { valueCode: 'a' }],
+    ['string', { valueId: 'a' }],
+    ['string', { valueMarkdown: 'a' }],
+    ['uri', { valueUrl: 'urn:a' }],
+    ['uri', { valueCanonical: 'urn:a' }],
+    ['uri', { valueOid: 'urn:oid:1.2' }],
+    ['uri', { valueUuid: 'urn:uuid:53fefa32-fcbb-4ff8-8a92-55ee120877b7' }],
+    ['integer', { valuePositiveInt: 1 }],
+    ['integer', { valueUnsignedInt: 1 }],
+  ])('is, as, and ofType(%s) all match a type that specializes it: %o', (type, element) => {
     const options = { model: r4Model }
-    expect(evaluate('Patient.gender.is(string)', gendered, options)).toEqual([true])
-    expect(evaluate('Patient.gender.as(string)', gendered, options)).toEqual([])
-    expect(evaluate('Patient.gender.ofType(string)', gendered, options)).toEqual([])
-    expect(evaluate('Patient.gender.as(code)', gendered, options)).toEqual(['male'])
+    const extended = { ...patient, extension: [{ url: 'http://example.org/a', ...element }] }
+    const [value] = Object.values(element)
+    for (const name of [type, `FHIR.${type}`]) {
+      expect(evaluate(`Patient.extension.value is ${name}`, extended, options)).toEqual([true])
+      expect(evaluate(`Patient.extension.value as ${name}`, extended, options)).toEqual([value])
+      expect(evaluate(`Patient.extension.value.as(${name})`, extended, options)).toEqual([value])
+      expect(evaluate(`Patient.extension.value.ofType(${name})`, extended, options)).toEqual([value])
+    }
+  })
+
+  it('is, as, and ofType agree on a type that is not a subtype, or is the System twin', () => {
+    const options = { model: r4Model }
+    const extended = { ...patient, gender: 'male', extension: [{ url: 'http://example.org/a', valueUri: 'urn:a' }] }
+    // A uri derives from Element, not from string; a string is not a code.
+    for (const [path, type] of [
+      ['extension.value', 'string'],
+      ['name.family', 'code'],
+      ['gender', 'System.String'],
+      ['gender', 'String'],
+    ]) {
+      const input = { ...extended, name: [{ family: 'Shaw' }] }
+      expect(evaluate(`Patient.${path} is ${type}`, input, options)).toEqual([false])
+      expect(evaluate(`Patient.${path} as ${type}`, input, options)).toEqual([])
+      expect(evaluate(`Patient.${path}.ofType(${type})`, input, options)).toEqual([])
+    }
   })
 
   it('as/ofType(Quantity) keep FHIR subtypes of Quantity such as Age', () => {

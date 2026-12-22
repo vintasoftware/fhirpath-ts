@@ -175,6 +175,19 @@ export const SKIP_MANIFEST: SkipEntry[] = [
         'a decimal keeps its text only up to an exponent of ±400 (parseFhirJson, Decimal.fromString), so these read as JavaScript numbers: 1e999999999 is Infinity, which no FHIRPath type holds (operations on it are type errors), and 1e-999999999 is 0',
     }
   ),
+  ...skipCases(
+    BOTH_SUITES,
+    [
+      ['testInheritance', 'testFHIRPathAsFunction11'],
+      ['testInheritance', 'testFHIRPathAsFunction16'],
+    ],
+    {
+      category: 'quirk',
+      runtimeOnly: true,
+      reason:
+        'suite expects `gender.as(string)` and `gender.ofType(string)` to be empty and calls both "Contested: code type is a subtype of string"; FHIRPath 3.0.0 ("as", "ofType") matches the type "or a subclass thereof", as `is` does, and the R4 StructureDefinition of code derives from string',
+    }
+  ),
   ...skipCases(BOTH_SUITES, [['testLargeExponents', 'testHugeRoundPrecision']], {
     category: 'quirk',
     runtimeOnly: true,

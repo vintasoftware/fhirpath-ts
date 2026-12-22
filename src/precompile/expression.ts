@@ -835,7 +835,7 @@ class Compiler {
     if (parts === undefined || types === undefined) {
       throw new Unsupported('ofType() on a value whose type is unknown', node.span)
     }
-    const matches = (type: string): boolean => typeMatches(model, type, parts, 'ofType')
+    const matches = (type: string): boolean => typeMatches(model, type, parts)
     const candidates = possible(types)
     const matching = candidates.filter(matches)
     if (matching.length === candidates.length) {
@@ -845,7 +845,7 @@ class Compiler {
       return { items: '[]' }
     }
     // A static type that only some of its values match: `Resource` for
-    // `ofType(Patient)`, or `string` for `ofType(string)`, which a `code` is not.
+    // `ofType(Patient)`, or `string` for `ofType(code)`.
     const partial = types.filter(type => {
       const own = possible([type])
       const count = own.filter(matches).length
@@ -888,9 +888,7 @@ class Compiler {
       if (element === undefined || !element.isChoice) {
         return undefined
       }
-      const matching = element.types.filter(choice =>
-        typeMatches(model, canonicalElementType(model, choice), parts, 'ofType')
-      )
+      const matching = element.types.filter(choice => typeMatches(model, canonicalElementType(model, choice), parts))
       const found = matching.map(choice => choiceKey(left.name, choice))
       if (keys !== undefined && keys.join() !== found.join()) {
         return undefined
