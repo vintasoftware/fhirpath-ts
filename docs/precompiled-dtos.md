@@ -13,16 +13,23 @@ engine's time.
 
 ## Setup
 
-Add the plugin to the Vite config, with the modules that construct the engine
-and declare the DTO and view classes:
+Add the plugin to the Vite config:
 
 ```ts
 import { precompileDtos } from 'fhirpath-ts/vite'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
-  plugins: [precompileDtos({ dtos: 'src/**/*.dto.ts' })],
+  plugins: [precompileDtos()],
 })
+```
+
+By default `dtos` matches `'**/*.dto.ts'`, matching
+[`fhirpath-check`](static-checking.md#dto-discovery). Pass `dtos` when views,
+factories, or the engine live in other modules:
+
+```ts
+precompileDtos({ dtos: ['src/**/*.dto.ts', 'src/views/**/*.ts'] })
 ```
 
 The patterns must match:
@@ -32,8 +39,26 @@ The patterns must match:
   the bases and registered DTOs those classes use;
 - the module of a factory function that returns such classes.
 
-Every matched module reads the runtime in place of the engine, whether or not
-it declares a class.
+Every matched module reads the internal runtime in place of the engine, whether
+or not it declares a class. That runtime throws on code that needs the engine:
+
+- a class outside `dtos` that extends a precompiled engine's `defineDto()` or
+  `defineView()`, or a precompiled class, has no compiled columns and throws
+  when it projects;
+- an evaluating method, such as `evaluate()`, and `project()` with columns throw
+  on a precompiled engine
+  ([What a compiled module can use](#what-a-compiled-module-can-use));
+- `from()` and `project()` throw on an option other than `env` and `onRowError`,
+  and on an `env` key `%context`, `%resource`, or `%rootResource`;
+- a matched module throws when it loads if the engine of one of its classes is
+  constructed outside `dtos`.
+
+These errors are found before production in two ways, for the code that runs:
+
+- The development server runs the compiled columns in the browser, so the code
+  throws there as it does in production. [`dev: false`](#setup) turns this off.
+- [`tests: true`](#setup) runs them under Vitest. Set it in CI, where it also
+  checks the compiled columns against the project's own DTO tests.
 
 Each class must be exported from a matched module where it has a name at the
 top level: a class declaration or a variable. A class that a factory function
@@ -46,26 +71,43 @@ from` to avoid the copy.
 The plugin follows the Rollup plugin interface, so Rolldown and Rollup accept
 it too.
 
-The plugin imports the matched modules once per build, in a separate Node
-process, as the [`fhirpath-check` DTO scan](static-checking.md#dto-discovery)
-does. The same requirements apply: Node must be able to import the modules, and
-the project needs `typescript` installed.
+The plugin imports the matched modules in a separate Node process, as the
+[`fhirpath-check` DTO scan](static-checking.md#dto-discovery) does, honoring
+`tsconfig.json` `paths` and Vite's `resolve.alias`. The project needs `typescript`
+installed.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `dtos` | required | Glob pattern or patterns of the DTO modules, relative to `cwd`. |
+| `dtos` | `'**/*.dto.ts'` | Glob pattern or patterns of the engine, DTO, and view modules, relative to `cwd`. |
 | `cwd` | the build's working directory | The directory the patterns are relative to. |
 | `onUnsupported` | `'error'` | `'error'` fails the build and names each column that cannot be compiled. `'interpret'` warns and leaves every DTO module on the engine. |
 | `tests` | `false` | Also compile under Vitest, so a test suite runs the columns a production build ships. |
+| `dev` | `true` | Whether the development server compiles too, so the browser runs the columns a production build ships. `false` keeps the engine. |
 
-The development server keeps the engine. Tests keep it too unless `tests` is
-set; a CI run with `tests: true` checks the compiled columns against the
-project's own DTO tests.
+The development server compiles the DTO modules when it starts, and restarts when
+one of them, or a module they import, changes, as it does for the Vite config. If
+they do not compile, a server that is starting stops with the error, and a
+running one prints it. A DTO module is never served with columns compiled from an
+older version of a file: the browser shows an error that names the file.
+Development differs from production in three places:
+
+- Server rendering keeps the engine, so only code that runs in the browser throws.
+- Code behind `import.meta.env.DEV` is not in a production build, but throws in
+  development when it evaluates on a matched module's engine.
+- Vite applies this plugin to a web worker's modules in development, and in a
+  build only when `worker.plugins` lists it. A worker that evaluates on a matched
+  module's engine throws in development and runs in production.
+
+Give such development code or worker an engine from a module outside `dtos`, or
+set `dev: false`. Set it also when the project turns off `server.hmr`, which turns
+off these restarts, or when a tool rewrites a file that a DTO module imports after
+each server start, which would restart the server again.
 
 ## What a compiled module can use
 
-In a matched module, the imports from `fhirpath-ts` and `fhirpath-ts/r4` are
-read from `fhirpath-ts/precompiled`. That runtime has what DTO modules use:
+In a matched module, the plugin redirects imports from `fhirpath-ts` and
+`fhirpath-ts/r4` to its internal precompiled runtime. That runtime has what DTO
+modules use:
 
 - `new FhirPathEngine(options)`, `r4`, and `r4Model`;
 - `engine.register()`, `engine.defineDto()`, and `engine.defineView()`;
@@ -74,7 +116,9 @@ read from `fhirpath-ts/precompiled`. That runtime has what DTO modules use:
 - [`parseFhirJson()`](api.md#reading-fhir-json-text). A compiled column reads
   the number text it keeps, as the engine does: a decimal written as `1.50`
   prints as `1.50`, and digits a JavaScript number does not hold count in a
-  comparison.
+  comparison. A server build that leaves `fhirpath-ts` external has a second copy
+  of this function and of the error classes, which the compiled columns do not
+  share; bundle the package there with `ssr: { noExternal: ['fhirpath-ts'] }`.
 
 Every other engine method, such as `evaluate()` or `first()`, throws a
 `FhirPathTypeError` that names the method. Keep code that evaluates expressions
@@ -95,7 +139,10 @@ JavaScript gives the engine's result. It covers:
 - `=`, `!=`, `and`, `or`, `xor`, `implies`, `|`, `in`, `contains`, `&`, string
   `+`, and `<`, `>`, `<=`, `>=` between strings or between numbers;
 - `lower`, `upper`, `trim`, `length`, `startsWith`, `endsWith`, `contains`,
-  `substring`, `join`, and `toString()` of a string, Boolean, or number;
+  `substring`, `join`, `toString()` of a string, Boolean, number, or FHIR
+  temporal element, and `toQuantity()` / `convertsToQuantity()` (with `.value`
+  and `.unit` on the resulting `System.Quantity`; the UCUM tables are
+  tree-shaken out when no column calls them);
 - `$this`, `$index`, `%context`, `%resource`, `%rootResource`, `%rowIndex`,
   `%rowTotal`, `%ucum`, `%sct`, `%loinc`, the `vs-` and `ext-` names, and the
   class's `env`, `vars`, and `callerEnv`;
@@ -109,13 +156,16 @@ JavaScript gives the engine's result. It covers:
 
 A date, dateTime, time, or Quantity passes through navigation, filters, host
 functions, and results as its JSON value. So do the types FHIR derives from
-Quantity, such as Age, Duration, and SimpleQuantity. The compiler refuses what
-would have to read one: comparison, arithmetic, `toString()`, `distinct()`,
-and a union of those values, and date, time, and quantity literals. A union
-that `first()` reads, as in `(a | b).first()`, compares nothing and compiles. It also refuses arithmetic on
-numbers, a decimal where FHIRPath takes an Integer, such as the count of
-`take()`, `is`, `as`, regular expression functions, and any other function not
-listed above.
+Quantity, such as Age, Duration, and SimpleQuantity. `toString()` compiles on
+FHIR temporal elements, and `toQuantity()` / `convertsToQuantity()` compile on
+Quantities and convertible primitives. A `System.Quantity` that `toQuantity()`
+builds reaches a row as `{ value, unit }`, and the compiler refuses one as the
+input or an argument of a native host function. The compiler refuses comparison,
+arithmetic, `distinct()`, and unions of temporals or Quantities, and date, time,
+and quantity literals. A union that `first()` reads, as in `(a | b).first()`,
+compares nothing and compiles. It also refuses arithmetic on numbers, a decimal
+where FHIRPath takes an Integer, such as the count of `take()`, `is`, `as`,
+regular expression functions, and any other function not listed above.
 
 A type stands for its subtypes too. A column of a DTO rooted at `Element` is
 called on strings, dates, decimals, and Quantities, and only the data says
@@ -133,22 +183,16 @@ what a function computes, which is a System value. So is a resource's `id`. A
 compiled column is built for the DTO's root type, so a build refuses those
 calls. Root the DTO at the type the call holds.
 
-A declaration tells the checker what a value is, and the engine does not apply
-it to JSON. A column's `type` or `enum` types a call to the column, while the
-engine returns what the column's expression yields. So a build refuses a call
-to a column whose declared type does not cover its expression, such as
-`{ type: 'string' }` on `status.upper()`, which yields a `System.String`. Drop
-the option, or declare a type that covers the expression: `{ type: 'string' }`
-on `gender` compiles, because a code is a string. `envTypes` and a `callerEnv`
-declaration type an env name, while the engine types the value itself: a
-string, a Boolean, and a whole number as `System.String`, `System.Boolean`, and
-`System.Integer`, an object with a `resourceType` as that resource, and any
-other object as no type. An env value the class holds compiles when it has the
-type its declaration names, as `1` declared `System.Integer` does. A build sees
-only the declaration of a caller's env name. It compiles one declared as a
-resource type, `System.String`, `System.Boolean`, or `System.Integer`, and
-refuses one declared as a datatype, a FHIR primitive such as `string`, or
-`System.Decimal`, which a whole number does not match.
+Calls to a DTO column with a `{ type }` or `{ enum }` option compile using the
+column body's actual analyzed types, so annotations such as `{ type: 'string' }`
+on a computed `System.String` column compile cleanly while keeping runtime
+parity on `ofType()`. Likewise, `callerEnv` declarations using FHIR primitives
+(`string`, `boolean`, `integer`, `decimal`) or their `System.*` forms compile
+using the types the engine gives JSON values (`System.String`, `System.Boolean`,
+`System.Integer`, and `System.Integer | System.Decimal` for decimals). A build
+refuses `callerEnv` declared as a FHIR datatype (such as `HumanName`), which
+carries no model type in plain JSON, and refuses an owned `env` value whose
+`envTypes` declaration does not match its value.
 
 When two registered DTOs have a column of the same name, the focus type picks
 the one a call runs, and an empty focus runs the first one registered. A build
@@ -226,9 +270,11 @@ types. These cases differ:
   `resourceType` the model does not define. The engine refuses that subject.
 - A native host function must return what its `signature.result` declares,
   because the compiler reads the declared type.
-- `from()` reads `env` and `onRowError` only. The other evaluation options,
-  such as `strict`, `now`, and `trace`, have no effect.
-- A per-call `env` cannot replace `%context`, `%resource`, or `%rootResource`.
+- `from()` supports `env` and `onRowError` only; passing any other evaluation
+  option (such as `strict`, `now`, `trace`, `vars`, or `functions`) throws a
+  `FhirPathTypeError` naming the option.
+- Passing `%context`, `%resource`, or `%rootResource` in per-call `env` throws a
+  `FhirPathTypeError`.
 
 ## How it works
 
@@ -239,7 +285,7 @@ column
 `family = this.column("name.where(use = 'official').first().family")`:
 
 ```js
-import { defineCompiled as $fp_defineCompiled, equalTo as $fp_equalTo, nav as $fp_nav } from 'fhirpath-ts/precompiled'
+import { defineCompiled as $fp_defineCompiled, equalTo as $fp_equalTo, nav as $fp_nav } from 'virtual:fhirpath-ts/precompiled'
 
 $fp_defineCompiled(PatientRow, $ => {
   const E = $.e, F = $.f

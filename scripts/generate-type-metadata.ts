@@ -5,12 +5,11 @@ import {
   TYPE_OPERATOR_RESULT_RULES,
 } from '../src/analyzer/operator-rules.ts'
 import { FUNCTION_SIGNATURES, type ResultRule } from '../src/analyzer/signatures.ts'
-import { CALENDAR_DURATION_UNITS } from '../src/lexer/tokens.ts'
 import { INFIX_PARSELETS, PREFIX_PARSELETS } from '../src/parser/precedence.ts'
 import { R4_RESOURCES_COMPACT } from '../src/r4/generated/resources-data.ts'
 import { R4_DATA_TYPES_COMPACT } from '../src/r4/generated/types-data.ts'
 import { decodeCompactTypes } from '../src/r4/model-data.ts'
-import { FHIR_QUANTITY_TYPE_NAMES } from '../src/values/quantity.ts'
+import { CALENDAR_DURATION_UNITS, FHIR_QUANTITY_TYPE_NAMES } from '../src/values/quantity.ts'
 import { SYSTEM_VALUE_KINDS } from '../src/values/type-compat.ts'
 import { FHIR_PRIMITIVE_TO_SYSTEM } from '../src/values/typed-value.ts'
 import { formatGeneratedTypeScript } from './format-generated.ts'

@@ -10,6 +10,7 @@ import { isBundle, toSubjects } from '../api/bundle.ts'
 import { columnShaper, type PathColumn, type RowPosition } from '../api/column-shape.ts'
 import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
 import { isTypedValue } from '../fhir/element-origin.ts'
+import { copyEnv } from '../values/json-numbers.ts'
 
 /** What a compiled column reads besides its focus. */
 export interface CompiledContext {
@@ -86,8 +87,13 @@ interface Base {
   base: DtoClass | undefined
 }
 
+/** A name without its leading `%`s, as the engine's `bareEnvironmentName` gives it. */
 function bareName(name: string): string {
-  return name.startsWith('%') ? name.slice(1) : name
+  let start = 0
+  while (name.charCodeAt(start) === 37) {
+    start++
+  }
+  return start === 0 ? name : name.slice(start)
 }
 
 function bareKeys(record: Record<string, unknown> | undefined): Record<string, unknown> {
@@ -105,21 +111,28 @@ function asCollection(value: unknown): unknown[] {
   return Array.isArray(value) ? value.flatMap(asCollection) : [value]
 }
 
+/** Environment variables a precompiled projection cannot replace per call. */
+const RESERVED_CALL_ENV: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
+
 /**
  * Env values as the collections `%name` reads. The engine reads a typed value,
  * such as an `evaluateTyped()` result, with its type and ancestry. A compiled
  * column reads JSON only, so a typed value is refused here by name.
  */
-function collections(env: Record<string, unknown>): Record<string, unknown[]> {
+function collections(env: Record<string, unknown>, isCallEnv = false): Record<string, unknown[]> {
   const out: Record<string, unknown[]> = {}
   for (const [name, value] of Object.entries(env)) {
+    const bare = bareName(name)
+    if (isCallEnv && RESERVED_CALL_ENV.has(bare)) {
+      throw new FhirPathTypeError(`The env value %${bare} cannot be overridden on a precompiled class`)
+    }
     const items = asCollection(value)
     if (items.some(isTypedValue)) {
       throw new FhirPathTypeError(
-        `The env value %${bareName(name)} holds a typed value, which a precompiled class does not read; pass JSON`
+        `The env value %${bare} holds a typed value, which a precompiled class does not read; pass JSON`
       )
     }
-    out[bareName(name)] = items
+    out[bare] = items
   }
   return out
 }
@@ -132,6 +145,8 @@ const bases = new WeakMap<object, Base>()
 const compiled = new WeakMap<object, (links: CompiledLinks) => CompiledDto>()
 /** Classes ready to project. */
 const plans = new WeakMap<object, Plan>()
+/** Each class's linked columns, which a call from another class reads without planning the class. */
+const links = new WeakMap<object, Linked>()
 /** The markers made so far for each class being read; see `DtoBase.column`. */
 const collecting = new Map<object, ColumnMarker[]>()
 
@@ -194,11 +209,25 @@ function createDtoBase(engine: FhirPathEngine, kind: DtoKind, fhirType: string, 
     engine,
     kind,
     fhirType,
-    env: { ...inherited?.env, ...bareKeys(options.env) },
+    // Copied when the class is defined, as the engine snapshots a DTO's env.
+    env: { ...inherited?.env, ...bareKeys(options.env === undefined ? undefined : copyEnv(options.env)) },
     vars: [...(inherited?.vars ?? []), ...Object.keys(bareKeys(options.vars))],
     base: options.base,
   })
   return base as unknown as DtoClass
+}
+
+/** A copy of each function declaration, so a later change to the caller's object does not reach a compiled call. */
+function copyFunctions(functions: Record<string, unknown>): Record<string, unknown> {
+  const copy: Record<string, unknown> = {}
+  for (const [name, declared] of Object.entries(functions)) {
+    const entry = declared as { overloads?: readonly object[] }
+    copy[name] =
+      entry.overloads === undefined
+        ? { ...entry }
+        : { ...entry, overloads: entry.overloads.map(overload => ({ ...overload })) }
+  }
+  return copy
 }
 
 /** The engine a precompiled build declares DTOs on. */
@@ -208,7 +237,12 @@ export class FhirPathEngine {
   private readonly options: EngineOptions
 
   constructor(options: EngineOptions = {}, dtos: readonly DtoClass[] = []) {
-    this.options = options
+    // Copied when the engine is constructed, as the engine snapshots its defaults.
+    this.options = {
+      ...options,
+      ...(options.env !== undefined && { env: copyEnv(options.env) }),
+      ...(options.functions !== undefined && { functions: copyFunctions(options.functions) }),
+    }
     this.dtos = dtos
   }
 
@@ -317,12 +351,29 @@ function lineage(cls: DtoClass): DtoClass[] {
 }
 
 /** A class's compiled columns and vars, with its bases' under its own. */
-function linked(cls: DtoClass): {
+interface Linked {
   functions: Record<string, CompiledColumn>
   rows: Record<string, CompiledColumn>
   vars: CompiledColumn[]
   own: CompiledDto
-} {
+}
+
+/**
+ * The class's linked columns, built once. A call to a registered class's
+ * column reads only these, so the class's tables are copied at its own first
+ * projection (`planOf`), as the engine does.
+ */
+function linked(cls: DtoClass): Linked {
+  const cached = links.get(cls)
+  if (cached !== undefined) {
+    return cached
+  }
+  const built = link(cls)
+  links.set(cls, built)
+  return built
+}
+
+function link(cls: DtoClass): Linked {
   const functions: Record<string, CompiledColumn> = {}
   const rows: Record<string, CompiledColumn> = {}
   const vars: CompiledColumn[] = []
@@ -333,10 +384,10 @@ function linked(cls: DtoClass): {
   // engine, and columns. So every class of the lineage is built again with the
   // projecting class's links, and a column the class redeclares is the one an
   // inherited column calls.
-  const links: CompiledLinks = {
+  const compiledLinks: CompiledLinks = {
     e: collections({ ...engine.env, ...top.env }),
     f: engine.functions,
-    d: position => (registered[position] ??= planOf(top.engine.dtos[position] as DtoClass).functions),
+    d: position => (registered[position] ??= linked(top.engine.dtos[position] as DtoClass).functions),
     s: () => functions,
   }
   let own: CompiledDto | undefined
@@ -344,10 +395,10 @@ function linked(cls: DtoClass): {
     const build = compiled.get(member)
     if (build === undefined) {
       throw new FhirPathTypeError(
-        `${member.name} has no precompiled columns; add its module to the precompile plugin's 'dtos', or build without the plugin`
+        `${member.name} has no precompiled columns; export it from a module the precompile plugin's 'dtos' match, or build without the plugin`
       )
     }
-    own = build(links)
+    own = build(compiledLinks)
     Object.assign(functions, own.columns)
     // A column this class redeclares replaces the row form its base gave it.
     Object.assign(rows, own.columns, own.rows)
@@ -436,6 +487,20 @@ function planOf(cls: DtoClass): Plan {
 interface ProjectOptions {
   env?: Record<string, unknown>
   onRowError?: (error: ProjectionRowError) => 'skip' | 'stop'
+  [option: string]: unknown
+}
+
+function assertSupportedOptions(options: ProjectOptions | undefined): void {
+  if (options === undefined) {
+    return
+  }
+  for (const [key, value] of Object.entries(options)) {
+    if (value !== undefined && key !== 'env' && key !== 'onRowError') {
+      throw new FhirPathTypeError(
+        `Option '${key}' needs the engine, which a precompiled class does not support; remove it or build without precompileDtos()`
+      )
+    }
+  }
 }
 
 function projectRow(
@@ -470,8 +535,9 @@ interface Reading {
 }
 
 function project(cls: DtoClass, input: unknown, options: ProjectOptions | undefined): unknown {
+  assertSupportedOptions(options)
   const plan = planOf(cls)
-  const env = options?.env === undefined ? NO_ENV : collections(options.env)
+  const env = options?.env === undefined ? NO_ENV : collections(options.env, true)
   const onRowError = options?.onRowError
   const reading: Reading = { column: undefined }
   if (!Array.isArray(input) && !isBundle(input)) {

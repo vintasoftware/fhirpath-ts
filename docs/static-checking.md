@@ -244,7 +244,7 @@ Declare per-call environment names or types on the DTO itself:
 ```ts
 export class LabRow extends fp.defineView('ServiceRequest', {
   callerEnv: { reports: { type: 'DiagnosticReport', collection: true } },
-  vars: { report: "%reports.where(basedOn.reference = 'ServiceRequest/' + %context.id).first()" },
+  vars: { report: "%reports.where(basedOn.reference contains 'ServiceRequest/' + %context.id).first()" },
 }) {
   // columns
 }

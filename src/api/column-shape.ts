@@ -88,10 +88,19 @@ function isTable(
   return Array.isArray(choices)
 }
 
-/** Resolve a column's `as`/`choices`/`enum` option into its values mapping; undefined when it has none. */
+/**
+ * Resolve a column's `as`/`choices`/`enum` option into its values mapping;
+ * undefined when it has none. The mapping holds a copy of the table, so a
+ * change to the caller's object after the column is planned has no effect.
+ */
 function coercion(spec: PathColumn): ((values: unknown[]) => unknown[]) | undefined {
   if (spec.choices !== undefined) {
-    return isTable(spec.choices) ? tableLookup(spec.choices, spec.pick) : recordLookup(spec.choices)
+    return isTable(spec.choices)
+      ? tableLookup(
+          spec.choices.map(row => ({ ...row })),
+          spec.pick
+        )
+      : recordLookup({ ...spec.choices })
   }
   if (spec.enum !== undefined) {
     return enumLookup(spec.enum)

@@ -15,7 +15,6 @@ common behavior that affects application code.
 | `fhirpath-ts/sdc` | SDC `%questionnaire`, `%qitem`, and item contexts |
 | `fhirpath-ts/medplum` | Terminology provider and reference resolver over a Medplum client |
 | `fhirpath-ts/vite` | Build plugin that compiles DTO columns to JavaScript; see [Precompiled DTOs](precompiled-dtos.md) |
-| `fhirpath-ts/precompiled` | The runtime compiled DTO modules import; the plugin adds the import |
 
 Use the bound R4 engine for most application code:
 
@@ -26,7 +25,12 @@ r4.evaluate('Patient.name.given', patient)
 r4.first('Patient.name.family', patient)
 ```
 
-Create an engine when the application needs its own defaults:
+Create an engine when the application needs its own defaults. The engine copies
+and freezes them when it is constructed: the `env`, `vars`, and `functions`
+records, each array in `env`, and each function declaration with its signature.
+A later change to those objects has no effect. The copy is shallow: an object
+inside an env value, such as a resource, is read as it is at evaluation. Pass
+per-call options or build a new engine for dynamic values:
 
 ```ts
 import { FhirPathEngine } from 'fhirpath-ts'
@@ -1265,11 +1269,15 @@ export class ProblemRow extends fp.defineView('Condition') {
 }
 ```
 
+With the [`fhirpath-ts/vite` plugin](precompiled-dtos.md#setup), name a view module
+`*.dto.ts` or add it to the plugin's `dtos`: a view in a module that `dtos` does
+not match throws when it projects.
+
 A custom engine works the same way as `r4`: build it with
 `new FhirPathEngine(options)`, define DTOs on it, and register them. Columns see
-the engine's `env` and typed functions. Engine `vars` stay untyped in columns,
-because a registered column called inside another expression evaluates them
-against that expression's resource.
+the engine's `env` and typed functions. Engine `vars` stay untyped in columns:
+a column reads them only when its class projects, because a call to a
+registered column binds no variable, and the checker reports such a call.
 
 A DTO or view projects on the engine it was defined on and on engines derived
 from it with `register()`. `project()` on any other engine throws. A column body
@@ -1301,7 +1309,7 @@ types the supplied values, and DTO vars carry that type into later columns:
 ```ts
 class LabResultRow extends r4.defineView('ServiceRequest', {
   callerEnv: { reports: { type: 'DiagnosticReport', collection: true } },
-  vars: { report: "%reports.where(basedOn.reference = 'ServiceRequest/' + %context.id).first()" },
+  vars: { report: "%reports.where(basedOn.reference contains 'ServiceRequest/' + %context.id).first()" },
 }) {
   status = this.column('%report.status', { default: 'waiting' }) // string
 }
@@ -1329,7 +1337,15 @@ not travel with a registered function call, which has a focus but no projection
 row, also when another column or var of the same DTO calls the column. A called
 column does not see its caller's variables either: a view's `vars` and the
 `defineVariable()` names of the calling expression cannot hide a name the
-column reads.
+column reads. `analyzeDto()` and `fhirpath-check` report a call to a column that
+reads a DTO var. A column that reads a `callerEnv` name reads it from its
+caller's env, so a class that calls the column declares that name in its own
+`callerEnv` (or binds it in its `env`), and an expression that calls it passes
+the name in its `env`; the checker reports the call otherwise. The same holds for
+`%rowIndex` and `%rowTotal` in a column called outside a projection, where no
+row binds them.
+A DTO's `env` is copied when the class is defined, as an engine's is, and its
+`choices` and `enum` tables when the class first projects.
 
 ### Inheritance and shared columns
 

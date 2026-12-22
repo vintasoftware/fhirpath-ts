@@ -3,7 +3,8 @@
 // https://github.com/medplum/medplum/blob/main/packages/core/src/fhirlexer/parse.ts
 import { FhirPathSyntaxError, type SourceSpan } from '../errors.ts'
 import { tokenize } from '../lexer/lexer.ts'
-import { CALENDAR_DURATION_UNITS, type Token } from '../lexer/tokens.ts'
+import { type Token } from '../lexer/tokens.ts'
+import { CALENDAR_DURATION_UNITS } from '../values/quantity.ts'
 import type { AstNode, BinaryOperator, InstanceElement, SortDirection, TypeSpecifier, UnaryOperator } from './ast.ts'
 import { INFIX_PARSELETS, type InfixParseletRecord, PREFIX_PARSELETS, type PrefixParseletRecord } from './precedence.ts'
 

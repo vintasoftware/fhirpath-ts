@@ -11,32 +11,32 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 ### Added
 
 - `fhirpath-ts/vite` exports `precompileDtos()`, a build plugin that compiles
-  DTO and view columns to JavaScript. The matched modules then import the
-  runtime in `fhirpath-ts/precompiled`, about 3 KiB compressed, and the bundle
-  leaves out the parser, the evaluator, and the R4 model, about 84 KiB. A
-  column the compiler does not translate fails the build with its class,
-  field, and reason; `onUnsupported: 'interpret'` keeps the engine. See
-  [Precompiled DTOs](docs/precompiled-dtos.md).
+  DTO and view columns to JavaScript. Matched modules (defaulting to
+  `'**/*.dto.ts'`, like `fhirpath-check`) are redirected to an internal runtime
+  of about 3 KiB compressed (plus ~4–5 KiB when a column calls `toQuantity()`),
+  leaving out the parser, the evaluator, and the R4 model (about 84 KiB). A
+  column the compiler does not translate fails the build;
+  `onUnsupported: 'interpret'` keeps the engine. The development server runs the
+  compiled columns in the browser too, so code that needs the engine throws there
+  as it does in production; `dev: false` turns this off. `tests: true` runs them
+  under Vitest. See [Precompiled DTOs](docs/precompiled-dtos.md).
 
 ### Changed
 
 - Evaluation and DTO projection are faster. With the R4 model, `evaluate()`
   takes about a third of the time, and projecting a row of a DTO or view
   between a quarter and a third.
-- **Breaking:** An engine's default `functions` and `vars` are fixed when the
-  engine is built, because the engine keeps tables built from them.
-  `engine.defaults.functions` and `engine.defaults.vars` are frozen. So is the
-  engine's copy of each function declared with an `expression`, with its
-  `signature`, and so is the list of an overload set. A write to one of these,
-  which took effect on the next call, throws a `TypeError`, and the two records
-  are typed read-only (`EngineDefaults`), so TypeScript reports a write to
-  them. The engine reads such a declaration once: a change to the object that
-  was passed in, such as another compiled `expression` or other
-  `signature.input.types`, has no effect, where it took effect on the next
-  call. The records passed to `new FhirPathEngine()` and to a call stay
-  writable, and a native function's `fn` and `signature` are still read on
-  every call. To change a default, build a new engine, or pass `functions` and
-  `vars` per call.
+- **Breaking:** Engine defaults (the `env`, `vars`, and `functions` records,
+  each array in `env`, and each function declaration with its signature and
+  overloads) are copied and frozen when the engine is constructed, and a DTO's
+  `env` when the class is defined, so evaluation can reuse compiled tables
+  without drift. A DTO's `choices` and `enum` tables are copied when the class
+  first projects, on the engine and in a precompiled build. Changing those
+  objects afterward has no effect; an object inside
+  an env value is still read as it is. `engine.defaults` is typed read-only,
+  and a write through it throws a `TypeError`. Per-call options (`env`, `vars`, `functions`, and per-call
+  expression function `env`) are still read afresh on every call. To change a
+  default, build a new engine or pass options per call.
 - **Breaking:** the analyzer and the TypeScript inference type what
   `extension(url)` returns as `Extension` items, as `extension.where(url = ...)`
   already was. `fhirpath-check`, the ESLint rule, `analyzeExpression()`,
@@ -55,8 +55,16 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   DTO's own `env` value, or the caller's `env` value, from the column, and a
   name only a variable bound was read from it. This includes the DTO's own
   `vars` when another of its columns, or one of its vars, calls the column: a
-  call to a column that reads a var now reports the variable as undefined, as
-  [DTOs](docs/api.md#dtos) states for a call from elsewhere.
+  call to a column that reads a var now reports the variable as undefined at
+  runtime and in `analyzeDto()` / `fhirpath-check`, as [DTOs](docs/api.md#dtos)
+  states for a call from elsewhere. `analyzeDto()` / `fhirpath-check` also
+  report, at the call, a `callerEnv` name of the called column that the
+  caller does not supply: declare it in the calling class's `callerEnv` or
+  `env`, as a precompiled build already required, or pass it in the call's
+  `env`. They report a called column that reads the engine's `vars`, which a
+  call does not bind either, and one that reads `%rowIndex` or `%rowTotal`
+  when an expression calls it outside a projection; strict evaluation reports
+  the same before it evaluates.
 - **Breaking:** with a model, an unqualified type name resolves in the model
   first, for a System value too, as the FHIRPath specification and the
   official suites say. `1 is integer`, `'a' is string`, `(4 'mg') is Quantity`,

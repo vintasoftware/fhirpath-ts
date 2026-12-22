@@ -42,19 +42,26 @@ export class MedicationRequestDTO extends withConcepts.defineDto('MedicationRequ
   )
 
   // combine() is outside TypeScript inference, so the column declares its type.
+  // prettier-ignore
   doseText = this.column(
-    'dosageInstruction.first().doseAndRate.first().dose.ofType(Quantity)' +
-      ".select(value.toString().combine((unit | code).first()).join(' '))",
+    "dosageInstruction.first().doseAndRate.first().dose.ofType(Quantity).select(value.toString().combine((unit | code).first()).join(' '))",
     { type: 'string' }
   )
 
   routeText = this.column('dosageInstruction.first().route.select(text | coding.display.first()).first()')
 
   sigText = this.column('dosageInstruction.first().text')
+
+  // Shown to the patient unless entered-in-error or draft. A record with no status (only a
+  // malformed one: R4 makes it 1..1) is hidden too, since empty gives false.
+  visible = this.criteria("(status in ('entered-in-error' | 'draft')).not()")
 }
 
 export class ConditionDTO extends base.defineDto('Condition') {
   clinicalStatusCode = this.column('clinicalStatus.coding.first().code')
+
+  // A retracted problem must never show to the patient.
+  retracted = this.criteria("verificationStatus.coding.code contains 'entered-in-error'")
 }
 
 /**
@@ -80,8 +87,8 @@ const INTERPRETATION_CHOICES: ({ code: string } & LabBadge)[] = [
 ]
 
 /**
- * Fallback badge per report workflow status when there's no interpretation. Carries
- * flagged: false so reportBadge() can return a row from either table as-is.
+ * Fallback badge per report workflow status when there's no interpretation,
+ * plus the two order-only states for orders without a report yet.
  */
 const REPORT_STATUS_CHOICES: ({ code: string } & LabBadge)[] = [
   { code: 'registered', label: 'Ordered', tone: 'info', flagged: false },
@@ -93,13 +100,17 @@ const REPORT_STATUS_CHOICES: ({ code: string } & LabBadge)[] = [
   { code: 'appended', label: 'Amended', tone: 'neutral', flagged: false },
 ]
 
-// The badge tables belong to this DTO: its columns read them, projected or
-// called, and no other expression on the engine can see them.
+const LAB_BADGE_CHOICES: ({ code: string } & LabBadge)[] = [
+  ...INTERPRETATION_CHOICES,
+  ...REPORT_STATUS_CHOICES,
+  { code: 'waiting', label: 'Waiting', tone: 'warning', flagged: false },
+  { code: 'cancelled', label: 'Cancelled', tone: 'neutral', flagged: false },
+]
+
 export class DiagnosticReportDTO extends base.defineDto('DiagnosticReport', {
   env: {
     hgInterpretation: HG_INTERPRETATION,
-    interpretationChoices: INTERPRETATION_CHOICES,
-    reportStatusChoices: REPORT_STATUS_CHOICES,
+    interpretationCodes: INTERPRETATION_CHOICES.map(row => row.code),
   },
 }) {
   interpretation = this.column(
@@ -107,17 +118,10 @@ export class DiagnosticReportDTO extends base.defineDto('DiagnosticReport', {
   )
 
   /**
-   * The report's badge row: the interpretation row when the Health Gorilla
-   * extension carries one (only those can flag), else the workflow-status row.
-   * Inside `where()` the focus is the table row being scanned, so the body first
-   * saves its own input as %r to keep the report reachable by name. The row
-   * objects stay `unknown` to TypeScript, since the body calls a column of this
-   * same class; the lab rows read their fields through `%badge`.
+   * The report's badge code: a known Health Gorilla interpretation code (only
+   * those can flag), else the workflow status.
    */
-  reportBadge = this.column(
-    "defineVariable('r')" +
-      '.select((%interpretationChoices.where(code = %r.interpretation()) | %reportStatusChoices.where(code = %r.status)).first())'
-  )
+  badgeCode = this.column('(interpretation().where($this in %interpretationCodes) | status).first()')
 }
 
 // One engine for every mapper, module-level so its parse cache warms once per bundle.
@@ -155,22 +159,17 @@ function keyedRow<const Root extends FhirTypeName, const Options extends DtoOpti
   return KeyedRow
 }
 
-/** The badge columns every lab row renders, reading the per-row %badge binding. */
+/** The badge columns every lab row renders, decoding the per-row %badgeCode binding. */
 function badgedRow<const Root extends FhirTypeName, const Options extends DtoOptions = DtoOptions>(
   fhirType: Root,
   options?: Options
 ): BadgedRowClass<Root, Options> {
   class BadgedRow extends keyedRow(fhirType, options) {
-    statusLabel = this.column('%badge.label', { type: 'string', default: 'Result' })
+    statusLabel = this.column('%badgeCode', { choices: LAB_BADGE_CHOICES, pick: 'label', default: 'Result' })
 
-    // The badge tables only hold StatusTone values; `enum` types the column as
-    // that union and drops anything else, so `default` catches the unexpected.
-    tone = this.column('%badge.tone', {
-      enum: ['info', 'success', 'warning', 'danger', 'neutral'],
-      default: 'neutral',
-    })
+    tone = this.column('%badgeCode', { choices: LAB_BADGE_CHOICES, pick: 'tone', default: 'neutral' })
 
-    flagged = this.column('%badge.flagged', { type: 'boolean', default: false })
+    flagged = this.column('%badgeCode', { choices: LAB_BADGE_CHOICES, pick: 'flagged', default: false })
   }
   return BadgedRow
 }
@@ -182,18 +181,28 @@ export function round1(value: number): number {
   return Math.round(value * 10) / 10
 }
 
+/** The greeting and avatar name, e.g. "Mary Miller": first given name + family, else `text` or family. */
+export class PatientNameRow extends fp.defineView('Patient') {
+  // prettier-ignore
+  displayName = this.column("(name.where(use = 'official') | name).first().select(iif(given.exists(), given.first().combine(family).join(' '), (text | family).first()))", { type: 'string', default: 'there' })
+}
+
 /** Every vitals row reads the same observation timestamp. */
 export class ObservationRow extends fp.defineView('Observation') {
   at = this.column('(effective.ofType(dateTime) | issued).first()', { as: 'Date' })
 
-  /** Oldest first; a reading with no parseable timestamp sorts first. */
-  static byObservedAt(a: ObservationRow, b: ObservationRow): number {
-    return (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0)
+  /** The rows whose reading this view measures, oldest first; one with no parseable timestamp sorts first. */
+  static measuredInOrder<Row extends ObservationRow & { measured: boolean }>(rows: Row[]): Row[] {
+    return rows.filter(row => row.measured).sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0))
   }
 }
 
 /** Both lbs and kg on one row, so the weight trend and the BMI series come from one pass. */
 export class WeightRow extends ObservationRow {
+  // A reading needs a UCUM code: convertsToQuantity() drops a display-only `unit: "lbs"`.
+  // prettier-ignore
+  measured = this.criteria("code.coding.exists(system = %loinc and code in ('29463-7' | '3141-9')) and value.ofType(Quantity).convertsToQuantity('kg')")
+
   lbs = this.column("value.ofType(Quantity).toQuantity('[lb_av]').value", { default: 0 })
 
   kg = this.column("value.ofType(Quantity).toQuantity('kg').value", { default: 0 })
@@ -217,6 +226,9 @@ export class WeightRow extends ObservationRow {
 }
 
 export class HeightRow extends ObservationRow {
+  // prettier-ignore
+  measured = this.criteria("code.coding.exists(system = %loinc and code = '8302-2') and value.ofType(Quantity).convertsToQuantity('m')")
+
   meters = this.column("value.ofType(Quantity).toQuantity('m').value", { default: 0 })
 }
 
@@ -224,10 +236,9 @@ export class HeightRow extends ObservationRow {
 export class MedicationRow extends keyedRow('MedicationRequest') {
   name = this.column('medicationName()', { default: 'Medication' })
 
+  // prettier-ignore
   group = this.column(
-    'iif(dosageInstruction.first()' +
-      '.select(asNeeded.ofType(boolean) = true or asNeeded.ofType(CodeableConcept).exists())' +
-      ", 'asNeeded', 'continuous')",
+    "iif(dosageInstruction.first().select(asNeeded.ofType(boolean) = true or asNeeded.ofType(CodeableConcept).exists()), 'asNeeded', 'continuous')",
     { enum: ['asNeeded', 'continuous'], default: 'continuous' }
   )
 }
@@ -322,32 +333,26 @@ export class ProblemRow extends keyedRow('Condition') {
 }
 
 /** The Lab History view-model row; the report itself carries the badge. */
-export class LabRow extends badgedRow('DiagnosticReport', { vars: { badge: 'reportBadge()' } }) {
+export class LabRow extends badgedRow('DiagnosticReport', { vars: { badgeCode: 'badgeCode()' } }) {
   name = this.column('code.displayText()', { default: 'Lab result' })
 
   date = this.column('(effective.ofType(dateTime) | issued).first().toString()', { default: '' })
 }
 
 /**
- * The Lab Results view-model row, one per order. `%report` joins the
- * order→report table passed per call (a linear where() scan, fine at portal
- * list sizes). `%badge` is the report's badge when one exists, else the order's
- * own state — a revoked order will never produce results, so it is cancelled
- * rather than waiting.
+ * The Lab Results view-model row, one per order. `%reports` is the patient's
+ * DiagnosticReports, passed per call and typed so every path through them is
+ * checked; `%report` is the first whose `basedOn` names the order, and one report
+ * may name several orders. `%badgeCode`
+ * comes from the report when one exists, else the order's own state — a
+ * revoked order will never produce results, so it is cancelled rather than
+ * waiting.
  */
 export class LabResultRow extends badgedRow('ServiceRequest', {
-  // Badges for a lab order no table row can describe, because there is no report to read.
-  env: {
-    waitingBadge: { label: 'Waiting', tone: 'warning', flagged: false } satisfies LabBadge,
-    cancelledBadge: { label: 'Cancelled', tone: 'neutral', flagged: false } satisfies LabBadge,
-  },
-  // mapLabResults passes the order→report table per call, so the DTO declares
-  // the name rather than owning the data.
-  callerEnv: ['reports'],
+  callerEnv: { reports: { type: 'DiagnosticReport', collection: true } },
   vars: {
-    report: '%reports.where(orderId = %context.id).report',
-    badge:
-      "iif(%report.exists(), %report.reportBadge(), iif(%context.status = 'revoked', %cancelledBadge, %waitingBadge))",
+    report: "%reports.where(basedOn.reference contains 'ServiceRequest/' + %context.id).first()",
+    badgeCode: "iif(%report.exists(), %report.badgeCode(), iif(status = 'revoked', 'cancelled', 'waiting'))",
   },
 }) {
   // The ordered test names joined with commas; a blank join is dropped so the
@@ -358,8 +363,6 @@ export class LabResultRow extends badgedRow('ServiceRequest', {
   )
 
   // An order with no report shows its order date instead of a result date.
-  // One literal (not a `+` concatenation): TypeScript types concatenation as
-  // plain `string`, which would put the expression outside the inference subset.
   date = this.column(
     '(%report.effective.ofType(dateTime) | %report.issued | authoredOn | occurrence.ofType(dateTime)).first().toString()',
     { default: null }
@@ -367,5 +370,5 @@ export class LabResultRow extends badgedRow('ServiceRequest', {
 
   orderedBy = this.column('requester.display', { default: null })
 
-  reportId = this.column('%report.where(presentedForm.exists()).id', { type: 'string', default: null })
+  reportId = this.column('%report.where(presentedForm.exists()).id', { default: null })
 }

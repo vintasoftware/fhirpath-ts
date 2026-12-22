@@ -78,6 +78,28 @@ export interface HostExpressionFunction {
   criteria?: boolean
 }
 
+/**
+ * Symbol marking a DTO column's expression function with its defining engine's
+ * function table. Also signals to the evaluator and analyzer that the column
+ * body starts with no variables (`ownVariables`).
+ */
+export const COLUMN_FUNCTIONS: unique symbol = Symbol('fhirpath-ts.columnFunctions')
+
+/**
+ * Symbol marking a DTO column's expression function with its class's bare
+ * var names (its own `vars`, its engine's `vars` and `varTypes`) and
+ * `callerEnv` names (`ColumnNames`). A call to the column binds no var, and its
+ * caller supplies each `callerEnv` name; the analyzer reads them to report
+ * such a name at the call.
+ */
+export const COLUMN_NAMES: unique symbol = Symbol('fhirpath-ts.columnNames')
+
+/** What `COLUMN_NAMES` holds. */
+export interface ColumnNames {
+  readonly vars: readonly string[]
+  readonly callerEnv: readonly string[]
+}
+
 /** One host-supplied function, in either form. */
 export type HostSingleFunction = HostNativeFunction | HostExpressionFunction
 
@@ -295,9 +317,17 @@ export function isReservedVariableName(context: EvaluationContext, name: string)
   return context.env.has(name) || RESERVED_VARIABLE_NAMES.has(name)
 }
 
-/** The canonical key used for environment and variable maps. */
+/**
+ * The canonical key used for environment and variable maps: the name without
+ * its leading `%`. Every leading `%` goes, so a key reads the same however
+ * many merges normalize it: `%%x` and `%x` both name `x`.
+ */
 export function bareEnvironmentName(name: string): string {
-  return name.startsWith('%') ? name.slice(1) : name
+  let start = 0
+  while (name.charCodeAt(start) === 37) {
+    start++
+  }
+  return start === 0 ? name : name.slice(start)
 }
 
 /**
