@@ -18,7 +18,13 @@ import yaml from 'js-yaml'
 
 import type { CorpusFile, CorpusTest } from '../src/testing/fhirpathjs-harness.ts'
 import { formatGeneratedJson } from './format-generated.ts'
-import { readUpstreamManifest, resolveContainedFile, testDataFile, withGitHubArchive } from './test-corpus-utils.ts'
+import {
+  readUpstreamManifest,
+  REPO_ROOT,
+  resolveContainedDir,
+  resolveContainedFile,
+  withGitHubArchive,
+} from './test-corpus-utils.ts'
 
 async function writeFormattedJsonText(path: string, jsonText: string): Promise<void> {
   writeFileSync(path, await formatGeneratedJson(jsonText))
@@ -188,13 +194,13 @@ const useLatest = process.argv.includes('--latest')
 const fhirpathJsDir = parseOption('--fhirpathjs-dir')
 const fhirpathPyDir = parseOption('--fhirpathpy-dir')
 
-const outDir = testDataFile('fhirpathjs')
+const outDir = resolveContainedDir(REPO_ROOT, 'test-data', 'fhirpathjs')
 
 const fpRef = useLatest ? manifest.fhirpathJs.branch : manifest.fhirpathJs.commit
 const pyRef = useLatest ? manifest.fhirpathPy.branch : manifest.fhirpathPy.commit
 
 const pyCorpus = await runWithDir(fhirpathPyDir, manifest.fhirpathPy.repo, pyRef, async dir => {
-  const corpus = convertCasesDirectory(join(dir, 'tests', 'cases'), manifest.fhirpathPy.files)
+  const corpus = convertCasesDirectory(resolveContainedDir(dir, 'tests', 'cases'), manifest.fhirpathPy.files)
   await writeFormattedJson(join(outDir, 'cases-py-extras.json'), corpus)
   const testCount = Object.values(corpus).reduce((sum, file) => sum + file.tests.length, 0)
   console.log(`wrote fhirpathjs/cases-py-extras.json: ${Object.keys(corpus).length} files, ${testCount} tests`)
@@ -202,12 +208,18 @@ const pyCorpus = await runWithDir(fhirpathPyDir, manifest.fhirpathPy.repo, pyRef
 })
 
 await runWithDir(fhirpathJsDir, manifest.fhirpathJs.repo, fpRef, async dir => {
-  const corpus = convertCasesDirectory(join(dir, 'test', 'cases'))
+  const casesDir = resolveContainedDir(dir, 'test', 'cases')
+  const resourcesDir = resolveContainedDir(dir, 'test', 'resources', 'r4')
+  const corpus = convertCasesDirectory(casesDir)
+  const resources = collectReferencedR4Resources([corpus, pyCorpus])
+  const destResourcesDir = join(outDir, 'resources')
+  mkdirSync(destResourcesDir, { recursive: true })
+  const safeDestResourcesDir = resolveContainedDir(outDir, 'resources')
+
   await writeFormattedJson(join(outDir, 'cases.json'), corpus)
   const testCount = Object.values(corpus).reduce((sum, file) => sum + file.tests.length, 0)
   console.log(`wrote fhirpathjs/cases.json: ${Object.keys(corpus).length} files, ${testCount} tests`)
 
-  const resources = collectReferencedR4Resources([corpus, pyCorpus])
-  await syncResources(join(dir, 'test', 'resources', 'r4'), resources, join(outDir, 'resources'))
+  await syncResources(resourcesDir, resources, safeDestResourcesDir)
   console.log(`synced fhirpathjs/resources/: ${resources.length} fixtures`)
 })

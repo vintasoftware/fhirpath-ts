@@ -16,8 +16,9 @@ import type { OfficialGroup, OfficialTest } from '../src/testing/official-harnes
 import {
   fetchText,
   readUpstreamManifest,
+  REPO_ROOT,
+  resolveContainedDir,
   resolveContainedFile,
-  testDataFile,
   writePlainJson,
 } from './test-corpus-utils.ts'
 
@@ -52,13 +53,22 @@ async function fetchSuite(release: 'r4' | 'r5'): Promise<void> {
   const { repo, branch } = readUpstreamManifest().officialSuites
   const url = `https://raw.githubusercontent.com/${repo}/${branch}/${release}/fhirpath/tests-fhir-${release}.xml`
   const xml = await fetchText(url)
-  writeFileSync(testDataFile('official', release, `tests-fhir-${release}.xml`), xml)
+  const directory = resolveContainedDir(REPO_ROOT, 'test-data', 'official', release)
+  const xmlPath = resolveContainedFile(directory, `tests-fhir-${release}.xml`, {
+    extensions: ['.xml'],
+    label: `official ${release} suite XML`,
+  })
+  writeFileSync(xmlPath, xml)
 }
 
 function convert(release: 'r4' | 'r5'): void {
-  const directory = testDataFile('official', release)
-  const fixturesDir = resolve(directory, 'fixtures')
-  const xml = readFileSync(resolve(directory, `tests-fhir-${release}.xml`), 'utf8')
+  const directory = resolveContainedDir(REPO_ROOT, 'test-data', 'official', release)
+  const fixturesDir = resolveContainedDir(REPO_ROOT, 'test-data', 'official', release, 'fixtures')
+  const xmlPath = resolveContainedFile(directory, `tests-fhir-${release}.xml`, {
+    extensions: ['.xml'],
+    label: `official ${release} suite XML`,
+  })
+  const xml = readFileSync(xmlPath, 'utf8')
   const document = parser.parse(xml) as { tests: { group: unknown } }
   const groups: OfficialGroup[] = []
   let testCount = 0
