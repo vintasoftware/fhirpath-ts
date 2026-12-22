@@ -1,6 +1,6 @@
 import { Temporal } from '../../values/datetime.ts'
 import { Decimal } from '../../values/decimal.ts'
-import { isElementKey, jsonEquals, sameSidecars } from '../../values/json-equality.ts'
+import { isElementKey, jsonEquals, NO_CHILDREN, sameSidecars } from '../../values/json-equality.ts'
 import { jsonValue } from '../../values/json-numbers.ts'
 import { asNumeric } from '../../values/numeric.ts'
 import {
@@ -27,8 +27,13 @@ import type { BinaryOperatorTable } from './index.ts'
  */
 export function pairEquals(a: TypedValue, b: TypedValue): boolean | undefined {
   if (a.value === undefined || b.value === undefined) {
-    // Valueless primitives (extension-only _field elements) never equal anything.
-    return false
+    // Two valueless FHIR primitives compare by their children (id and extension);
+    // a valueless primitive never equals a valued item.
+    return (
+      a.value === undefined &&
+      b.value === undefined &&
+      jsonEquals(a.primitiveElement ?? NO_CHILDREN, b.primitiveElement ?? NO_CHILDREN)
+    )
   }
   // Two Strings or two Booleans compare by value; none of the numeric,
   // temporal, or quantity rules below applies to them.
@@ -98,6 +103,8 @@ export class EqualityIndex {
   private readonly objects: TypedValue[] = []
   /** Items with an object value and no key. */
   private readonly unkeyedObjects: TypedValue[] = []
+  /** Valueless FHIR primitives, compared by their `_field` children. */
+  private readonly valueless: TypedValue[] = []
 
   constructor(items: Iterable<TypedValue> = []) {
     for (const item of items) {
@@ -152,6 +159,9 @@ export class EqualityIndex {
   }
 
   private find(item: TypedValue, key: string | undefined): boolean {
+    if (item.value === undefined) {
+      return this.valueless.some(existing => itemEquals(existing, item))
+    }
     // itemEquals compares an object with a primitive as unequal, so only objects need a scan.
     if (key === undefined) {
       return isComplex(item) && this.objects.some(existing => itemEquals(existing, item))
@@ -160,13 +170,17 @@ export class EqualityIndex {
   }
 
   private store(item: TypedValue, key: string | undefined): void {
-    if (key !== undefined) {
-      this.keys.add(key)
-    }
-    if (isComplex(item)) {
-      this.objects.push(item)
-      if (key === undefined) {
-        this.unkeyedObjects.push(item)
+    if (item.value === undefined) {
+      this.valueless.push(item)
+    } else {
+      if (key !== undefined) {
+        this.keys.add(key)
+      }
+      if (isComplex(item)) {
+        this.objects.push(item)
+        if (key === undefined) {
+          this.unkeyedObjects.push(item)
+        }
       }
     }
     this.items.push(item)
@@ -189,8 +203,8 @@ export function distinctItems(input: Iterable<TypedValue>): TypedValue[] {
  * A key that decides `itemEquals` on its own: two keyed items are equal exactly
  * when their keys are the same. A number takes the key of a Quantity with unit
  * '1', which it equals. Undefined for complex values, compared by deep equality,
- * a FHIR Quantity with a comparator among them, and for valueless items, which
- * equal nothing. A String or Boolean item that holds a string or boolean never
+ * a FHIR Quantity with a comparator among them, and for valueless items,
+ * compared by their `_field` children. A String or Boolean item that holds a string or boolean never
  * reaches it: `EqualityIndex` keeps those by value. One that holds an object,
  * which only invalid data gives, has no key and is compared with `itemEquals`,
  * like any other object.

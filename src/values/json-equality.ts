@@ -13,7 +13,7 @@
  * with this, so a compiled column and the engine cannot disagree on one.
  */
 
-const NO_CHILDREN: object = {}
+export const NO_CHILDREN: object = {}
 
 /** A key that names an element, as opposed to the `_field` sibling that carries a primitive's `id` and `extension`. */
 export function isElementKey(key: string): boolean {

@@ -179,6 +179,86 @@ describe('equality (=, !=)', () => {
       expect(runNames('name[0] = name[4]')).toEqual([true])
       expect(runNames('name.distinct().count()')).toEqual([3])
     })
+
+    describe('value-less FHIR primitives (only _field children)', () => {
+      const dar = (code: string) => ({
+        extension: [{ url: 'http://hl7.org/fhir/StructureDefinition/data-absent-reason', valueCode: code }],
+      })
+      const masked = {
+        resourceType: 'Patient',
+        _birthDate: dar('unknown'),
+        _gender: dar('unknown'),
+        _deceasedBoolean: dar('asked-unknown'),
+        name: [
+          {
+            given: [null, null, null, null, 'Ada'],
+            _given: [
+              dar('unknown'),
+              {
+                extension: [
+                  { valueCode: 'unknown', url: 'http://hl7.org/fhir/StructureDefinition/data-absent-reason' },
+                ],
+              },
+              { id: 'g2', ...dar('unknown') },
+              dar('asked-unknown'),
+              null,
+            ],
+          },
+        ],
+      }
+      const runMasked = (expression: string) => evaluate(expression, masked, options)
+
+      it('compares child extensions and ids for = and !=, while never equaling a valued item', () => {
+        expect(runMasked('birthDate = birthDate')).toEqual([true])
+        expect(runMasked('birthDate != birthDate')).toEqual([false])
+        expect(runMasked('birthDate = gender')).toEqual([true])
+        expect(runMasked('birthDate = deceased')).toEqual([false])
+        expect(runMasked('birthDate != deceased')).toEqual([true])
+        expect(runMasked("gender = 'male'")).toEqual([false])
+        expect(runMasked("gender != 'male'")).toEqual([true])
+        // Key order in _field does not matter; id differences do.
+        expect(runMasked('name.given[0] = name.given[1]')).toEqual([true])
+        expect(runMasked('name.given[0] = name.given[2]')).toEqual([false])
+        expect(runMasked('name.given[0] = name.given[3]')).toEqual([false])
+        expect(runMasked('name.given[0] = name.given[4]')).toEqual([false])
+      })
+
+      it('keeps deduplication and membership consistent with =', () => {
+        expect(runMasked('birthDate.combine(birthDate).distinct().count()')).toEqual([1])
+        expect(runMasked('(birthDate | birthDate).count()')).toEqual([1])
+        expect(runMasked('birthDate.union(birthDate).count()')).toEqual([1])
+        expect(runMasked('birthDate.combine(birthDate).isDistinct()')).toEqual([false])
+        expect(runMasked('birthDate.combine(deceased).distinct().count()')).toEqual([2])
+        expect(runMasked('(birthDate | deceased).count()')).toEqual([2])
+        expect(runMasked('birthDate.combine(deceased).isDistinct()')).toEqual([true])
+        // name.given has 5 items: [0] and [1] are equal valueless, [2] has an id, [3] has another code, [4] is 'Ada'.
+        expect(runMasked('name.given.distinct().count()')).toEqual([4])
+        expect(runMasked('name.given.isDistinct()')).toEqual([false])
+        expect(runMasked('name.given.skip(1).isDistinct()')).toEqual([true])
+        expect(runMasked('birthDate in name.given')).toEqual([true])
+        expect(runMasked('name.given contains birthDate')).toEqual([true])
+        expect(runMasked('birthDate.subsetOf(name.given)')).toEqual([true])
+        expect(runMasked('name.given.supersetOf(birthDate)')).toEqual([true])
+        expect(runMasked('name.given.intersect(birthDate).count()')).toEqual([1])
+        expect(runMasked('name.given.exclude(birthDate).count()')).toEqual([3])
+        expect(runMasked('name.given.repeat($this).count()')).toEqual([4])
+        // descendants() keeps valueless primitives at deeper rounds when their `_field` children differ,
+        // and drops ones whose `_field` children match a prior round.
+        expect(runMasked("descendants().where($this.hasValue().not() and id = 'g2').count()")).toEqual([1])
+        expect(runMasked("descendants().where(extension.value = 'unknown').count()")).toEqual([3])
+        // A valueless primitive never equals a complex object with identical JSON.
+        expect(evaluate('(birthDate | %obj).count()', masked, { ...options, env: { obj: dar('unknown') } })).toEqual([
+          2,
+        ])
+        expect(evaluate('birthDate = %obj', masked, { ...options, env: { obj: dar('unknown') } })).toEqual([false])
+      })
+
+      it('leaves ~ unchanged (any two valueless primitives remain equivalent)', () => {
+        expect(runMasked('birthDate ~ birthDate')).toEqual([true])
+        expect(runMasked('birthDate ~ deceased')).toEqual([true])
+        expect(runMasked("gender ~ 'male'")).toEqual([false])
+      })
+    })
   })
 
   it('compares element ids, which ~ ignores (#131)', () => {

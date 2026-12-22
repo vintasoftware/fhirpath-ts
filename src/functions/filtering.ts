@@ -83,15 +83,18 @@ registerFunction('repeat', {
   maxArity: 1,
   evaluate: (context, input, args, evaluateNode) => {
     const distinct = new EqualityIndex()
-    // The same value counts as seen even where `=` is not true, as for valueless items.
+    // The same non-undefined value counts as seen even where `=` is not true (e.g. opaque values);
+    // valueless primitives compare by their `_field` children through `distinct`.
     const seenValues = new Set<unknown>()
     // Only never-seen items continue the loop, duplicates within one round
     // included, so cyclic data terminates and results stay distinct.
     return repeatProjection('repeat', context, input, argAt(args, 0), evaluateNode, item => {
-      if (seenValues.has(item.value) || !distinct.add(item)) {
+      if ((item.value !== undefined && seenValues.has(item.value)) || !distinct.add(item)) {
         return false
       }
-      seenValues.add(item.value)
+      if (item.value !== undefined) {
+        seenValues.add(item.value)
+      }
       return true
     })
   },
