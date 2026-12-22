@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { analyzeExpression, analyzeExpressionDetailed } from '../analyzer/analyze.ts'
 import { compile, type CustomFunction, evaluate } from '../index.ts'
 import { r4Model } from '../r4/index.ts'
+import { FhirPathEngine } from './engine.ts'
 
 const patient = {
   resourceType: 'Patient',
@@ -160,6 +161,32 @@ describe('expression-defined custom functions', () => {
     )
   })
 
+  it('finds a function that calls itself through a registered column on the first repeat', () => {
+    const engine = new FhirPathEngine({
+      model: r4Model,
+      functions: { outer: { expression: 'iif(code.exists(), inner(), 1)' } },
+    })
+    class ConditionDto extends engine.defineDto('Condition') {
+      inner = this.column('outer()')
+    }
+    // The registered engine and the column's own function table hold one declaration of outer().
+    expect(() => engine.register(ConditionDto).evaluate('outer()', condition)).toThrow(
+      "Expression-defined function 'outer' calls itself"
+    )
+  })
+
+  it("a call's function may wrap a column that calls the engine's function of the same name", () => {
+    const engine = new FhirPathEngine({ model: r4Model, functions: { label: { expression: "'engine'" } } })
+    class ConditionDto extends engine.defineDto('Condition') {
+      labelled = this.column("label() & '!'")
+    }
+    const options = { functions: { label: { expression: 'labelled()' } } }
+    const registered = engine.register(ConditionDto)
+    // The column calls the engine's label(), so strict evaluation finds no recursion either.
+    expect(registered.evaluate('label()', condition, options)).toEqual(['engine!'])
+    expect(registered.evaluate('label()', condition, { ...options, strict: true })).toEqual(['engine!'])
+  })
+
   it('a pre-compiled body is accepted and never re-parsed', () => {
     const precompiled: CustomFunction = { expression: compile('coding.first().code') }
     expect(evaluate('Condition.code.firstCode()', condition, { functions: { firstCode: precompiled } })).toEqual([
@@ -297,7 +324,13 @@ describe('custom functions in the analyzer', () => {
       })
 
     expect(analyze('Patient.recurse()', 'recurse()')).toMatchObject({
-      diagnostics: [],
+      diagnostics: [
+        {
+          code: 'recursive-call',
+          message: "Function 'recurse' calls itself, directly or through another function",
+          span: { start: 8, end: 17 },
+        },
+      ],
       result: { types: undefined, single: undefined },
     })
     expect(analyze('Patient.recurse()', '(')).toMatchObject({

@@ -45,6 +45,12 @@ export interface HostNativeFunction {
  * evaluates as if spliced at the call site, with the call's input as focus.
  */
 export interface HostExpressionFunction {
+  /**
+   * The host's declaration, which identifies the function while it runs. Each
+   * function table converts its declarations anew, and same-name overloads
+   * share a name, so neither this object nor the name can.
+   */
+  declaration: object
   ast: AstNode
   /** See HostNativeFunction.inputTypes. Same meaning, checked the same way. */
   inputTypes?: readonly string[]
@@ -277,12 +283,13 @@ export interface EvaluationContext {
   /** Host-supplied functions by name; never contains a built-in name (`hostFunctionTable` rejects overrides). */
   functions: NameTable<HostFunction>
   /**
-   * Names of expression-defined functions currently on the call stack. One
-   * shared Set per evaluation (context copies keep the reference), so a
-   * definition that reaches itself — directly or through another definition —
-   * fails as recursion instead of overflowing the stack.
+   * Declarations of the expression-defined functions currently on the call
+   * stack (`HostExpressionFunction.declaration`). One shared Set per evaluation
+   * (context copies keep the reference), so a definition that reaches itself —
+   * directly or through another definition — fails as recursion instead of
+   * overflowing the stack.
    */
-  activeExpressionFunctions: Set<string>
+  activeExpressionFunctions: Set<object>
   /** Regex engine for the matches() family; undefined means the built-in RegExp. */
   regex: RegexEngine | undefined
   /** Sanitizer htmlChecks() also requires to accept the narrative; undefined means none. */

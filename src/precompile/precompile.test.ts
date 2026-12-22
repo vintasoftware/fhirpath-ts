@@ -1474,6 +1474,35 @@ describe('precompiled classes', () => {
     })
   })
 
+  it('calls a column that calls a column of the same name on another type', () => {
+    const pair = both(lib => {
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model })
+      class NameDto extends fp.defineDto('HumanName') {
+        label = this.column('family')
+        // A column of the same class between the two.
+        surname = this.column('label()')
+      }
+      const named = fp.register(NameDto)
+      class PatientDto extends named.defineDto('Patient') {
+        label = this.column('name.first().surname()')
+        labels = this.column('name.label()', { collection: true })
+      }
+      class Row extends named.register(PatientDto).defineView('Observation') {
+        label = this.column('contained.ofType(Patient).first().label()')
+        labels = this.column('contained.ofType(Patient).labels()', { collection: true })
+      }
+      return { NameDto, PatientDto, Row }
+    })
+    for (const contained of [[], [sparse], [amy], patients]) {
+      const input = { ...weight, contained }
+      expect(outcome(pair.precompiled.Row, input)).toEqual(outcome(pair.engine.Row, input))
+    }
+    expect(outcome(pair.precompiled.Row, { ...weight, contained: [amy] })).toEqual({
+      label: 'Shaw',
+      labels: ['Shaw', 'Stone'],
+    })
+  })
+
   it('calls a column that reads its own env where the caller binds a variable of that name', () => {
     const pair = both(lib => {
       const fp = new lib.FhirPathEngine({ model: lib.r4Model })
@@ -1942,8 +1971,9 @@ describe('classes the compiler refuses', () => {
     }
   )
 
-  // The engine keeps the names of the functions that are running and throws
-  // at a call to one of them, whichever declaration of the name it runs.
+  // The engine keeps the functions that are running and throws at a call to
+  // one of them. The checker reports a call that always reaches one; the
+  // compiler also refuses a call that reaches one for some data.
   const again = (name: string): string =>
     `the compiler does not translate '${name}()', a column that calls '${name}()' again, directly or through another column; the engine refuses a function that calls itself`
   const runningError = (name: string): object => ({
@@ -1960,27 +1990,12 @@ describe('classes the compiler refuses', () => {
     class Row extends engine.register(PatientDto).defineView('Patient') {
       value = this.column('loop()')
     }
-    expect(reasons(PatientDto)).toEqual([again('loop'), again('pong'), again('ping')])
+    const always = (name: string): string =>
+      `the checker reports: Function '${name}' calls itself, directly or through another function`
+    expect(reasons(PatientDto)).toEqual([again('loop'), always('pong'), always('ping')])
+    expect(analyzeDto(Row)).toEqual([])
     expect(outcome(Row, amy)).toEqual({ value: amy.id })
     expect(outcome(Row, { ...sparse, contained: [amy] })).toMatchObject(runningError('loop'))
-  })
-
-  it('a call to a column that calls a column of the same name on another type', () => {
-    const engine = new FhirPathEngine({ model: r4Model })
-    class NameDto extends engine.defineDto('HumanName') {
-      label = this.column('family')
-    }
-    const named = engine.register(NameDto)
-    class PatientDto extends named.defineDto('Patient') {
-      label = this.column('name.label()')
-    }
-    class Row extends named.register(PatientDto).defineView('Observation') {
-      value = this.column('contained.ofType(Patient).label()', { collection: true })
-    }
-    // Projected, the column is not a running function, and its call runs.
-    expect(reasons(PatientDto)).toEqual([])
-    expect(reasons(Row)).toEqual([again('label')])
-    expect(outcome(Row, { ...weight, contained: [amy] })).toMatchObject(runningError('label'))
   })
 
   // A called column starts with no variables, also when its own DTO projects; the checker reports the call.

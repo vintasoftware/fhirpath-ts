@@ -437,7 +437,8 @@ Each diagnostic has a stable `code`. `ANALYZER_CHECK_CODES` lists them and
 `AnalyzerCheckCode` is their type. `DATA_INDEPENDENT_ERROR_CODES` holds the
 codes of errors that are wrong whatever the data: `syntax`, `unknown-element`,
 `unknown-function`, `unknown-variable`, `unknown-type`, `wrong-arity`,
-`variable-override`, `variable-redefined`, and `invalid-value`. The part of the expression they mark throws whenever it runs,
+`variable-override`, `variable-redefined`, `recursive-call`, and
+`invalid-value`. The part of the expression they mark throws whenever it runs,
 or is always empty. Every other error depends on the data: `singleton-required`
 holds when the collection may have more than one item; `operand-type`,
 `input-type`, and `invalid-argument` throw only when the values they read are

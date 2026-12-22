@@ -190,6 +190,18 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   text. `evaluate()`, `toString()`, and DTO columns returned it with `Z`
   ([#161](https://github.com/vintasoftware/fhirpath-ts/issues/161)). The value
   compares as before.
+- A registered DTO column may call a column of the same name on another type,
+  such as a `Patient` DTO's `label` that reads `name.label()`. Called as a
+  function, it threw "calls itself"
+  ([#174](https://github.com/vintasoftware/fhirpath-ts/issues/174)). A
+  precompiled build compiles the call too. A function that does call itself,
+  directly or through others, still throws.
+- `analyzeDto()`, `fhirpath-check`, the other analyzer entry points, and strict
+  evaluation report a call to an expression-defined function or DTO column that
+  always calls itself, with the new code `recursive-call`
+  ([#175](https://github.com/vintasoftware/fhirpath-ts/issues/175)). The checker
+  accepted such a call, which throws on every row. It still accepts recursion
+  that some data ends, such as one inside `iif()`.
 
 ## 0.7.0 - 2026-12-18
 

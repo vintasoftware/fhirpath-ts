@@ -1103,7 +1103,8 @@ const functions = {
 
 The body receives the call focus. `%context` and environment values remain the
 caller's. Results keep FHIRPath type information. Direct or indirect recursion is
-an error. A literal body supplies its result type to callers. Add a signature
+an error: a call to a function that is already running throws. The checker reports
+a call that always gets there as `recursive-call`. A literal body supplies its result type to callers. Add a signature
 result for a widened body, or use the manual call `type` escape hatch when the
 function is intentionally opaque. Function-local `env` values infer the same
 way as engine values; add `envTypes` only when they need refinement.
@@ -1225,7 +1226,8 @@ rejects views, getters, and plain fields, because the engine's types read every
 non-method field of a registered DTO as a column.
 
 Names are scoped by input type. A CodeableConcept DTO and a Coding DTO may both
-declare `displayText`. The call focus selects the matching declaration.
+declare `displayText`, and one may call the other's. The call focus selects the
+matching declaration.
 
 Registration fails when two declarations with the same name cannot be
 distinguished. This includes two DTOs on the same FHIR type, overlapping input
