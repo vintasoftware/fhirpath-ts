@@ -1,9 +1,11 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
+
+import { tempDirectory } from '../testing/temp-directory.ts'
 
 // Each test spawns the CLI, and a run whose files need types also builds a
 // TypeScript program, as the program-backed tests in sites.test.ts do.
@@ -21,7 +23,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   }
 
   it("resolves calls between a file's own DTO columns, and flags a near-miss", () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-dto-'))
+    const directory = tempDirectory('fhirpath-check-dto-')
     const dto = (call: string): string =>
       [
         "import { r4 } from 'fhirpath-ts/r4'",
@@ -44,7 +46,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('passes clean files and fails files with bad expressions', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-'))
+    const directory = tempDirectory('fhirpath-check-')
     const clean = join(directory, 'clean.ts')
     writeFileSync(clean, 'const q = fhirpath`Patient.name.given`\n')
     const dirty = join(directory, 'dirty.ts')
@@ -76,7 +78,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it("discovers, imports and analyzes the project's *.dto.ts modules", () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-project-'))
+    const directory = tempDirectory('fhirpath-check-project-')
     // A package link, so the DTO module's `fhirpath-ts` import resolves the way
     // it would in a real project.
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
@@ -117,7 +119,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('checks each DTO against the engine it was defined on, not the others', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-own-engine-'))
+    const directory = tempDirectory('fhirpath-check-own-engine-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
@@ -156,7 +158,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('reports a registered column called on a focus its own fhirType rules out', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-input-'))
+    const directory = tempDirectory('fhirpath-check-input-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
@@ -185,7 +187,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('says so when nothing matches, and skips the DTO half on --no-import', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-empty-'))
+    const directory = tempDirectory('fhirpath-check-empty-')
     writeFileSync(join(directory, 'plain.ts'), 'const q = fhirpath`Patient.name.given`\n')
     const matched = run([], directory)
     expect(matched.status).toBe(0)
@@ -202,7 +204,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('resolves an engine imported from another local module', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-imported-engine-'))
+    const directory = tempDirectory('fhirpath-check-imported-engine-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
@@ -235,7 +237,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('checks relative expressions against a typed input, and reports the ones it cannot type', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-input-type-'))
+    const directory = tempDirectory('fhirpath-check-input-type-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
@@ -277,7 +279,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('checks a compiled expression where it is compiled, not where it is evaluated', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-compiled-'))
+    const directory = tempDirectory('fhirpath-check-compiled-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
@@ -310,7 +312,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('does not trust an unrelated type merely named FhirPathEngine', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-foreign-engine-'))
+    const directory = tempDirectory('fhirpath-check-foreign-engine-')
     writeFileSync(
       join(directory, 'foreign.ts'),
       [
@@ -331,7 +333,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('imports DTO modules matched by an absolute --dtos pattern', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-absolute-dtos-'))
+    const directory = tempDirectory('fhirpath-check-absolute-dtos-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
@@ -352,7 +354,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('uses imported engine environment for source sites', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-source-env-'))
+    const directory = tempDirectory('fhirpath-check-source-env-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
@@ -376,7 +378,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
 
   // A called column binds no variable: neither the engine's vars nor the call's own hide its read.
   it('reports a source call to a column that reads a var, whatever vars the engine or the call declare', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-called-var-'))
+    const directory = tempDirectory('fhirpath-check-called-var-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
@@ -412,7 +414,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('keeps loaded default vars ordered when per-call vars replace their declarations', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-source-var-order-'))
+    const directory = tempDirectory('fhirpath-check-source-var-order-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
@@ -450,7 +452,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('does not give an analyzeExpression call the engine default varTypes', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-analyzer-var-types-'))
+    const directory = tempDirectory('fhirpath-check-analyzer-var-types-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
@@ -480,7 +482,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('drops default function declarations when a call may replace them', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-open-functions-'))
+    const directory = tempDirectory('fhirpath-check-open-functions-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
@@ -515,7 +517,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('drops stale default varTypes when an options spread may replace them', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-source-var-spread-'))
+    const directory = tempDirectory('fhirpath-check-source-var-spread-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
@@ -555,7 +557,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('associates project columns with inline env and vars without false unknown-variable errors', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-project-vars-'))
+    const directory = tempDirectory('fhirpath-check-project-vars-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
@@ -581,7 +583,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('checks var expressions on non-project EvaluateOptions calls', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-evaluate-vars-'))
+    const directory = tempDirectory('fhirpath-check-evaluate-vars-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
@@ -600,7 +602,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('reports variables hidden by computed env keys as unchecked, not unknown', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-open-vars-'))
+    const directory = tempDirectory('fhirpath-check-open-vars-')
     writeFileSync(
       join(directory, 'source.ts'),
       [
@@ -622,7 +624,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('does not trust declarations or var bodies that a spread may overwrite', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-overwritten-options-'))
+    const directory = tempDirectory('fhirpath-check-overwritten-options-')
     writeFileSync(
       join(directory, 'source.ts'),
       [
@@ -643,7 +645,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('resolves tsconfig paths from the config file directory, not the working directory', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-tsconfig-paths-'))
+    const directory = tempDirectory('fhirpath-check-tsconfig-paths-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     mkdirSync(join(directory, 'lib'))
     mkdirSync(join(directory, 'app'))
@@ -686,7 +688,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it("uses each selected source file's nearest tsconfig in a monorepo", () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-monorepo-tsconfigs-'))
+    const directory = tempDirectory('fhirpath-check-monorepo-tsconfigs-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
@@ -742,7 +744,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('keeps its resolution defaults under a partial tsconfig', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-tsconfig-partial-'))
+    const directory = tempDirectory('fhirpath-check-tsconfig-partial-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     // A config declaring neither module nor moduleResolution must not discard
@@ -772,7 +774,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('rejects engines constructed over different models as a configuration error', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-mixed-models-'))
+    const directory = tempDirectory('fhirpath-check-mixed-models-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
@@ -804,7 +806,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
   })
 
   it('reports skipped dynamic expressions and module-local DTOs, with strict opt-in failure', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-coverage-'))
+    const directory = tempDirectory('fhirpath-check-coverage-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })
     symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
     writeFileSync(
