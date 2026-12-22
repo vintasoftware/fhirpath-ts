@@ -927,6 +927,30 @@ describe('expressions the compiler refuses', () => {
     }
   )
 
+  // The JSON key alone does not say which element it holds: a property's
+  // `valueQuantity` is a key of an extension's `value`, a Questionnaire's
+  // `effectivePeriod` one of an Observation's `effective`, and an
+  // ExampleScenario's instance has an element named `resourceType`.
+  it.each([
+    [
+      'Device',
+      'extension.combine(property).value.ofType(Quantity)',
+      /'value', which the focus types define differently/,
+    ],
+    [
+      'Bundle',
+      'entry.resource.ofType(Observation).combine(entry.resource.ofType(Questionnaire)).effective',
+      /'effective', which the focus types define differently/,
+    ],
+    [
+      'ExampleScenario',
+      'instance.combine(contained).ofType(Patient)',
+      /ofType\(Patient\) on a focus only the data can tell apart/,
+    ],
+  ])('an element that another focus type stores under the same key: %s %s', (type, expression, reason) => {
+    expect(refusal(type, expression)).toMatch(reason)
+  })
+
   // The engine compares Quantity and its specializations as quantities: units
   // convert, and a comparator throws. Compared as JSON they would differ.
   it.each([
