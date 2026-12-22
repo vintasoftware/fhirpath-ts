@@ -4,7 +4,7 @@
  * TypeScript imports, honors `tsconfig.json` `paths` / `baseUrl`, and applies
  * any Vite `resolve.alias` entries forwarded via `FHIRPATH_PRECOMPILE_ALIASES`.
  */
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, realpathSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve as resolvePath } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -118,7 +118,7 @@ function resolveFileCandidate(filePath) {
   return undefined
 }
 
-/** Where to report the URL of each module read, for a caller that follows the project's files. */
+/** Where to report each file read and its modification time, for a caller that follows the project's files. */
 let loads
 
 export function initialize(data) {
@@ -173,7 +173,11 @@ export async function resolve(specifier, context, nextResolve) {
 }
 
 export async function load(url, context, nextLoad) {
-  loads?.postMessage(url)
+  if (loads !== undefined && url.startsWith('file:')) {
+    // The time is taken before the file is read, so a save in between makes it differ from the file's.
+    const file = fileURLToPath(url)
+    loads.postMessage({ file, modified: statSync(file).mtimeMs })
+  }
   if (!url.startsWith('file:') || !/\.[cm]?ts$/.test(url)) {
     return nextLoad(url, context)
   }

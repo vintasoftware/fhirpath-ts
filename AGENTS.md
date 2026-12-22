@@ -769,14 +769,18 @@ engine is in the output.
   loads the compiled modules on the runtime in a second process and records one
   refusal, a class whose engine no matched module constructs, against the module
   that binds the class. Every other error there is ignored: that process is not
-  the browser. `generateBundle` runs it only for a bundle that holds the engine,
-  which such a class needs, and reports only modules in the bundle.
-- `dev: true` compiles once for each server start and lets Vite restart the
-  server (`configFileDependencies`). Do not recompile inside a running server:
-  one change can alter the columns of several modules, in each environment, and
-  every file event would have to be judged. Server rendering keeps the engine
-  there, because Vite loads an installed package for it with Node, without asking
-  the plugin.
+  the browser. `generateBundle` runs it only for a bundle that holds or
+  imports the engine, which such a class needs, and reports only modules in the
+  bundle.
+- On the development server the plugin compiles once for each start and lets Vite
+  restart the server (`configFileDependencies`). Do not recompile inside a
+  running server: one change can alter the columns of several modules, in each
+  environment, and every file event would have to be judged. Server rendering
+  keeps the engine there, because Vite loads an installed package for it with
+  Node, without asking the plugin.
+- A restart can be off, fail, or merge with one that has already read the files,
+  so `transform` compares the modification time of every file the compile read
+  and refuses to append columns to a newer source.
 - A Vite server that compiles excludes the package from pre-bundling. A
   pre-bundled engine entry holds its own copy of the modules it shares with the
   runtime, so the number text `parseFhirJson()` keeps and `instanceof` on the

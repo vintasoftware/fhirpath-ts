@@ -7,7 +7,8 @@
  * bundle is for, so any other error may be one the bundle does not have.
  *
  * Standard input is `PrecompiledModules['modules']`, and standard output the
- * `LoadError`s, both as JSON.
+ * `LoadError`s, both as JSON. What the modules print is dropped: the worker ran
+ * the same modules and passed it on.
  */
 /* v8 ignore file -- runs as a subprocess of the build plugin, which its own test exercises */
 import { readFileSync } from 'node:fs'
@@ -36,10 +37,14 @@ const data: RuntimeLoaderData = {
 register(new URL('../cli/ts-loader.mjs', import.meta.url))
 register(sibling('./runtime-loader'), { data })
 
+const print = process.stdout.write.bind(process.stdout)
+process.stdout.write = () => true
+process.stderr.write = () => true
+process.on('uncaughtException', () => undefined)
 const recorded: { url: string; message: string }[] = []
 Object.assign(globalThis, { fhirpathLoadErrors: recorded })
 for (const file of Object.keys(modules)) {
   await import(pathToFileURL(file).href).catch(() => undefined)
 }
 const errors: LoadError[] = recorded.map(({ url, message }) => ({ file: fileURLToPath(url), message }))
-process.stdout.write(JSON.stringify(errors))
+print(JSON.stringify(errors), () => process.exit())

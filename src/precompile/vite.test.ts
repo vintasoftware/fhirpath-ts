@@ -295,6 +295,25 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
       )
     })
 
+    it('fails a build that leaves the engine to its host, in every output format', async () => {
+      const directory = project({
+        'engine.ts': OUTSIDE_ENGINE,
+        'row.dto.ts': "import { DeclaredRow } from './engine.ts'\nexport const Row = DeclaredRow",
+      })
+      const built = build({
+        root: directory,
+        configFile: false,
+        logLevel: 'silent',
+        plugins: [precompileDtos({ cwd: directory })],
+        build: {
+          lib: { entry: join(directory, 'row.dto.ts'), formats: ['es', 'cjs'] },
+          outDir: join(directory, 'out'),
+          rollupOptions: { external: [/^fhirpath-ts/] },
+        },
+      })
+      await expect(built).rejects.toThrow(outside('DeclaredRow'))
+    })
+
     // The engine is in each of these bundles, so the build loads the modules, and none of them throws in the bundle.
     const SERVER_ROW =
       "import { fp } from './engine.ts'\nexport class ServerRow extends fp.defineView('Patient') { id = this.column('id') }"
@@ -315,6 +334,12 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
         'a matched module evaluates on the server only',
         {
           'patient.dto.ts': `${PATIENT_MODULE}\nif (typeof window === 'undefined' && !globalThis.isBundle) fp.evaluate('id', {})`,
+        },
+      ],
+      [
+        'a matched module evaluates later, and keeps a timer running',
+        {
+          'patient.dto.ts': `${PATIENT_MODULE}\nif (!globalThis.isBundle) {\n  setImmediate(() => fp.evaluate('id', {}))\n  setInterval(() => undefined, 1000)\n}`,
         },
       ],
     ])('builds when %s', async (_, files) => {
@@ -388,6 +413,18 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     expect(rows).toMatchObject([{ id: 'amy' }, { id: 'sparse' }])
   })
 
+  it('builds DTO modules that print while they load', async () => {
+    const directory = project({
+      ...FILES,
+      'datatypes.dto.ts': `${ENGINE_MODULE}\nconsole.log('engine ready')`,
+      // The engine in the bundle makes the build load the modules a second time.
+      'main.ts': `${ENTRY}\nexport { r4 } from 'fhirpath-ts/r4'`,
+    })
+    const { rows, code } = await bundle(directory)
+    expect(rows).toMatchObject([{ id: 'amy' }, { id: 'sparse' }])
+    expect(code).toContain('evaluateNode')
+  })
+
   it('fails the build when the patterns match no DTO class', async () => {
     const directory = project(FILES)
     await expect(bundle(directory, { dtos: ['main.ts', 'missing/*.ts'] })).rejects.toThrow(
@@ -396,7 +433,7 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
   })
 
   it('applies to builds, and to Vitest only when asked', () => {
-    const plugin = precompileDtos({ dtos: '*.dto.ts', dev: true })
+    const plugin = precompileDtos({ dtos: '*.dto.ts' })
     expect(plugin.apply({}, { command: 'build' })).toBe(true)
     expect(plugin.apply({}, { command: 'serve' })).toBe(false)
     expect(precompileDtos({ dtos: '*.dto.ts', tests: true }).apply({}, { command: 'serve' })).toBe(true)
@@ -797,7 +834,7 @@ describe('precompileDtos on the development server', { timeout: 60_000 }, () => 
       customLogger: { ...createLogger('silent'), error: record, warn: record },
       appType: 'custom',
       server: { middlewareMode: true, ws: false },
-      plugins: [precompileDtos({ dtos: '*.dto.ts', cwd: directory, dev: true, ...options })],
+      plugins: [precompileDtos({ dtos: '*.dto.ts', cwd: directory, ...options })],
     })
     return server
   }
@@ -853,10 +890,23 @@ describe('precompileDtos on the development server', { timeout: 60_000 }, () => 
     const dev = await serve(directory)
     writeFileSync(join(directory, 'patient.dto.ts'), PATIENT_MODULE.replace("'%clinic'", "'today()'"))
     await vi.waitFor(() => expect(log.join('\n')).toContain('the compiler does not translate today()'), 15_000)
-    expect(await served(dev, 'datatypes.dto.ts')).toContain('$fp_defineCompiled(NameDto, ')
+    await expect(served(dev, 'patient.dto.ts')).rejects.toThrow('patient.dto.ts changed after the DTO columns were')
 
     writeFileSync(join(directory, 'patient.dto.ts'), PATIENT_MODULE.replace("'%clinic'", "'gender'"))
     await vi.waitFor(async () => expect(await served(dev, 'patient.dto.ts')).toContain('"gender"'), 15_000)
+  })
+
+  it('refuses to serve a DTO module with columns compiled from an older version of a file', async () => {
+    const directory = project({
+      ...FILES,
+      'paths.ts': "export const LOUD = 'id.shout()' as const",
+      'patient.dto.ts': `import { LOUD } from './paths.ts'\n${PATIENT_MODULE.replace("'name.family.first().shout()'", 'LOUD')}`,
+    })
+    const dev = await serve(directory)
+    // As when `server.hmr` is false, or the change came while a restart had already read the file.
+    await dev.watcher.close()
+    writeFileSync(join(directory, 'paths.ts'), "export const LOUD = 'gender.shout()' as const")
+    await expect(served(dev, 'patient.dto.ts')).rejects.toThrow('paths.ts changed after the DTO columns were compiled')
   })
 
   it('does not start on a DTO module that cannot be imported, and names it', async () => {
@@ -873,10 +923,10 @@ describe('precompileDtos on the development server', { timeout: 60_000 }, () => 
     expect(await served(dev, 'patient.dto.ts')).not.toContain('defineCompiled')
   })
 
-  it('applies only with `dev`, and not to the preview server', () => {
-    expect(precompileDtos().apply({}, { command: 'serve' })).toBe(false)
-    expect(precompileDtos({ tests: true }).apply({}, { command: 'serve' })).toBe(false)
-    expect(precompileDtos({ dev: true }).apply({}, { command: 'serve' })).toBe(true)
-    expect(precompileDtos({ dev: true }).apply({}, { command: 'serve', isPreview: true })).toBe(false)
+  it('applies unless `dev` is false, and not to the preview server', () => {
+    expect(precompileDtos().apply({}, { command: 'serve' })).toBe(true)
+    expect(precompileDtos().apply({}, { command: 'serve', isPreview: true })).toBe(false)
+    expect(precompileDtos({ dev: false }).apply({}, { command: 'serve' })).toBe(false)
+    expect(precompileDtos({ dev: false }).apply({}, { command: 'build' })).toBe(true)
   })
 })

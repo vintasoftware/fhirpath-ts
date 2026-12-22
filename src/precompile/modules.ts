@@ -5,7 +5,7 @@
  */
 import { glob, readFile } from 'node:fs/promises'
 import { register } from 'node:module'
-import { resolve } from 'node:path'
+import { resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { MessageChannel, type MessagePort, receiveMessageOnPort } from 'node:worker_threads'
 
@@ -29,8 +29,8 @@ export interface PrecompiledModules {
   modules: Record<string, string>
   /** Every matched module, by absolute path, in a fixed order. */
   files: string[]
-  /** Every project file that importing the matched modules read, themselves included. */
-  dependencies: string[]
+  /** Every project file that importing the matched modules read, themselves included, with its modification time. */
+  dependencies: Record<string, number>
   /** Every class the modules bind, once for each module it is attached in. */
   classes: { file: string; dto: string }[]
   /** What kept the modules from compiling. One entry is enough to keep them all on the engine. */
@@ -43,11 +43,11 @@ interface Exported {
   local: string
 }
 
-/** Receives the URL of each module the loader reads, once the loader is registered. */
+/** Receives each file the loader reads, once the loader is registered. */
 let loads: MessagePort | undefined
 
 /** This package's own modules, which are not the project's. */
-const PACKAGE = new URL('..', import.meta.url).href
+const PACKAGE = fileURLToPath(new URL('..', import.meta.url))
 
 /** The modules matching `patterns` under `cwd`, by absolute path, in a fixed order. */
 export async function matchedFiles(patterns: readonly string[], cwd: string): Promise<string[]> {
@@ -153,11 +153,11 @@ export async function precompileDtoModules(patterns: readonly string[], cwd: str
       }
     }
   }
-  const dependencies = new Set(files)
+  const dependencies: Record<string, number> = {}
   for (let read = receiveMessageOnPort(loads); read !== undefined; read = receiveMessageOnPort(loads)) {
-    const url = read.message as string
-    if (url.startsWith('file:') && !url.includes('/node_modules/') && !url.startsWith(PACKAGE)) {
-      dependencies.add(fileURLToPath(url))
+    const { file, modified } = read.message as { file: string; modified: number }
+    if (!file.includes(`${sep}node_modules${sep}`) && !file.startsWith(PACKAGE)) {
+      dependencies[file] = modified
     }
   }
   const compiler = new DtoCompiler()
@@ -208,7 +208,7 @@ export async function precompileDtoModules(patterns: readonly string[], cwd: str
   return {
     modules,
     files,
-    dependencies: [...dependencies],
+    dependencies,
     classes: [...exported.values()].flatMap(bindings => bindings.map(({ file, local }) => ({ file, dto: local }))),
     unsupported,
   }

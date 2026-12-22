@@ -53,18 +53,16 @@ or not it declares a class. That runtime throws on code that needs the engine:
 - a matched module throws when it loads if the engine of one of its classes is
   constructed outside `dtos`.
 
-The development server and tests keep the engine by default, so without more
-setup most of these errors first appear when the production code runs. They are
-found earlier in three ways:
+These errors are found before production in three ways:
 
-- [`dev: true`](#setup) runs the compiled columns in the browser on the
-  development server, where the code throws as it does in production.
+- The development server runs the compiled columns in the browser, so the code
+  throws there as it does in production. [`dev: false`](#setup) turns this off.
 - [`tests: true`](#setup) runs them under Vitest. Set it in CI, where it also
   checks the compiled columns against the project's own DTO tests.
 - A build always fails on the last one, for a class in the bundle whose engine is
   constructed outside `dtos`.
 
-`dev` and `tests` find an error only in code that runs.
+The first two find an error only in code that runs.
 
 Each class must be exported from a matched module where it has a name at the
 top level: a class declaration or a variable. A class that a factory function
@@ -77,10 +75,11 @@ from` to avoid the copy.
 The plugin follows the Rollup plugin interface, so Rolldown and Rollup accept
 it too.
 
-The plugin imports the matched modules once per build, in a separate Node
-process, as the [`fhirpath-check` DTO scan](static-checking.md#dto-discovery)
-does, honoring `tsconfig.json` `paths` and Vite's `resolve.alias`. The project
-needs `typescript` installed.
+The plugin imports the matched modules in a separate Node process, as the
+[`fhirpath-check` DTO scan](static-checking.md#dto-discovery) does, honoring
+`tsconfig.json` `paths` and Vite's `resolve.alias`. A build whose output also uses
+the engine imports them a second time, to find a class whose engine is
+constructed outside `dtos`. The project needs `typescript` installed.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -88,19 +87,24 @@ needs `typescript` installed.
 | `cwd` | the build's working directory | The directory the patterns are relative to. |
 | `onUnsupported` | `'error'` | `'error'` fails the build and names each column that cannot be compiled. `'interpret'` warns and leaves every DTO module on the engine. |
 | `tests` | `false` | Also compile under Vitest, so a test suite runs the columns a production build ships. |
-| `dev` | `false` | Also compile on the development server, so the browser runs the columns a production build ships. |
+| `dev` | `true` | Whether the development server compiles too, so the browser runs the columns a production build ships. `false` keeps the engine. |
 
-With `dev: true`, the development server compiles the DTO modules when it starts,
-and restarts when one of them, or a module they import, changes, as it does for
-the Vite config. If they do not compile, a server that is starting stops with the error, and a running one prints
-it and keeps the last columns that compiled. Development differs from production
-in two places:
+The development server compiles the DTO modules when it starts, and restarts when
+one of them, or a module they import, changes, as it does for the Vite config. If
+they do not compile, a server that is starting stops with the error, and a
+running one prints it. A DTO module is never served with columns compiled from an
+older version of a file: the browser shows an error that names the file.
+Development differs from production in three places:
 
 - Server rendering keeps the engine, so only code that runs in the browser throws.
+- Code behind `import.meta.env.DEV` is not in a production build, but throws in
+  development when it evaluates on a matched module's engine.
 - Vite applies this plugin to a web worker's modules in development, and in a
   build only when `worker.plugins` lists it. A worker that evaluates on a matched
-  module's engine throws in development and runs in production; give it an engine
-  from a module outside `dtos`.
+  module's engine throws in development and runs in production.
+
+Give such development code or worker an engine from a module outside `dtos`, or
+set `dev: false`.
 
 ## What a compiled module can use
 
@@ -115,7 +119,9 @@ modules use:
 - [`parseFhirJson()`](api.md#reading-fhir-json-text). A compiled column reads
   the number text it keeps, as the engine does: a decimal written as `1.50`
   prints as `1.50`, and digits a JavaScript number does not hold count in a
-  comparison.
+  comparison. A server build that leaves `fhirpath-ts` external has a second copy
+  of this function and of the error classes, which the compiled columns do not
+  share; bundle the package there with `ssr: { noExternal: ['fhirpath-ts'] }`.
 
 Every other engine method, such as `evaluate()` or `first()`, throws a
 `FhirPathTypeError` that names the method. Keep code that evaluates expressions
