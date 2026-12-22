@@ -558,6 +558,14 @@ describe('type-name roots on non-resource inputs', () => {
     expect(codes('code.CodeableConcept.text', { model: r4Model, inputType: 'Observation' })).toEqual([])
   })
 
+  it('a DTO column does not flag it, because a projection gives its subject the root type', () => {
+    const column = { inputType: 'CodeableConcept', dto: true } as const
+    expect(analyzeSite({ ...column, expression: 'CodeableConcept.text' }, options)).toEqual([])
+    expect(analyzeSite({ ...column, expression: 'CodeableConcept.nope' }, options).map(d => d.code)).toEqual([
+      'unknown-element',
+    ])
+  })
+
   it('%context on a datatype input is the same raw value, so it flags too', () => {
     expect(codes('%context.CodeableConcept.text', datatype)).toEqual(['datatype-root'])
   })
