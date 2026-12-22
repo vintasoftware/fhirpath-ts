@@ -21,22 +21,25 @@ interface StrictFinding {
 /**
  * Reject every error-severity analyzer finding before strict evaluation begins.
  * A declared `inputType` roots the analysis, as it does for the static checkers.
+ * `varsType` roots the vars where it differs: a DTO's vars read the DTO's root,
+ * and an inherited column the root it was written for.
  */
 export function assertStrictExpression(
   ast: AstNode,
   root: TypedValue[],
   options: AsyncEvaluateOptions | undefined,
-  inputType?: string
+  inputType?: string,
+  varsType = inputType
 ): void {
   if (options?.strict !== true) {
     return
   }
 
   const model = options.model
-  const analyzerRoot = runtimeRoot(root, model, inputType)
+  const varsRoot = runtimeRoot(root, model, varsType)
   const findings: StrictFinding[] = []
   const variables = evaluationVariables(options, model, true, (name, expression, bound) => {
-    const details = analyzeRuntimeAstDetailed(astOf(expression), analyzerOptions(options, bound), analyzerRoot)
+    const details = analyzeRuntimeAstDetailed(astOf(expression), analyzerOptions(options, bound), varsRoot)
     findings.push(
       ...details.diagnostics
         .filter(diagnostic => diagnostic.severity === 'error')
@@ -45,6 +48,7 @@ export function assertStrictExpression(
     return details.result
   })
 
+  const analyzerRoot = runtimeRoot(root, model, inputType)
   const details = analyzeRuntimeAstDetailed(ast, analyzerOptions(options, variables), analyzerRoot)
   findings.push(
     ...details.diagnostics.filter(diagnostic => diagnostic.severity === 'error').map(diagnostic => ({ diagnostic }))

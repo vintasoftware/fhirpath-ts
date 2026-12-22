@@ -11,8 +11,9 @@ and opt-in strict evaluation.
 Set `strict: true` on `FhirPathEngine` or an individual evaluation call to run
 the analyzer with the evaluator's model, functions, environment, variables, and
 runtime input type. A compiled expression that declares its input type
-(`compile(expression, type)`) is analyzed against that type instead, as the CLI
-and ESLint analyze it; the input still supplies the cardinality. Every error
+(`compile(expression, type)`), and the columns of a DTO or view, are analyzed
+against the declared type instead, as the CLI and ESLint analyze them; the input
+still supplies the cardinality. Every error
 diagnostic becomes a `FhirPathTypeError` before the expression runs. Analyzer
 warnings remain non-fatal.
 

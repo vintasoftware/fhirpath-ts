@@ -37,6 +37,14 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   and a write through it throws a `TypeError`. Per-call options (`env`, `vars`, `functions`, and per-call
   expression function `env`) are still read afresh on every call. To change a
   default, build a new engine or pass options per call.
+- **Breaking:** projecting a DTO or view with `strict: true` checks its columns
+  and the `vars` it runs with on the declared type, as `analyzeDto()` checks its
+  columns, where it used the type of the data. A `Resource` DTO can read
+  `Patient.name.first().family | Medication.code.text`, which threw
+  `unknown-element`. It now refuses an element that only a subtype has: write
+  `Patient.name` or `ofType(Patient).name` instead of `name` on a `Resource`
+  DTO. On a datatype or backbone root, whose JSON names no type, it now applies
+  every rule, such as `unknown-element` and `singleton-required`.
 - **Breaking:** the analyzer and the TypeScript inference type what
   `extension(url)` returns as `Extension` items, as `extension.where(url = ...)`
   already was. `fhirpath-check`, the ESLint rule, `analyzeExpression()`,

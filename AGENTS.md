@@ -553,9 +553,9 @@ rules together; each protects the types:
   refuses a name the base already binds, because the inherited columns' types
   came from the base's binding while the runtime would read the subclass's.
   Projection and registration run every column on the subclass root; analysis
-  checks a column inherited unchanged on the root it was written for
-  (`DtoDefinition.columnRoots`, found from the collection order: the base's
-  markers come first). `base` sits in `DtoBaseOptions`, outside `DtoOptions`,
+  and strict projection check a column inherited unchanged on the root it was
+  written for (`DtoDefinition.columnRoots`, found from the collection order: the
+  base's markers come first), and `vars` on the subclass root. `base` sits in `DtoBaseOptions`, outside `DtoOptions`,
   and `defineDto()`/`defineView()` have a base overload and a plain one: a
   function forwarding generic `DtoOptions` must resolve to a base class with
   statically known members, which a conditional over an unresolved type
