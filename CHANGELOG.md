@@ -43,8 +43,12 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   `Patient.name.first().family | Medication.code.text`, which threw
   `unknown-element`. It now refuses an element that only a subtype has: write
   `Patient.name` or `ofType(Patient).name` instead of `name` on a `Resource`
-  DTO. On a datatype or backbone root, whose JSON names no type, it now applies
-  every rule, such as `unknown-element` and `singleton-required`.
+  DTO. The same holds for the body of an expression function a column calls,
+  which `analyzeDto()` does not report: call it as `Patient.f()`, declare its
+  input type, or start its body with `Patient`. On a datatype, primitive, or
+  backbone root, whose JSON names no type, it now applies every rule, such as
+  `unknown-element`, `operand-type`, and `singleton-required`. `%resource` and
+  `%rootResource` keep the type of the data.
 - **Breaking:** the analyzer and the TypeScript inference type what
   `extension(url)` returns as `Extension` items, as `extension.where(url = ...)`
   already was. `fhirpath-check`, the ESLint rule, `analyzeExpression()`,

@@ -48,7 +48,7 @@ export function assertStrictExpression(
     return details.result
   })
 
-  const analyzerRoot = runtimeRoot(root, model, inputType)
+  const analyzerRoot = inputType === varsType ? varsRoot : runtimeRoot(root, model, inputType)
   const details = analyzeRuntimeAstDetailed(ast, analyzerOptions(options, variables), analyzerRoot)
   findings.push(
     ...details.diagnostics.filter(diagnostic => diagnostic.severity === 'error').map(diagnostic => ({ diagnostic }))
