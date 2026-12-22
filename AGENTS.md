@@ -744,7 +744,7 @@ engine is in the output.
   declared result stays a documented difference.
 - An empty focus runs the first declaration of a name, whatever the static
   types select, so `host()` also compiles a call only when the call's types
-  cover what that declaration yields on an empty focus (`typesOnEmptyFocus`).
+  cover what the same call yields after `{}`, which the analyzer reads the same way.
   What it yields on its own root is too wide: a call is typed from its focus,
   so `gender.label()` is a `code` where the first `label` reads a `string`.
 - The engine runs a called column with the caller's `%context`, `%resource`,

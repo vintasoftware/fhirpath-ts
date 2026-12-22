@@ -118,6 +118,10 @@ export function applyResultRule(
 ): StaticStateLike {
   switch (rule.kind) {
     case 'fixed':
+      // A function that selects from under the input finds nothing under an empty one.
+      if (rule.ordered === 'input' && input.types?.length === 0) {
+        return singleState([])
+      }
       return {
         types: rule.types === undefined ? undefined : [...rule.types],
         single: rule.single,

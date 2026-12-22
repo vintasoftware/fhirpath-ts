@@ -1785,18 +1785,37 @@ describe('classes the compiler refuses', () => {
     const pair = both(lib => {
       const fp = new lib.FhirPathEngine({ model: lib.r4Model })
       class CodingDto extends fp.defineDto('Coding') {
-        label = this.column('display')
+        clean = this.column('$this.display')
+      }
+      const coded = fp.register(CodingDto)
+      class ConceptDto extends coded.defineDto('CodeableConcept') {
+        path = this.column('text')
+        self = this.column('$this.text')
+        called = this.column('(text | coding.clean()).first()')
+        extended = this.column("extension('u').value.ofType(string)")
       }
       class TextDto extends fp.defineDto('string') {
-        label = this.column('$this')
+        path = this.column('$this')
+        self = this.column('$this')
+        called = this.column('$this')
+        extended = this.column('$this')
       }
-      class Row extends fp.register(CodingDto, TextDto).defineView('Patient') {
-        gender = this.column('gender.label()')
-        code = this.column('gender.label().ofType(code)', { collection: true })
+      class Row extends coded.register(ConceptDto, TextDto).defineView('Patient') {
+        path = this.column('gender.path()')
+        self = this.column('gender.self()')
+        called = this.column('gender.called()')
+        extended = this.column('gender.extended()')
+        code = this.column('gender.path().ofType(code)', { collection: true })
       }
-      return { CodingDto, TextDto, Row }
+      return { CodingDto, ConceptDto, TextDto, Row }
     })
-    expect(outcome(pair.precompiled.Row, amy)).toMatchObject({ gender: 'female', code: ['female'] })
+    expect(outcome(pair.precompiled.Row, amy)).toEqual({
+      path: 'female',
+      self: 'female',
+      called: 'female',
+      extended: 'female',
+      code: ['female'],
+    })
     for (const input of [amy, sparse]) {
       expect(outcome(pair.precompiled.Row, input)).toEqual(outcome(pair.engine.Row, input))
     }

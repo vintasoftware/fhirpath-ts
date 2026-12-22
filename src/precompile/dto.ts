@@ -405,18 +405,6 @@ export class DtoCompiler {
     return this.analyze(origin.dto).get(origin.column)
   }
 
-  /** What a column yields on an empty focus: its body read after `{}`, in its own class's context. */
-  private typesOnEmptyFocus(origin: { dto: DtoClass; column: string }): string[] | undefined {
-    const analyzed = this.analyzedColumn(origin)
-    if (analyzed?.ast === undefined) {
-      return undefined
-    }
-    const { ast, expression } = analyzed
-    const { span } = ast
-    return analyzeAstStates({ kind: 'dot', left: { kind: 'null', span }, right: ast, span }, expression.options).result
-      .types
-  }
-
   /**
    * An expression's analysis options with the types JSON values have at run
    * time: a `callerEnv` or `envTypes` primitive declaration becomes the System
@@ -651,6 +639,12 @@ export class DtoCompiler {
     // declaration, so the call's types must cover what that one yields there.
     const typed = states.result.types
     const covered = new Set(typed === undefined ? [] : possible(typed))
+    /** What the call yields on an empty focus, which runs the name's first declaration: the same call after `{}`. */
+    const onEmptyFocus = (): string[] | undefined => {
+      const { span } = node
+      const call: AstNode = { kind: 'dot', left: { kind: 'null', span }, right: node, span }
+      return analyzeAstStates(call, current.expression.options).result.types
+    }
     const reference = (index: number): HostCall => {
       const candidate = candidates[index] as SingleCustomFunction
       if (isNative(candidate)) {
@@ -659,29 +653,6 @@ export class DtoCompiler {
       const origin = columnOrigin(candidate)
       if (origin === undefined) {
         throw new Unsupported(`'${node.name}()', an expression-defined function that is not a DTO column`, node.span)
-      }
-      if (typed !== undefined && (index !== chosen || candidate.signature?.result !== undefined)) {
-        // A criteria yields the Boolean the engine makes of its body.
-        const yielded =
-          candidate.criteria === true
-            ? [SYSTEM_BOOLEAN]
-            : index === chosen
-              ? this.analyzedColumn(origin)?.result.types
-              : this.typesOnEmptyFocus(origin)
-        const outside =
-          yielded === undefined
-            ? 'a value of unknown type'
-            : index === chosen
-              ? undefined
-              : possible(yielded).find(type => !covered.has(type))
-        if (outside !== undefined) {
-          throw new Unsupported(
-            index === chosen
-              ? `'${node.name}()', a column declared as ${describeTypes(typed)} whose expression yields ${outside}`
-              : `'${node.name}()' as ${describeTypes(typed)}: an empty focus runs the name's first declaration, which yields ${outside}`,
-            node.span
-          )
-        }
       }
       const use = this.contextUse(origin)
       // The engine keeps the functions that are running, and throws at a call
@@ -699,6 +670,29 @@ export class DtoCompiler {
           `'${node.name}()', a column that reads %${read}, a var its DTO binds only when it projects`,
           node.span
         )
+      }
+      if (typed !== undefined && (index !== chosen || candidate.signature?.result !== undefined)) {
+        // A criteria yields the Boolean the engine makes of its body.
+        const yielded =
+          candidate.criteria === true
+            ? [SYSTEM_BOOLEAN]
+            : index === chosen
+              ? this.analyzedColumn(origin)?.result.types
+              : onEmptyFocus()
+        const outside =
+          yielded === undefined
+            ? 'a value of unknown type'
+            : index === chosen
+              ? undefined
+              : possible(yielded).find(type => !covered.has(type))
+        if (outside !== undefined) {
+          throw new Unsupported(
+            index === chosen
+              ? `'${node.name}()', a column declared as ${describeTypes(typed)} whose expression yields ${outside}`
+              : `'${node.name}()' as ${describeTypes(typed)}: an empty focus runs the name's first declaration, which yields ${outside}`,
+            node.span
+          )
+        }
       }
       if (origin.dto === cls) {
         return { kind: 'column', fn: `$.s()${property(origin.column)}` }

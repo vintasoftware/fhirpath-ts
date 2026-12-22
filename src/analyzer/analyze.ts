@@ -1167,7 +1167,7 @@ class Analyzer {
               : []
           )
     return {
-      types: [...new Set(running.length > 0 ? running : types)],
+      types: [...new Set(running.length > 0 || focus?.length === 0 ? running : types)],
       single: callInput.single,
       ordered: callInput.ordered,
       ...(callInput.targets !== undefined && { targets: callInput.targets }),
@@ -1309,13 +1309,13 @@ class Analyzer {
   }
 
   /**
-   * Selects a host declaration from the focus. One match keeps its full
-   * signature. Several matches are merged conservatively. No match merges their
+   * Selects a host declaration from the focus. An empty focus runs the first
+   * one, as `resolveByInput` does. One match keeps its full signature. Several matches are merged conservatively. No match merges their
    * input types so `checkCallInput` can report one error.
    */
   private declarationFor(name: string, input: StaticState): ResolvedDeclaration | undefined {
     const candidates = this.customFunctions.get(name)
-    if (candidates === undefined || candidates.length <= 1) {
+    if (candidates === undefined || candidates.length <= 1 || input.types?.length === 0) {
       return candidates?.[0]
     }
     if (this.runtime && (input.exactTypes !== undefined || this.model === undefined)) {
