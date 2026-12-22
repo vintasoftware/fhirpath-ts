@@ -56,6 +56,11 @@ const CALENDAR_UNITS: Readonly<Record<string, CalendarUnit>> = {
 
 const CALENDAR_UNIT_ENTRIES = Object.entries(CALENDAR_UNITS)
 
+/** Calendar duration words, singular and plural, usable in quantity literals such as `4 days` (spec "Time-valued Quantities"). */
+export const CALENDAR_DURATION_UNITS: ReadonlySet<string> = new Set(
+  CALENDAR_UNIT_ENTRIES.flatMap(([singular, unit]) => [singular, unit.plural])
+)
+
 /** Plural keyword → singular (`years` → `year`). */
 const SINGULAR_CALENDAR_UNITS: Readonly<Record<string, string>> = Object.fromEntries(
   CALENDAR_UNIT_ENTRIES.map(([singular, unit]) => [unit.plural, singular])
@@ -516,4 +521,27 @@ export function composeUnits(operator: '*' | '/', a: string, b: string): string 
     return '1'
   }
   return b === '1' ? a : `${a}/${b}`
+}
+
+const QUANTITY_STRING = /^([+-]?\d+(?:\.\d+)?)\s*(?:'([^']+)'|([a-zA-Z]+))?$/
+
+/** Parses a FHIRPath quantity string (`"5 'mg'"`, `"4 days"`, `"1.5"`), or returns undefined. */
+export function stringToQuantity(text: string): QuantityValue | undefined {
+  const match = QUANTITY_STRING.exec(text.trim())
+  if (!match) {
+    return undefined
+  }
+  const [, number, ucumUnit, wordUnit] = match
+  const value = Decimal.fromString(number as string)
+  /* v8 ignore next 3 -- the regex guarantees a parseable number */
+  if (!value) {
+    return undefined
+  }
+  if (ucumUnit !== undefined) {
+    return { value, unit: ucumUnit, calendar: false }
+  }
+  if (wordUnit !== undefined) {
+    return CALENDAR_DURATION_UNITS.has(wordUnit) ? { value, unit: wordUnit, calendar: true } : undefined
+  }
+  return { value, unit: '1', calendar: false }
 }

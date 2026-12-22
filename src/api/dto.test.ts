@@ -109,7 +109,7 @@ describe('DTO projection', () => {
     class OrderRow extends r4.defineView('ServiceRequest', {
       env: { tones: [{ code: 'active', tone: 'info' }], label: 'Order' },
       callerEnv: { reports: { type: 'DiagnosticReport', collection: true } },
-      vars: { report: "%reports.where(basedOn.reference = 'ServiceRequest/' + %context.id).first()" },
+      vars: { report: "%reports.where(basedOn.reference contains 'ServiceRequest/' + %context.id).first()" },
     }) {
       reportStatus = this.column('%report.status', { default: 'waiting' })
 
@@ -732,10 +732,10 @@ describe('DTO projection', () => {
     void NoTable
   })
 
-  it("reads a view's lookup tables on every call, since the caller owns them", () => {
-    const labels: Record<string, string> = {}
-    const rows: { code: string; label: string }[] = []
-    const allowed: string[] = []
+  it("copies a view's lookup tables when the class first projects", () => {
+    const labels: Record<string, string> = { final: 'Final' }
+    const rows: { code: string; label: string }[] = [{ code: 'final', label: 'Final' }]
+    const allowed: string[] = ['final']
     class Looked extends r4.defineView('Observation') {
       fromRecord = this.column('status', { choices: labels, default: 'none' })
 
@@ -745,20 +745,14 @@ describe('DTO projection', () => {
 
       text = this.column('code.text')
     }
-    const empty = { fromRecord: 'none', fromTable: 'none', listed: 'none', text: 'Weight' }
-    expect(Looked.from(weighed)).toEqual(empty)
-    labels['final'] = 'Final'
-    rows.push({ code: 'final', label: 'Final' })
-    allowed.push('final')
-    expect(Looked.from(weighed)).toEqual({ fromRecord: 'Final', fromTable: 'Final', listed: 'final', text: 'Weight' })
-    expect(Looked.from([weighed, weighed]).map(row => row.fromTable)).toEqual(['Final', 'Final'])
+    const expected = { fromRecord: 'Final', fromTable: 'Final', listed: 'final', text: 'Weight' }
+    expect(Looked.from(weighed)).toEqual(expected)
+    // Changing the caller's tables after the first projection does not change later ones.
     rows.length = 0
     allowed.length = 0
     delete labels['final']
-    expect(Looked.from(weighed)).toEqual(empty)
-    // The check that a table has the picked field runs on the table as it is now.
-    rows.push({ code: 'final' } as never)
-    expect(() => Looked.from(weighed)).toThrow("column 'fromTable' picks 'label', which no row of its table has")
+    expect(Looked.from(weighed)).toEqual(expected)
+    expect(Looked.from([weighed, weighed]).map(row => row.fromTable)).toEqual(['Final', 'Final'])
   })
 
   it('a fhirType outside the model is a compile error', () => {
@@ -1585,6 +1579,152 @@ describe('analyzeDto', () => {
       ['value', 'column-type', "Column declares type 'decimal', but the expression yields FHIR.string"],
       ['quantity', 'column-type', "Column declares type 'CodeableConcept', but the expression yields FHIR.Quantity"],
     ])
+  })
+
+  // A called column starts with no variables, so a var it reads is undefined at the call.
+  it('reports a call to a column that reads a DTO var once, at the call, for the declaration the focus selects', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class ObservationLabel extends engine.defineDto('Observation', { vars: { st: 'status' } }) {
+      label = this.column('%st')
+      prefixed = this.column("'prefix: ' & label()", { type: 'string' })
+    }
+    const withLabel = engine.register(ObservationLabel)
+    // The same name on Patient reads no var; a Patient focus selects it.
+    class PatientLabel extends withLabel.defineDto('Patient') {
+      label = this.column('gender')
+      viaLabel = this.column('label()')
+    }
+    class Row extends withLabel.register(PatientLabel).defineView('Observation', { vars: { st: 'status' } }) {
+      shown = this.column('subject.resolve().ofType(Patient).viaLabel()')
+      // The row's own %st does not reach the called column.
+      combined = this.column("code.text.combine(prefixed()).join(', ')")
+    }
+    expect(analyzeDto(PatientLabel)).toEqual([])
+    expect(
+      analyzeDto(Row).map(f => [f.member, f.code, f.message, f.expression.slice(f.span.start, f.span.end)])
+    ).toEqual([
+      [
+        'combined',
+        'unknown-variable',
+        "Column 'prefixed()' reads %st, which is undefined where the column runs as a function",
+        'prefixed()',
+      ],
+    ])
+  })
+
+  it('reports a call to a column that reads a callerEnv name the calling class does not declare', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class Region extends engine.defineDto('Patient', { callerEnv: { region: { type: 'string' } } }) {
+      region = this.column('%region', { type: 'string' })
+    }
+    const withRegion = engine.register(Region)
+    class Undeclared extends withRegion.defineView('Patient') {
+      where = this.column('region()')
+    }
+    class Declared extends withRegion.defineView('Patient', { callerEnv: { region: { type: 'string' } } }) {
+      where = this.column('region()')
+    }
+    expect(analyzeDto(Undeclared).map(f => [f.member, f.code, f.message])).toEqual([
+      [
+        'where',
+        'unknown-variable',
+        "Column 'region()' reads %region from its caller's env, which does not declare it; declare 'region' in the calling class's callerEnv or env, or pass it in the call's env",
+      ],
+    ])
+    expect(analyzeDto(Declared)).toEqual([])
+  })
+
+  it('reports a called column name at the call only when the column declares it as a var or a callerEnv name', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class Label extends engine.defineDto('Observation', {
+      vars: { '%st': 'status' },
+      callerEnv: { region: { type: 'string' } },
+    }) {
+      label = this.column('%st')
+      region = this.column('%region', { type: 'string' })
+      position = this.column('%rowIndex', { type: 'integer' })
+      typo = this.column('%regoin')
+    }
+    const withLabel = engine.register(Label)
+    class Row extends withLabel.defineView('Observation') {
+      label = this.column('label()')
+      typo = this.column('typo()')
+      // A calling class's row binds %rowIndex.
+      position = this.column('position()')
+    }
+    // A var key with its `%` names the same var; the typo is Label's own error.
+    expect(analyzeDto(Label).map(f => [f.member, f.message])).toEqual([
+      ['typo', 'Undefined environment variable %regoin'],
+    ])
+    expect(analyzeDto(Row).map(f => [f.member, f.message])).toEqual([
+      ['label', "Column 'label()' reads %st, which is undefined where the column runs as a function"],
+    ])
+    // A caller that is an expression, not a class, gets the same report with the call's own fix.
+    expect(
+      analyzeExpression('region()', { inputType: 'Observation', functions: withLabel.defaults.functions ?? {} }).map(
+        f => f.message
+      )
+    ).toEqual([
+      "Column 'region()' reads %region from its caller's env, which does not declare it; declare 'region' in the calling class's callerEnv or env, or pass it in the call's env",
+    ])
+    // A row binds %rowIndex; an expression's call binds it only through its env.
+    expect(
+      analyzeExpression('position()', { inputType: 'Observation', functions: withLabel.defaults.functions ?? {} }).map(
+        f => f.message
+      )
+    ).toEqual([
+      "Column 'position()' reads %rowIndex, which a projection row binds; outside a projection, pass 'rowIndex' in the call's env",
+    ])
+    expect(
+      analyzeExpression('position()', {
+        inputType: 'Observation',
+        functions: withLabel.defaults.functions ?? {},
+        env: { rowIndex: 7 },
+      })
+    ).toEqual([])
+  })
+
+  it("reports a call to a column that reads the engine's vars, which a call does not bind", () => {
+    const engine = new FhirPathEngine({ model: r4Model, vars: { ev: 'status' } })
+    class Status extends engine.defineDto('Observation') {
+      status = this.column('%ev')
+      viaCall = this.column('status()')
+    }
+    class Row extends engine.register(Status).defineView('Observation') {
+      shown = this.column('status()')
+    }
+    const message = "Column 'status()' reads %ev, which is undefined where the column runs as a function"
+    expect(analyzeDto(Status).map(f => [f.member, f.message])).toEqual([['viaCall', message]])
+    expect(analyzeDto(Row).map(f => [f.member, f.message])).toEqual([['shown', message]])
+    // Strict evaluation reports the call before it evaluates.
+    expect(() => Row.from(weighed, { strict: true })).toThrow(
+      "Custom function 'status': Undefined environment variable %ev"
+    )
+    expect(() => Row.from(weighed)).toThrow('Undefined environment variable %ev')
+  })
+
+  it("reports a call to a column that reads a var through the engine's varTypes or a function it calls", () => {
+    const engine = new FhirPathEngine({
+      model: r4Model,
+      varTypes: { pv: { type: 'string' } },
+      functions: { g: { expression: '%dv' } },
+    })
+    // An engine expression function runs with its caller's variables; inside a called column, there are none.
+    class Inner extends engine.defineDto('Observation', { vars: { dv: 'status' } }) {
+      declared = this.column('%pv')
+      viaFunction = this.column('g()')
+    }
+    class Row extends engine.register(Inner).defineView('Observation') {
+      declared = this.column('declared()')
+      viaFunction = this.column('viaFunction()')
+    }
+    expect(analyzeDto(Inner)).toEqual([])
+    expect(analyzeDto(Row).map(f => [f.member, f.message])).toEqual([
+      ['declared', "Column 'declared()' reads %pv, which is undefined where the column runs as a function"],
+      ['viaFunction', "Column 'viaFunction()' reads %dv, which is undefined where the column runs as a function"],
+    ])
+    expect(Inner.from(weighed, { vars: { pv: "'x'" } })).toMatchObject({ declared: 'x', viaFunction: 'final' })
+    expect(() => Row.from(weighed, { vars: { pv: "'x'" } })).toThrow('Undefined environment variable %pv')
   })
 
   it('leaves a column alone when the analyzer cannot see the result type', () => {

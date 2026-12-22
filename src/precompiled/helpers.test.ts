@@ -4,7 +4,9 @@ import { FhirPathEngine } from '../api/engine.ts'
 import { parseFhirJson } from '../api/parse-fhir-json.ts'
 import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
 import { r4Model } from '../r4/index.ts'
+import { Decimal } from '../values/decimal.ts'
 import * as helpers from './helpers.ts'
+import { convertsToQuantity, plainQuantity, toQuantity } from './quantity.ts'
 
 // `src/precompile/precompile.test.ts` compares compiled columns with the engine
 // on data that follows the model. These cases are the ones such data does not
@@ -153,5 +155,25 @@ describe('precompiled helpers', () => {
       valueQuantity: { value },
     } as never)
     expect(helpers.text([value])).toEqual(expected)
+  })
+
+  it('converts quantities and primitives in toQuantity(), convertsToQuantity(), and plainQuantity()', () => {
+    const fromNumber = toQuantity([5])
+    expect(plainQuantity(fromNumber)).toEqual([{ value: 5, unit: '1' }])
+    expect(plainQuantity(toQuantity([Decimal.fromString('2.50')!]))).toEqual([{ value: 2.5, unit: '1' }])
+    expect(plainQuantity(toQuantity([true]))).toEqual([{ value: 1, unit: '1' }])
+    expect(plainQuantity(toQuantity([false]))).toEqual([{ value: 0, unit: '1' }])
+    expect(plainQuantity(toQuantity(["5 'mg'"]))).toEqual([{ value: 5, unit: 'mg' }])
+    expect(plainQuantity(toQuantity(toQuantity(["2 'kg'"]), () => ['g']))).toEqual([{ value: 2000, unit: 'g' }])
+    expect(toQuantity([])).toEqual([])
+    expect(toQuantity([null])).toEqual([])
+    expect(toQuantity(['not a quantity'])).toEqual([])
+    expect(toQuantity([Number.NaN])).toEqual([])
+    expect(convertsToQuantity([])).toEqual([])
+    expect(convertsToQuantity(["5 'kg'"], () => ['g'])).toEqual([true])
+    expect(convertsToQuantity(["5 'kg'"], () => ['m'])).toEqual([false])
+    expect(plainQuantity(['unchanged'])).toEqual(['unchanged'])
+    expect(() => toQuantity([1, 2])).toThrow(FhirPathRuntimeError)
+    expect(() => toQuantity(["5 'kg'"], () => [1])).toThrow(FhirPathTypeError)
   })
 })

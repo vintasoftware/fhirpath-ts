@@ -1,10 +1,10 @@
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { build } from 'vite'
-import { describe, expect, it } from 'vitest'
+import { build, createLogger, createServer, type Plugin, type ViteDevServer } from 'vite'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { precompileDtoModules } from './modules.ts'
 import { precompileDtos, type PrecompileOptions } from './vite.ts'
@@ -98,7 +98,9 @@ function project(files: Record<string, string>): string {
   mkdirSync(join(directory, 'node_modules'), { recursive: true })
   symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
   for (const [name, source] of Object.entries(files)) {
-    writeFileSync(join(directory, name), source)
+    const file = join(directory, name)
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, source)
   }
   return directory
 }
@@ -165,9 +167,65 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     const compiled = await bundle(directory, {}, [
       { find: /^fhirpath-ts$/, replacement: join(source, 'index.ts') },
       { find: /^fhirpath-ts\/r4$/, replacement: join(source, 'r4/index.ts') },
-      { find: /^fhirpath-ts\/precompiled$/, replacement: join(source, 'precompiled/index.ts') },
     ])
     expect(compiled.rows).toMatchObject([{ id: 'amy', name: 'Amy Valerie Shaw' }, { id: 'sparse' }])
+    expect(compiled.code).not.toContain('evaluateNode')
+  })
+
+  it('defaults dtos to **/*.dto.ts with zero options', async () => {
+    const directory = project(FILES)
+    await build({
+      root: directory,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [precompileDtos({ cwd: directory })],
+      build: {
+        lib: { entry: join(directory, 'main.ts'), formats: ['es'], fileName: () => 'bundle.mjs' },
+        outDir: join(directory, 'out'),
+        minify: false,
+      },
+    })
+    const file = join(directory, 'out', 'bundle.mjs')
+    const code = readFileSync(file, 'utf8')
+    const mod = (await import(/* @vite-ignore */ pathToFileURL(file).href)) as { rows(input: unknown[]): unknown }
+    expect(mod.rows(patients)).toMatchObject([{ id: 'amy', name: 'Amy Valerie Shaw' }, { id: 'sparse' }])
+    expect(code).not.toContain('evaluateNode')
+    // Calling precompileDtos() with no arguments at all also uses the default glob.
+    expect(precompileDtos().name).toBe('fhirpath-ts:precompile')
+  })
+
+  it('resolves Vite path aliases and tsconfig paths inside DTO modules', async () => {
+    const directory = project({
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: { baseUrl: '.', paths: { '@lib/*': ['lib/*'] } },
+      }),
+      'lib/constants.ts': "export const OFFICIAL = 'official'\n",
+      'shared/engine.dto.ts': [
+        "import { FhirPathEngine } from 'fhirpath-ts'",
+        "import { r4Model } from 'fhirpath-ts/r4'",
+        "import { OFFICIAL } from '@lib/constants'",
+        '',
+        'export const fp = new FhirPathEngine({ model: r4Model, env: { official: OFFICIAL } })',
+      ].join('\n'),
+      'patient.dto.ts': [
+        "import { fp } from '@/engine.dto.ts'",
+        '',
+        "export class PatientRow extends fp.defineView('Patient') {",
+        "  name = this.column('name.where(use = %official).first().family')",
+        '}',
+      ].join('\n'),
+      'main.ts': [
+        "import { PatientRow } from './patient.dto.ts'",
+        '',
+        'export function rows(patients: unknown[]): unknown[] {',
+        '  return PatientRow.from(patients as never).map(row => ({ ...row }))',
+        '}',
+      ].join('\n'),
+    })
+    const compiled = await bundle(directory, { dtos: '**/*.dto.ts' }, [
+      { find: /^@\//, replacement: `${join(directory, 'shared')}/` },
+    ])
+    expect(compiled.rows).toEqual([{ name: 'Shaw' }, { name: undefined }])
     expect(compiled.code).not.toContain('evaluateNode')
   })
 
@@ -190,6 +248,31 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     const { code, rows } = await bundle(directory, { onUnsupported: 'interpret' })
     expect(code).toContain('evaluateNode')
     expect(rows).toMatchObject([{ id: 'amy', clinic: true }, { id: 'sparse' }])
+  })
+
+  it('builds DTO modules that print while they load, and leave a timer running', async () => {
+    const directory = project({
+      ...FILES,
+      'datatypes.dto.ts': `${ENGINE_MODULE}\nconsole.log('engine ready')`,
+      'patient.dto.ts': `${PATIENT_MODULE}\nif (typeof process === 'object' && process.argv[1]?.includes('worker')) setInterval(() => undefined, 1000)`,
+    })
+    const { rows } = await bundle(directory)
+    expect(rows).toMatchObject([{ id: 'amy' }, { id: 'sparse' }])
+  })
+
+  it('compiles a module once when an alias reaches it through a link', async () => {
+    const directory = project({
+      ...FILES,
+      'packages/dtos/engine.dto.ts': ENGINE_MODULE,
+      'patient.dto.ts': PATIENT_MODULE.replace('./datatypes.dto.ts', '@acme/dtos/engine.dto.ts'),
+      'main.ts': ENTRY.replace('./datatypes.dto.ts', './packages/dtos/engine.dto.ts'),
+    })
+    symlinkSync(join(directory, 'packages'), join(directory, 'node_modules/@acme'), 'dir')
+    const { rows, code } = await bundle(directory, { dtos: '**/*.dto.ts' }, [
+      { find: /^@acme\//, replacement: `${join(directory, 'node_modules/@acme')}/` },
+    ])
+    expect(rows).toMatchObject([{ id: 'amy' }, { id: 'sparse' }])
+    expect(code).not.toContain('evaluateNode')
   })
 
   it('fails the build when the patterns match no DTO class', async () => {
@@ -338,6 +421,19 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     await expect(plugin.resolveId.call(context, 'fhirpath-ts', undefined)).resolves.toBeNull()
   })
 
+  it('does not restart a watching Vitest for new files, such as a coverage report', () => {
+    const listened: string[] = []
+    const server = {
+      config: { configFileDependencies: [] },
+      watcher: { on: (event: string) => listened.push(event) },
+      restart: () => Promise.resolve(),
+    }
+    const plugin = precompileDtos({ tests: true })
+    plugin.configResolved.handler({ command: 'serve' })
+    plugin.configureServer(server)
+    expect(listened).toEqual([])
+  })
+
   it('names a class it cannot compile as a whole', async () => {
     const directory = project({
       ...FILES,
@@ -366,7 +462,7 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     }
   }
 
-  it('reads a module id that carries a query, and leaves an import it cannot resolve to the bundler', async () => {
+  it('reads a module id that carries a query, and resolves engine imports to the internal runtime', async () => {
     const directory = project(FILES)
     const plugin = precompileDtos({ dtos: '*.dto.ts', cwd: directory })
     const { context } = hooks(null)
@@ -375,12 +471,12 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     expect(plugin.transform.call(context, 'export {}', `${file}?v=1`)?.code).toContain(
       '$fp_defineCompiled(PatientRow, '
     )
-    await expect(plugin.resolveId.call(context, 'fhirpath-ts', `${file}?v=1`)).resolves.toBeNull()
+    const expectedRuntime = resolve(import.meta.dirname, '../precompiled/index.ts')
+    await expect(plugin.resolveId.call(context, 'fhirpath-ts', `${file}?v=1`)).resolves.toBe(expectedRuntime)
+    await expect(plugin.resolveId.call(context, 'fhirpath-ts/r4', file)).resolves.toBe(expectedRuntime)
+    await expect(plugin.resolveId.call(context, 'virtual:fhirpath-ts/precompiled', file)).resolves.toBe(expectedRuntime)
     await expect(plugin.resolveId.call(context, './datatypes.dto.ts', file)).resolves.toBeNull()
     await expect(plugin.resolveId.call(context, '/absolute/other.ts', file)).resolves.toBeNull()
-
-    const found = hooks({ id: '/resolved/precompiled.js' })
-    await expect(plugin.resolveId.call(found.context, 'fhirpath-ts/r4', file)).resolves.toBe('/resolved/precompiled.js')
   })
 
   it('reads the patterns from the working directory by default', () => {
@@ -429,7 +525,7 @@ describe('precompileDtoModules', { timeout: 30_000 }, () => {
     expect(Object.keys(result.modules)).toEqual(result.files)
     expect(result.modules[join(directory, 'main.ts')]).toBe('')
     const appended = result.modules[join(directory, 'patient.dto.ts')] as string
-    expect(appended).toContain('from "fhirpath-ts/precompiled";')
+    expect(appended).toContain('from "virtual:fhirpath-ts/precompiled";')
     expect(appended).toContain('$fp_defineCompiled(PatientRow, $ => {')
     // The inherited `id` column stays with ResourceRow.
     expect(appended).not.toContain('"id"')
@@ -575,5 +671,178 @@ describe('precompileDtoModules', { timeout: 30_000 }, () => {
     const appended = result.modules[join(directory, 'named.dto.ts')] as string
     expect(appended).toContain('$fp_defineCompiled(PatientRow, ')
     expect(appended).toContain('$fp_defineCompiled(Other, ')
+  })
+})
+
+describe('precompileDtos on the development server', { timeout: 60_000 }, () => {
+  let server: ViteDevServer | undefined
+  let log: string[] = []
+
+  beforeEach(() => {
+    // Under Vitest, which also runs a Vite server, the plugin reads `tests` and not `dev`.
+    vi.stubEnv('VITEST', undefined)
+    log = []
+  })
+  afterEach(async () => {
+    vi.unstubAllEnvs()
+    await server?.close()
+    server = undefined
+  })
+
+  async function serve(
+    directory: string,
+    options?: Partial<PrecompileOptions>,
+    plugins: Plugin[] = []
+  ): Promise<ViteDevServer> {
+    const record = (message: string): void => void log.push(message)
+    server = await createServer({
+      root: directory,
+      configFile: false,
+      customLogger: { ...createLogger('silent'), error: record, warn: record },
+      appType: 'custom',
+      server: { middlewareMode: true, ws: false },
+      plugins: [precompileDtos({ dtos: '*.dto.ts', cwd: directory, ...options }), ...plugins],
+    })
+    return server
+  }
+
+  /** Waits until the watcher reports new files: one added while it still reads the project is not a change. */
+  async function watching(from: ViteDevServer, directory: string): Promise<void> {
+    let added = false
+    from.watcher.once('add', () => (added = true))
+    let probes = 0
+    await vi.waitFor(
+      () => {
+        writeFileSync(join(directory, `probe-${probes++}.txt`), '')
+        expect(added).toBe(true)
+      },
+      { timeout: 10_000, interval: 100 }
+    )
+  }
+
+  /** The source of a module as the browser gets it. */
+  async function served(from: ViteDevServer, name: string): Promise<string> {
+    return (await from.environments.client.transformRequest(`/${name}`))?.code ?? ''
+  }
+
+  it('serves the browser the columns of a build, and renders on the server with the engine', async () => {
+    const dev = await serve(project(FILES))
+    const patient = await served(dev, 'patient.dto.ts')
+    expect(patient).toMatch(/import \{.*\} from "[^"]*\/precompiled\/index\.ts"/)
+    expect(patient).toContain('$fp_defineCompiled(PatientRow, ')
+    expect(await served(dev, 'datatypes.dto.ts')).toMatch(
+      /import \{ FhirPathEngine \} from "[^"]*\/precompiled\/index\.ts"/
+    )
+
+    const module = (await dev.ssrLoadModule('/main.ts')) as { rows(input: unknown[]): unknown }
+    expect(module.rows(patients)).toMatchObject([{ id: 'amy', name: 'Amy Valerie Shaw' }, { id: 'sparse' }])
+    const { fp } = (await dev.ssrLoadModule('/datatypes.dto.ts')) as {
+      fp: { first(path: string, input: object): unknown }
+    }
+    expect(fp.first('id', { id: 'amy' })).toBe('amy')
+    expect(dev.config.optimizeDeps.exclude).toContain('fhirpath-ts')
+  })
+
+  it('restarts when a DTO module, a module it imports, or a new DTO module changes', async () => {
+    const directory = project({
+      ...FILES,
+      'paths.ts': "export const LOUD = 'id.shout()' as const",
+      'patient.dto.ts': `import { LOUD } from './paths.ts'\n${PATIENT_MODULE.replace("'name.family.first().shout()'", 'LOUD')}`,
+    })
+    const dev = await serve(directory)
+    const compiles = async (name: string, text: string): Promise<void> => {
+      await vi.waitFor(async () => expect(await served(dev, name)).toContain(text), { timeout: 15_000, interval: 100 })
+    }
+    expect(await served(dev, 'patient.dto.ts')).not.toContain('"gender"')
+
+    writeFileSync(join(directory, 'paths.ts'), "export const LOUD = 'gender.shout()' as const")
+    await compiles('patient.dto.ts', '"gender"')
+    writeFileSync(
+      join(directory, 'patient.dto.ts'),
+      PATIENT_MODULE.replace('name.family.first().shout()', 'language.shout()')
+    )
+    await compiles('patient.dto.ts', '"language"')
+    writeFileSync(join(directory, 'aliases.dto.ts'), ALIAS_MODULE)
+    await compiles('aliases.dto.ts', '$fp_defineCompiled(LegacyPatientRow, ')
+  })
+
+  it('keeps the running server while a changed DTO module does not compile', async () => {
+    const directory = project(FILES)
+    const dev = await serve(directory)
+    writeFileSync(join(directory, 'patient.dto.ts'), PATIENT_MODULE.replace("'%clinic'", "'today()'"))
+    await vi.waitFor(() => expect(log.join('\n')).toContain('the compiler does not translate today()'), 15_000)
+    await expect(served(dev, 'patient.dto.ts')).rejects.toThrow('patient.dto.ts changed after the DTO columns were')
+
+    writeFileSync(join(directory, 'patient.dto.ts'), PATIENT_MODULE.replace("'%clinic'", "'gender'"))
+    await vi.waitFor(async () => expect(await served(dev, 'patient.dto.ts')).toContain('"gender"'), 15_000)
+  })
+
+  it('picks up a new DTO module that does not compile at first', async () => {
+    const directory = project(FILES)
+    const dev = await serve(directory)
+    await watching(dev, directory)
+    const file = join(directory, 'aliases.dto.ts')
+    const source =
+      "import { fp } from './datatypes.dto.ts'\nexport class NewRow extends fp.defineView('Patient') { id = this.column('idd') }"
+    writeFileSync(file, source)
+    await vi.waitFor(() => expect(log.join('\n')).toContain("'idd' is not defined"), 15_000)
+    writeFileSync(file, source.replace("'idd'", "'id'"))
+    await vi.waitFor(async () => expect(await served(dev, 'aliases.dto.ts')).toContain('$fp_defineCompiled(NewRow, '), {
+      timeout: 15_000,
+      interval: 100,
+    })
+  })
+
+  it.each(['configResolved', 'buildStart'] as const)(
+    'serves DTO modules that import a file another plugin writes in %s',
+    async hook => {
+      const directory = project({
+        ...FILES,
+        'patient.dto.ts': `import { LOUD } from './paths.ts'\n${PATIENT_MODULE.replace("'name.family.first().shout()'", 'LOUD')}`,
+      })
+      const generate = (): void => {
+        writeFileSync(join(directory, 'paths.ts'), "export const LOUD = 'id.shout()' as const")
+      }
+      // A fresh clone has no file yet. A plugin that writes it later than this one compiles needs it from an earlier run.
+      if (hook === 'buildStart') {
+        generate()
+      }
+      const dev = await serve(directory, {}, [{ name: 'generator', [hook]: generate }])
+      expect(await served(dev, 'patient.dto.ts')).toContain('$fp_defineCompiled(PatientRow, ')
+    }
+  )
+
+  it('refuses to serve a DTO module with columns compiled from an older version of a file', async () => {
+    const directory = project({
+      ...FILES,
+      'paths.ts': "export const LOUD = 'id.shout()' as const",
+      'patient.dto.ts': `import { LOUD } from './paths.ts'\n${PATIENT_MODULE.replace("'name.family.first().shout()'", 'LOUD')}`,
+    })
+    const dev = await serve(directory)
+    // As when `server.hmr` is false, or the change came while a restart had already read the file.
+    await dev.watcher.close()
+    writeFileSync(join(directory, 'paths.ts'), "export const LOUD = 'gender.shout()' as const")
+    await expect(served(dev, 'patient.dto.ts')).rejects.toThrow('paths.ts changed after the DTO columns were compiled')
+  })
+
+  it('does not start on a DTO module that cannot be imported, and names it', async () => {
+    const directory = project({ ...FILES, 'patient.dto.ts': "throw new Error('no clinic configured')" })
+    await expect(serve(directory)).rejects.toThrow(
+      /the DTO modules cannot be read:[^]*patient\.dto\.ts[^]*no clinic configured/
+    )
+  })
+
+  it("warns and keeps the engine with onUnsupported: 'interpret'", async () => {
+    const directory = project({ ...FILES, 'patient.dto.ts': PATIENT_MODULE.replace("'%clinic'", "'today()'") })
+    const dev = await serve(directory, { onUnsupported: 'interpret' })
+    expect(log).toEqual([expect.stringContaining('Every DTO module stays on the engine.')])
+    expect(await served(dev, 'patient.dto.ts')).not.toContain('defineCompiled')
+  })
+
+  it('applies unless `dev` is false, and not to the preview server', () => {
+    expect(precompileDtos().apply({}, { command: 'serve' })).toBe(true)
+    expect(precompileDtos().apply({}, { command: 'serve', isPreview: true })).toBe(false)
+    expect(precompileDtos({ dev: false }).apply({}, { command: 'serve' })).toBe(false)
+    expect(precompileDtos({ dev: false }).apply({}, { command: 'build' })).toBe(true)
   })
 })

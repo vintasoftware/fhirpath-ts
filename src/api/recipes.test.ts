@@ -281,7 +281,7 @@ describe('README usage recipes', () => {
       {
         env: { reports },
         envTypes: { reports: { type: 'DiagnosticReport', collection: true } },
-        vars: { report: "%reports.where(basedOn.reference = 'ServiceRequest/' + %context.id).first()" },
+        vars: { report: "%reports.where(basedOn.reference contains 'ServiceRequest/' + %context.id).first()" },
         varTypes: { report: { type: 'DiagnosticReport' } },
       }
     )

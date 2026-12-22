@@ -47,23 +47,3 @@ export const KEYWORDS: ReadonlySet<string> = new Set([
 ])
 
 export const SPECIAL_VARIABLES: ReadonlySet<string> = new Set(['$this', '$index', '$total'])
-
-/** Calendar duration units usable in quantity literals, e.g. `4 days` (spec "Time-valued Quantities"). */
-export const CALENDAR_DURATION_UNITS: ReadonlySet<string> = new Set([
-  'year',
-  'years',
-  'month',
-  'months',
-  'week',
-  'weeks',
-  'day',
-  'days',
-  'hour',
-  'hours',
-  'minute',
-  'minutes',
-  'second',
-  'seconds',
-  'millisecond',
-  'milliseconds',
-])

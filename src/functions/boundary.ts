@@ -1,6 +1,6 @@
 import { FhirPathTypeError } from '../errors.ts'
 import { singleton } from '../values/collection.ts'
-import { daysInMonth, Temporal } from '../values/datetime.ts'
+import { daysInMonth, rebuildTemporal, Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
 import { withCalendarWord } from '../values/quantity.ts'
 import {
@@ -98,7 +98,7 @@ function temporalBoundary(value: Temporal, edge: Edge, targetDigits: number | un
     timezoneOffsetMinutes = undefined
   }
   const kind = value.kind === 'dateTime' && hour === undefined ? 'date' : value.kind
-  return Temporal.fromFields(kind, {
+  return rebuildTemporal(value, kind, {
     year,
     month,
     day,
@@ -107,7 +107,6 @@ function temporalBoundary(value: Temporal, edge: Edge, targetDigits: number | un
     second,
     fraction,
     timezoneOffsetMinutes,
-    zeroOffset: value.zeroOffset,
   })
 }
 

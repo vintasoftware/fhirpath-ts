@@ -3,18 +3,29 @@ import { createCachedCompiler } from '../api/compile.ts'
 import { columnFunctionTable, type ColumnSpec, type DtoClass, type DtoDefinition, dtoDefinition } from '../api/dto.ts'
 import { bareEnvironmentName } from '../engine/context.ts'
 import type { ModelProvider } from '../model/provider.ts'
+import type { AstNode } from '../parser/ast.ts'
+import { parse } from '../parser/parser.ts'
 import type { FhirpathTypeDeclarations } from '../typed/infer.ts'
 import { valueKindOfTypeName } from '../values/type-compat.ts'
 import {
+  analyzeAstStates,
   analyzeExpressionDetailed,
   type AnalyzeOptions,
   type AnalyzerDiagnostic,
   type DeclaredFunction,
   type DeclaredVariable,
   type EvaluationValueOption,
+  type NodeStates,
+  type StaticState,
   withoutEvaluationValues,
 } from './analyze.ts'
-import { analyzerEnvironmentVariables, analyzerVariables, PROJECT_ROW_VARIABLES } from './declarations.ts'
+import {
+  analyzerEnvironmentVariables,
+  analyzerVariables,
+  PROJECT_ROW_VARIABLES,
+  varDeclaration,
+  varDeclarations,
+} from './declarations.ts'
 
 /** One `analyzeDto` finding: an analyzer diagnostic plus the class member it came from. */
 export interface DtoDiagnostic extends AnalyzerDiagnostic {
@@ -79,7 +90,7 @@ function contextOf(engine: AnalyzedContext, options: AnalyzeOptions): AnalyzeOpt
     functions: { ...functions, ...caller.functions },
     variables: {
       ...analyzerEnvironmentVariables(env, envTypes, activeModel),
-      ...analyzerVariables(vars, varTypes),
+      ...varDeclarations(analyzerVariables(vars, varTypes)),
       ...caller.variables,
     },
   }
@@ -107,26 +118,47 @@ export function analyzeEngineDtos(
  */
 export function analyzeDto(dto: DtoClass, options?: AnalyzeDtoOptions): DtoDiagnostic[] {
   const diagnostics: DtoDiagnostic[] = []
-  forEachDtoExpression(dto, options, ({ member, expression, column, options: perExpression }) => {
-    const { diagnostics: found, result } = analyzeExpressionDetailed(expression, perExpression)
+  forEachDtoExpression(dto, options, dtoExpression => {
+    const { diagnostics: found, result } = checkDtoExpression(dtoExpression)
     for (const diagnostic of found) {
-      diagnostics.push({ member, expression, ...diagnostic })
-    }
-    const mismatch = column === undefined ? undefined : declaredTypeMismatch(column, result.types, perExpression)
-    if (mismatch !== undefined) {
-      // The conflicting field declaration is outside the expression, so mark the whole expression.
-      diagnostics.push({
-        member,
-        expression,
-        severity: 'error',
-        code: 'column-type',
-        message: mismatch,
-        span: { start: 0, end: expression.length, line: 1, column: 1 },
-      })
+      diagnostics.push({ member: dtoExpression.member, expression: dtoExpression.expression, ...diagnostic })
     }
     return result
   })
   return diagnostics
+}
+
+/**
+ * What `analyzeDto` finds in one expression of a DTO: the analyzer's
+ * diagnostics, and a declared column type the result contradicts. The
+ * precompiler refuses a member on these same findings, so a build refuses
+ * what `fhirpath-check` reports. The node states come with an expression
+ * that parses.
+ */
+export function checkDtoExpression({ expression, column, options }: DtoExpression): {
+  diagnostics: AnalyzerDiagnostic[]
+  result: StaticState
+  ast?: AstNode
+  states?: Map<AstNode, NodeStates>
+} {
+  let ast: AstNode
+  try {
+    ast = parse(expression)
+  } catch {
+    return analyzeExpressionDetailed(expression, options)
+  }
+  const { diagnostics, result, states } = analyzeAstStates(ast, options)
+  const mismatch = column === undefined ? undefined : declaredTypeMismatch(column, result.types, options)
+  if (mismatch !== undefined) {
+    // The conflicting field declaration is outside the expression, so mark the whole expression.
+    diagnostics.push({
+      severity: 'error',
+      code: 'column-type',
+      message: mismatch,
+      span: { start: 0, end: expression.length, line: 1, column: 1 },
+    })
+  }
+  return { diagnostics, result, ast, states }
 }
 
 /** One expression of a DTO, with everything `analyzeDto` analyzes it with. */
@@ -187,14 +219,14 @@ export function forEachDtoExpression(
       // A var has no declared result to cross-check, but its inferred result is
       // the input state for later vars and columns.
       const result = analyze(`vars.${bareEnvironmentName(name)}`, source)
-      declared[bareEnvironmentName(name)] = {
+      declared[bareEnvironmentName(name)] = varDeclaration({
         ...(result.types !== undefined && { types: result.types }),
         ...(result.single !== undefined && { single: result.single }),
         ...(result.ordered !== undefined && { ordered: result.ordered }),
-      }
+      })
       continue
     }
-    declared[bareEnvironmentName(name)] = {}
+    declared[bareEnvironmentName(name)] = varDeclaration({})
   }
   // An inherited column is checked on the root it was written for; what holds
   // there holds on the subclass, which carries every element of its base.

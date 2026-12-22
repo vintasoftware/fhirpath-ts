@@ -231,6 +231,10 @@ class Compiler {
       }
       const kind = kindOfType(type)
       if (found !== undefined && found !== kind) {
+        if (NUMBERS.has(found) && NUMBERS.has(kind)) {
+          found = 'Decimal'
+          continue
+        }
         return undefined
       }
       found = kind
@@ -366,6 +370,16 @@ class Compiler {
     }
     if (types.length === 0) {
       return { items: '[]' }
+    }
+    if (types.every(type => type === 'System.Quantity')) {
+      if (node.name === 'value') {
+        this.unit.carry()
+        return { items: `${this.unit.helper('nav')}(${this.items(focus, node)}, "value")` }
+      }
+      if (node.name === 'unit') {
+        return { items: `${this.unit.helper('nav')}(${this.items(focus, node)}, "unit")` }
+      }
+      throw new Unsupported(`'${node.name}' on System.Quantity`, node.span)
     }
     if (isTypeIdentifier(node.name)) {
       const matching = types.filter(type => rootTypeMatches(model, type, node.name))
@@ -717,8 +731,20 @@ class Compiler {
         return { items: `${unit.helper('substring')}(${self()}, ${counts.join(', ')})` }
       }
       case 'toString/0':
-        requireInput(kind => PLAIN.has(kind) || kind === 'Empty')
+        requireInput(kind => PLAIN.has(kind) || kind === 'Temporal' || kind === 'Empty')
         return { items: `${unit.helper('text')}(${self()})` }
+      case 'toQuantity/0':
+      case 'toQuantity/1':
+      case 'convertsToQuantity/0':
+      case 'convertsToQuantity/1': {
+        const isSystemQuantity =
+          input.types !== undefined && input.types.length > 0 && input.types.every(type => type === 'System.Quantity')
+        if (!isSystemQuantity && inputKind !== 'Quantity' && inputKind !== 'Empty' && !PLAIN.has(inputKind)) {
+          refuse(`on ${describeKind(inputKind)}`)
+        }
+        const helper = node.name === 'toQuantity' ? 'toQuantity' : 'convertsToQuantity'
+        return { items: `${unit.helper(helper)}(${self()}${arity === 1 ? `, () => ${argumentItems(0)}` : ''})` }
+      }
       case 'extension/1': {
         const primitive = input.types === undefined ? 'a value whose type is unknown' : this.primitive(input.types)
         if (primitive !== undefined) {
@@ -768,9 +794,18 @@ class Compiler {
       subject = kept
     }
     if (host.kind === 'native') {
-      if (inputKind === undefined && input.types?.some(type => type === 'System.Long' || type === 'System.Quantity')) {
+      // The interpreter hands a native function a Long or a System Quantity as
+      // plain values the compiled code does not build; refuse either, as input or argument.
+      const noJsonForm = (types: readonly string[] | undefined): boolean =>
+        types?.some(type => type === 'System.Long' || type === 'System.Quantity') === true
+      if (noJsonForm(input.types)) {
         refuse('on a value with no JSON form')
       }
+      node.args.forEach((argument, index) => {
+        if (noJsonForm(this.state(argument).result.types)) {
+          refuse(`with argument ${index + 1} holding a value with no JSON form`)
+        }
+      })
       // The interpreter gives a native function plain values: a kept decimal as its number.
       const plain = (code: string, types: readonly string[] | undefined): string =>
         unit.carried() && mayBeDecimal(unit.possible, types) ? `${unit.helper('numbers')}(${code})` : code

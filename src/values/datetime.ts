@@ -1,3 +1,6 @@
+/** Written `+00:00` or `-00:00` zero offsets, kept out of Temporal's public API. */
+const zeroOffsets = new WeakMap<Temporal, string>()
+
 export type TemporalKind = 'date' | 'dateTime' | 'time'
 
 export type TemporalPrecision = 'year' | 'month' | 'day' | 'hour' | 'minute' | 'second' | 'millisecond'
@@ -19,8 +22,6 @@ export class Temporal {
   readonly fraction: string | undefined
   /** Offset in minutes; 0 for `Z`; undefined when the literal has no timezone. */
   readonly timezoneOffsetMinutes: number | undefined
-  /** A zero offset as written, `+00:00` or `-00:00`; undefined for `Z`, which is also how a computed zero offset prints. */
-  readonly zeroOffset: string | undefined
 
   private constructor(fields: {
     kind: TemporalKind
@@ -43,7 +44,9 @@ export class Temporal {
     this.second = fields.second
     this.fraction = fields.fraction
     this.timezoneOffsetMinutes = fields.timezoneOffsetMinutes
-    this.zeroOffset = fields.timezoneOffsetMinutes === 0 ? fields.zeroOffset : undefined
+    if (fields.timezoneOffsetMinutes === 0 && fields.zeroOffset !== undefined) {
+      zeroOffsets.set(this, fields.zeroOffset)
+    }
   }
 
   /** Parse the text of a date literal (`2014-01`) or FHIR date value. */
@@ -129,7 +132,6 @@ export class Temporal {
       second?: number | undefined
       fraction?: string | undefined
       timezoneOffsetMinutes?: number | undefined
-      zeroOffset?: string | undefined
     }
   ): Temporal | undefined {
     return Temporal.build(kind, fields)
@@ -222,7 +224,7 @@ export class Temporal {
       second: this.second,
       fraction: this.fraction,
       timezoneOffsetMinutes: this.timezoneOffsetMinutes,
-      zeroOffset: this.zeroOffset,
+      zeroOffset: zeroOffsets.get(this),
     })
   }
 
@@ -252,7 +254,9 @@ export class Temporal {
         }
       }
       if (this.timezoneOffsetMinutes !== undefined) {
-        text += this.zeroOffset ?? formatTimezone(this.timezoneOffsetMinutes)
+        text +=
+          (this.timezoneOffsetMinutes === 0 ? zeroOffsets.get(this) : undefined) ??
+          formatTimezone(this.timezoneOffsetMinutes)
       }
     }
     return text
@@ -262,6 +266,31 @@ export class Temporal {
   toLiteralString(): string {
     return this.kind === 'time' ? `@T${this.toString()}` : `@${this.toString()}`
   }
+}
+
+/** Package-internal rebuild that preserves a parsed `+00:00`/`-00:00` zero offset when the offset stays zero. */
+export function rebuildTemporal(
+  base: Temporal,
+  kind: TemporalKind,
+  fields: {
+    year?: number | undefined
+    month?: number | undefined
+    day?: number | undefined
+    hour?: number | undefined
+    minute?: number | undefined
+    second?: number | undefined
+    fraction?: string | undefined
+    timezoneOffsetMinutes?: number | undefined
+  }
+): Temporal | undefined {
+  const rebuilt = Temporal.fromFields(kind, fields)
+  if (rebuilt !== undefined && rebuilt.timezoneOffsetMinutes === 0) {
+    const written = zeroOffsets.get(base)
+    if (written !== undefined) {
+      zeroOffsets.set(rebuilt, written)
+    }
+  }
+  return rebuilt
 }
 
 const DASH = 45

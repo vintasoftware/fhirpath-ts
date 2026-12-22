@@ -1,12 +1,11 @@
 import type { EvaluationContext } from '../engine/context.ts'
 import { FhirPathTypeError } from '../errors.ts'
-import { CALENDAR_DURATION_UNITS } from '../lexer/tokens.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { singleton, wrapBoolean } from '../values/collection.ts'
 import { Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
 import { LONG_MAX, LONG_MIN } from '../values/numeric.ts'
-import { calendarWordFor, coerceQuantity, convertQuantity } from '../values/quantity.ts'
+import { calendarWordFor, coerceQuantity, convertQuantity, stringToQuantity } from '../values/quantity.ts'
 import {
   isInteger32,
   type QuantityValue,
@@ -294,28 +293,6 @@ conversionPair('Time', item => {
       return undefined
   }
 })
-
-const QUANTITY_STRING = /^([+-]?\d+(?:\.\d+)?)\s*(?:'([^']+)'|([a-zA-Z]+))?$/
-
-function stringToQuantity(text: string): QuantityValue | undefined {
-  const match = QUANTITY_STRING.exec(text.trim())
-  if (!match) {
-    return undefined
-  }
-  const [, number, ucumUnit, wordUnit] = match
-  const value = Decimal.fromString(number as string)
-  /* v8 ignore next 3 -- the regex guarantees a parseable number */
-  if (!value) {
-    return undefined
-  }
-  if (ucumUnit !== undefined) {
-    return { value, unit: ucumUnit, calendar: false }
-  }
-  if (wordUnit !== undefined) {
-    return CALENDAR_DURATION_UNITS.has(wordUnit) ? { value, unit: wordUnit, calendar: true } : undefined
-  }
-  return { value, unit: '1', calendar: false }
-}
 
 function quantityConverter(item: TypedValue): TypedValue | undefined {
   // FHIR Quantity values coerce like they do for operators (incl. the UCUM

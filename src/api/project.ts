@@ -155,44 +155,22 @@ export function planColumns(columns: ProjectionColumns, compile: Compiler): Plan
   return Object.entries(columns).map(([name, column]) => [name, planColumn(name, column, compile)] as const)
 }
 
-/** Whether a column's plan indexes a table its caller owns: a `choices` table or an `enum` list. */
-function indexesCallerTable(column: ProjectionColumn): boolean {
-  return typeof column !== 'string' && 'path' in column && (Array.isArray(column.choices) || column.enum !== undefined)
-}
-
-/** What `planFixedColumns` keeps for a column record: a function that gives the plan for one call. */
-const fixedPlans = new WeakMap<ProjectionColumns, () => PlannedColumns>()
+/** What `planFixedColumns` keeps for a DTO's column record, planned once and reused. */
+const fixedPlans = new WeakMap<ProjectionColumns, PlannedColumns>()
 
 /**
- * `planColumns` for a column record that never changes, such as a DTO
- * definition's: a column is planned on the first call and its plan reused
- * after. A column that indexes a `choices` table or an `enum` list is planned
- * on every call instead, as `planColumns` does, because the caller owns the
- * table and may have changed it. A record a caller passes to `project()` may
- * change between calls, so it is planned with `planColumns` every time.
+ * `planColumns` for a snapshotted column record (a DTO definition): every
+ * column is planned once and reused on subsequent projections. A plain column
+ * record passed to `project()` may change between calls, so it uses
+ * `planColumns` every time.
  */
 export function planFixedColumns(columns: ProjectionColumns, compile: Compiler): PlannedColumns {
   let plan = fixedPlans.get(columns)
   if (plan === undefined) {
-    plan = fixedPlan(columns, compile)
+    plan = planColumns(columns, compile)
     fixedPlans.set(columns, plan)
   }
-  return plan()
-}
-
-function fixedPlan(columns: ProjectionColumns, compile: Compiler): () => PlannedColumns {
-  const entries = Object.entries(columns)
-  const kept = entries.map(([name, column]) =>
-    indexesCallerTable(column) ? undefined : ([name, planColumn(name, column, compile)] as const)
-  )
-  if (kept.every(planned => planned !== undefined)) {
-    return () => kept
-  }
-  return () =>
-    kept.map((planned, index) => {
-      const [name, column] = entries[index] as (typeof entries)[number]
-      return planned ?? ([name, planColumn(name, column, compile)] as const)
-    })
+  return plan
 }
 
 /**

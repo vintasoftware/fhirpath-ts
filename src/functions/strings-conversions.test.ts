@@ -254,6 +254,8 @@ describe('conversions', () => {
     ["'4 days'.toQuantity()", [{ value: 4, unit: 'days' }]],
     ["'10'.toQuantity()", [{ value: 10, unit: '1' }]],
     ["'4 nonsense'.toQuantity()", []],
+    ["'5 toString'.toQuantity()", []],
+    ["'5 constructor'.convertsToQuantity()", [false]],
     ['true.toQuantity()', [{ value: 1, unit: '1' }]],
     ["4.5 'mg'.toQuantity()", [{ value: 4.5, unit: 'mg' }]],
     ["4.5 'mg'.toQuantity('mg')", [{ value: 4.5, unit: 'mg' }]],

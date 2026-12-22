@@ -10,10 +10,10 @@ export type HostValueDeclarations<Values> =
     ? { readonly [Name in keyof Values]: { readonly __value: Values[Name] } }
     : EmptyContextMap
 
-/** Environment names are stored without the optional leading `%`. */
+/** Environment names are stored without their leading `%`s, as `bareEnvironmentName` gives them. */
 export type BareContextName<Name extends PropertyKey> = Name extends string
   ? Name extends `%${infer Bare}`
-    ? Bare
+    ? BareContextName<Bare>
     : Name
   : Name
 

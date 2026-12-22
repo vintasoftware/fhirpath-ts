@@ -1,5 +1,11 @@
 import { FhirPathRuntimeError } from '../errors.ts'
-import { daysInMonth, GREGORIAN_UTC_YEAR_OFFSET, Temporal, type TemporalPrecision } from './datetime.ts'
+import {
+  daysInMonth,
+  GREGORIAN_UTC_YEAR_OFFSET,
+  rebuildTemporal,
+  Temporal,
+  type TemporalPrecision,
+} from './datetime.ts'
 import { normalizeCalendarUnit } from './quantity.ts'
 import type { QuantityValue } from './typed-value.ts'
 
@@ -231,7 +237,7 @@ function rebuild(
     fraction?: string | undefined
   }
 ): Temporal {
-  const rebuilt = Temporal.fromFields(temporal.kind, {
+  const rebuilt = rebuildTemporal(temporal, temporal.kind, {
     year: 'year' in overrides ? overrides.year : temporal.year,
     month: 'month' in overrides ? overrides.month : temporal.month,
     day: 'day' in overrides ? overrides.day : temporal.day,
@@ -240,7 +246,6 @@ function rebuild(
     second: 'second' in overrides ? overrides.second : temporal.second,
     fraction: 'fraction' in overrides ? overrides.fraction : temporal.fraction,
     timezoneOffsetMinutes: temporal.timezoneOffsetMinutes,
-    zeroOffset: temporal.zeroOffset,
   })
   /* v8 ignore next 3 -- arithmetic always produces in-range components */
   if (!rebuilt) {
