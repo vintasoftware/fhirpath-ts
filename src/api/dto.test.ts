@@ -109,7 +109,7 @@ describe('DTO projection', () => {
     class OrderRow extends r4.defineView('ServiceRequest', {
       env: { tones: [{ code: 'active', tone: 'info' }], label: 'Order' },
       callerEnv: { reports: { type: 'DiagnosticReport', collection: true } },
-      vars: { report: "%reports.where(basedOn.reference = 'ServiceRequest/' + %context.id).first()" },
+      vars: { report: "%reports.where(basedOn.reference contains 'ServiceRequest/' + %context.id).first()" },
     }) {
       reportStatus = this.column('%report.status', { default: 'waiting' })
 

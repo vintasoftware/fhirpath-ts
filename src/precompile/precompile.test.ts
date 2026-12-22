@@ -2199,7 +2199,7 @@ describe('the precompiled runtime', () => {
       id = this.column('id')
     }
     expect(() => (Row as unknown as { from: From }).from(amy)).toThrow(
-      "Row has no precompiled columns; add its module to the precompile plugin's 'dtos', or build without the plugin"
+      "Row has no precompiled columns; export it from a module the precompile plugin's 'dtos' match, or build without the plugin"
     )
   })
 

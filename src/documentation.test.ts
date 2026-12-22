@@ -63,7 +63,7 @@ const documentation: readonly DocumentExpectation[] = [
       valid(
         '(%report.effective.ofType(dateTime) | %report.issued).first()',
         '%report.exists()',
-        "%reports.where(basedOn.reference = 'ServiceRequest/' + %context.id).first()"
+        "%reports.where(basedOn.reference contains 'ServiceRequest/' + %context.id).first()"
       ),
       valid('Bundle.entry.resource.ofType(Observation).subject.resolve().name.family'),
       valid('answer.value'),
@@ -149,7 +149,7 @@ const documentation: readonly DocumentExpectation[] = [
       valid('(text | coding.display.first() | coding.first().code).first()'),
       valid('code.displayText()'),
       valid('code.coding.where(system = %system).first().code'),
-      valid("%reports.where(basedOn.reference = 'ServiceRequest/' + %context.id).first()", '%report.status'),
+      valid("%reports.where(basedOn.reference contains 'ServiceRequest/' + %context.id).first()", '%report.status'),
       valid('(effective.ofType(dateTime) | issued).first()', "value.ofType(Quantity).toQuantity('m').value"),
       valid('id', 'meta.lastUpdated', 'clinicalStatus.coding.first().code'),
       valid('%badge', 'code.text'),
@@ -172,7 +172,7 @@ const documentation: readonly DocumentExpectation[] = [
       valid('Patient.name.given'),
       valid(),
       valid('clinicalStatus.coding.first().code', "value.ofType(Quantity) > 140 'mm[Hg]'"),
-      valid("%reports.where(basedOn.reference = 'ServiceRequest/' + %context.id).first()"),
+      valid("%reports.where(basedOn.reference contains 'ServiceRequest/' + %context.id).first()"),
       invalid('Patient', ['unknown-element'], 'name.givenn'),
       invalid('Period', ['operand-type'], '$this is dateTime or $this.toString().exists()'),
       valid('$this is dateTime implies $this.toString().exists()'),

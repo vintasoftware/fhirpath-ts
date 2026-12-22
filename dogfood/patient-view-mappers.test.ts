@@ -241,6 +241,16 @@ describe('mapLabResults', () => {
     expect(rows[0]?.orderedBy).toBe('Dr. Reyes')
   })
 
+  it('joins one report to every order it answers', () => {
+    const basedOn = [{ reference: 'ServiceRequest/sr1' }, { reference: 'ServiceRequest/sr2' }]
+    const rows = mapLabResults(orders, [{ ...flaggedReport, basedOn }])
+    expect(rows.map(row => [row.id, row.statusLabel, row.flagged, row.reportId])).toEqual([
+      ['sr1', 'Critically High', true, 'dr1'],
+      ['sr2', 'Critically High', true, 'dr1'],
+      ['sr3', 'Cancelled', false, null],
+    ])
+  })
+
   it('keys an order without an id by its position among the top-level orders', () => {
     const anonymous = orders.slice(0, 3).map(({ id: _id, ...order }) => order)
     expect(mapLabResults(anonymous, []).map(row => row.id)).toEqual(['0', '1', '2'])

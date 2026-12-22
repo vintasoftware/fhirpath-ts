@@ -342,15 +342,16 @@ export class LabRow extends badgedRow('DiagnosticReport', { vars: { badgeCode: '
 /**
  * The Lab Results view-model row, one per order. `%reports` is the patient's
  * DiagnosticReports, passed per call and typed so every path through them is
- * checked; `%report` is the one whose `basedOn` names the order. `%badgeCode`
+ * checked; `%report` is the first whose `basedOn` names the order, and one report
+ * may name several orders. `%badgeCode`
  * comes from the report when one exists, else the order's own state — a
  * revoked order will never produce results, so it is cancelled rather than
  * waiting.
  */
 export class LabResultRow extends badgedRow('ServiceRequest', {
-  callerEnv: { reports: { type: 'DiagnosticReport' } },
+  callerEnv: { reports: { type: 'DiagnosticReport', collection: true } },
   vars: {
-    report: "%reports.where(basedOn.reference = 'ServiceRequest/' + %context.id).first()",
+    report: "%reports.where(basedOn.reference contains 'ServiceRequest/' + %context.id).first()",
     badgeCode: "iif(%report.exists(), %report.badgeCode(), iif(status = 'revoked', 'cancelled', 'waiting'))",
   },
 }) {

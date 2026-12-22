@@ -10,8 +10,9 @@ choices, and enum columns. It also creates the engine that uses them.
 The `*.dto.ts` suffix lets `fhirpath-check` import the DTO module and check each
 exported class with its engine. The tests:
 
-- run every exported mapper on synthetic FHIR data, with the engine and again
-  with the columns a precompiled build ships (`tests: true` in `vitest.config.ts`);
+- run every exported mapper on synthetic FHIR data, with the engine and, in CI,
+  again with the columns a precompiled build ships (`tests: true` in
+  `vitest.config.ts`);
 - run `fhirpath-check` on this directory and confirm that it finds the engine and
   all 14 exported DTOs.
 

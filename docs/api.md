@@ -1305,7 +1305,7 @@ types the supplied values, and DTO vars carry that type into later columns:
 ```ts
 class LabResultRow extends r4.defineView('ServiceRequest', {
   callerEnv: { reports: { type: 'DiagnosticReport', collection: true } },
-  vars: { report: "%reports.where(basedOn.reference = 'ServiceRequest/' + %context.id).first()" },
+  vars: { report: "%reports.where(basedOn.reference contains 'ServiceRequest/' + %context.id).first()" },
 }) {
   status = this.column('%report.status', { default: 'waiting' }) // string
 }

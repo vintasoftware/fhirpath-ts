@@ -34,10 +34,10 @@ import type {
 // Real-usage module: FHIR-to-view-model mappers from a patient-portal app. It
 // lives here so the high-level API keeps working the way an app uses it — the
 // row shapes are in patient-view.dto.ts beside this file, and these are the
-// functions an app calls. The test beside this file asserts every exported mapper
-// end to end, and runs `fhirpath-check` over this directory's DTOs. Every
-// expression is a DTO column, so the mappers run on compiled columns in a
-// precompiled build (`vitest.config.ts` runs their tests that way too).
+// functions an app calls. `patient-view-mappers.test.ts` asserts every exported
+// mapper end to end, and `patient-view.checks.test.ts` runs `fhirpath-check` over
+// this directory's DTOs. Every expression is a DTO column, so the mappers run on
+// compiled columns in a precompiled build (CI runs their tests that way too).
 
 // --- helpers ---
 

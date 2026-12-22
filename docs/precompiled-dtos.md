@@ -40,25 +40,29 @@ The patterns must match:
 - the module of a factory function that returns such classes.
 
 Every matched module reads the internal runtime in place of the engine, whether
-or not it declares a class. The build reads every module of the project it
-bundles, and fails, naming the file and line, on code that would throw in the
-precompiled build:
+or not it declares a class. That runtime throws on code that needs the engine:
 
-- a class outside `dtos` whose base comes from the matched modules: a
-  precompiled engine's `defineDto()` or `defineView()`, a precompiled class, or
-  a factory that makes one. It has no compiled columns.
-- a class in a matched module whose engine is constructed outside `dtos`;
-- a call to an evaluating method, such as `evaluate()` or `first()`, on a
-  precompiled engine, and `project()` with columns
+- a class outside `dtos` that extends a precompiled engine's `defineDto()` or
+  `defineView()`, or a precompiled class, has no compiled columns and throws
+  when it projects;
+- an evaluating method, such as `evaluate()`, and `project()` with columns throw
+  on a precompiled engine
   ([What a compiled module can use](#what-a-compiled-module-can-use));
-- a `from()` or `project()` option other than `env` and `onRowError`, and an
-  `env` key `%context`, `%resource`, or `%rootResource`.
+- `from()` and `project()` throw on an option other than `env` and `onRowError`,
+  and on an `env` key `%context`, `%resource`, or `%rootResource`;
+- a matched module throws when it loads if the engine of one of its classes is
+  constructed outside `dtos`.
 
-The check follows each name through imports and re-exports as the bundler
-resolves them. It leaves alone a value it cannot follow, such as a function
-parameter, and the runtime still throws for one, naming the class or method.
-Run the project's tests with [`tests: true`](#setup) in CI to cover those and
-the values only a run shows, such as a typed `env` value.
+These errors do not wait for production:
+
+- The development server runs the compiled columns on the same runtime, so each
+  one is thrown where the code runs.
+- A build loads the matched modules on the runtime, and fails if one that is in
+  the bundle throws.
+- A CI run with [`tests: true`](#setup) throws them for the code the tests run.
+
+Code that no page, test, or module load runs is not checked. A development-only
+call to `evaluate()` needs an engine of its own, from a module outside `dtos`.
 
 Each class must be exported from a matched module where it has a name at the
 top level: a class declaration or a variable. A class that a factory function
@@ -71,22 +75,22 @@ from` to avoid the copy.
 The plugin follows the Rollup plugin interface, so Rolldown and Rollup accept
 it too.
 
-The plugin imports the matched modules once per build, in a separate Node
-process, as the [`fhirpath-check` DTO scan](static-checking.md#dto-discovery)
-does, honoring `tsconfig.json` `paths` and Vite's `resolve.alias`. The project
+The plugin imports the matched modules in a separate Node process, as the
+[`fhirpath-check` DTO scan](static-checking.md#dto-discovery) does, honoring
+`tsconfig.json` `paths` and Vite's `resolve.alias`. A build imports them twice,
+on the engine and on the runtime. The development server imports them when it
+starts and again when one of them, or a module they import, changes. The project
 needs `typescript` installed.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `dtos` | `'**/*.dto.ts'` | Glob pattern or patterns of the engine, DTO, and view modules, relative to `cwd`. |
 | `cwd` | the build's working directory | The directory the patterns are relative to. |
-| `onUnsupported` | `'error'` | `'error'` fails the build and names each column that cannot be compiled. `'interpret'` warns and leaves every DTO module on the engine. |
+| `onUnsupported` | `'error'` | `'error'` fails the build, or shows the error on the development server, and names each column that cannot be compiled. `'interpret'` warns and leaves every DTO module on the engine. |
 | `tests` | `false` | Also compile under Vitest, so a test suite runs the columns a production build ships. |
 
-The development server keeps the engine. Tests keep it too unless `tests` is
-set; a CI run with `tests: true` checks the compiled columns against the
-project's own DTO tests, and runs the build's checks on every module the tests
-import.
+Tests keep the engine unless `tests` is set. A CI run with `tests: true` checks
+the compiled columns against the project's own DTO tests.
 
 ## What a compiled module can use
 
@@ -104,8 +108,7 @@ modules use:
   comparison.
 
 Every other engine method, such as `evaluate()` or `first()`, throws a
-`FhirPathTypeError` that names the method, and the build fails on a call to one
-that it can trace to a precompiled engine. Keep code that evaluates expressions
+`FhirPathTypeError` that names the method. Keep code that evaluates expressions
 directly in a module the patterns do not match, with its own engine import.
 That module then carries the engine into the bundle, so the saving applies to
 an application whose browser code reaches FHIRPath only through DTOs.
