@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -8,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 import { analyzeSite } from '../analyzer/index.ts'
 import { r4Model } from '../r4/index.ts'
+import { tempDirectory } from '../testing/temp-directory.ts'
 import { createSiteFinder, createSiteScanner } from './index.ts'
 
 const findExpressionSites = createSiteFinder(ts)
@@ -582,7 +582,7 @@ describe('module options', () => {
   })
 
   it('uses extra package prefixes for type-resolved engines from another module', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-sites-packages-'))
+    const directory = tempDirectory('fhirpath-sites-packages-')
     const packageDirectory = join(directory, 'node_modules', '@acme', 'fhirpath')
     mkdirSync(packageDirectory, { recursive: true })
     writeFileSync(
@@ -619,7 +619,7 @@ describe('module options', () => {
     // Every binding's type is tested for the engine class. A non-empty tuple is
     // a type reference without a symbol, and asking TypeScript for its base
     // types throws; such a binding is never an engine, so it must be skipped.
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-sites-tuple-'))
+    const directory = tempDirectory('fhirpath-sites-tuple-')
     const packageDirectory = join(directory, 'node_modules', '@acme', 'fhirpath')
     mkdirSync(packageDirectory, { recursive: true })
     writeFileSync(
@@ -652,7 +652,7 @@ describe('module options', () => {
   }, 15_000)
 
   it('reads the input type from a typed input argument', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-sites-input-'))
+    const directory = tempDirectory('fhirpath-sites-input-')
     const file = join(directory, 'source.ts')
     const source = [
       'declare class FhirPathEngine {',
@@ -702,7 +702,7 @@ describe('module options', () => {
   }, 15_000)
 
   it('leaves out methods that only another package or the default library declares', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-sites-foreign-method-'))
+    const directory = tempDirectory('fhirpath-sites-foreign-method-')
     const packageDirectory = join(directory, 'node_modules', '@acme', 'browser')
     mkdirSync(packageDirectory, { recursive: true })
     writeFileSync(
@@ -741,7 +741,7 @@ describe('module options', () => {
   }, 15_000)
 
   it('leaves a compiled expression to the site that compiled it', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-sites-compiled-'))
+    const directory = tempDirectory('fhirpath-sites-compiled-')
     const file = join(directory, 'source.ts')
     const source = [
       'declare class FhirPathEngine { evaluate(expression: unknown, input?: unknown): unknown[] }',
@@ -768,7 +768,7 @@ describe('module options', () => {
   }, 15_000)
 
   it('reads the columns of a DTO whose base only the types reveal', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'fhirpath-sites-dto-'))
+    const directory = tempDirectory('fhirpath-sites-dto-')
     const packageDirectory = join(directory, 'node_modules', '@acme', 'fhirpath')
     mkdirSync(packageDirectory, { recursive: true })
     writeFileSync(
