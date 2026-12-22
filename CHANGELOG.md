@@ -19,9 +19,7 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   `onUnsupported: 'interpret'` keeps the engine. The development server runs the
   compiled columns in the browser too, so code that needs the engine throws there
   as it does in production; `dev: false` turns this off. `tests: true` runs them
-  under Vitest. A build also fails when the bundle holds a compiled class whose
-  engine is constructed outside `dtos`.
-  See [Precompiled DTOs](docs/precompiled-dtos.md).
+  under Vitest. See [Precompiled DTOs](docs/precompiled-dtos.md).
 
 ### Changed
 

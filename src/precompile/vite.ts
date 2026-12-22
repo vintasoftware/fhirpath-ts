@@ -16,7 +16,6 @@ import { fileURLToPath } from 'node:url'
 
 import { DEFAULT_DTO_GLOB } from '../cli/dto-check.ts'
 import type { UnsupportedExpression } from './dto.ts'
-import type { LoadError } from './load.ts'
 import { type FileVersion, matchedFiles, type PrecompiledModules, RUNTIME_SPECIFIER } from './modules.ts'
 
 export interface PrecompileOptions {
@@ -93,14 +92,6 @@ export interface PrecompilePlugin {
     id: string,
     options?: { ssr?: boolean }
   ): { code: string; map: null } | null
-  generateBundle(
-    this: PluginContext,
-    options: unknown,
-    bundle: Record<
-      string,
-      { type: string; modules?: Record<string, unknown>; imports?: string[]; dynamicImports?: string[] }
-    >
-  ): void
 }
 
 /** The engine entries a DTO module imports, which a compiled module reads from the precompiled runtime. */
@@ -112,46 +103,29 @@ const RUNTIME_ENTRY = fileURLToPath(
   new URL(import.meta.url.endsWith('.ts') ? '../precompiled/index.ts' : '../precompiled/index.js', import.meta.url)
 )
 
-/** The engine's own module in this package. */
-const ENGINE_ENTRY = fileURLToPath(
-  /* v8 ignore next -- the tests run the source; `pnpm check:package` runs the built plugin */
-  new URL(import.meta.url.endsWith('.ts') ? '../api/engine.ts' : '../api/engine.js', import.meta.url)
-)
-
 /** A module id without the query a bundler may add. */
 function fileOf(id: string): string {
   const query = id.indexOf('?')
   return query === -1 ? id : id.slice(0, query)
 }
 
-/** Runs a script next to this file in a Node process of its own, and reads the JSON it prints. */
-function runScript(
-  name: string,
-  args: readonly string[],
-  cwd: string,
-  aliases: SerializedAlias[],
-  input = ''
-): unknown {
-  // The scripts are in `src` as TypeScript and in `dist` as JavaScript.
+/** Compiles the DTO modules in a Node process of its own, since that runs their module code. */
+function runWorker(cwd: string, patterns: readonly string[], aliases: SerializedAlias[]): PrecompiledModules {
+  // The worker sits next to this file, in `src` as TypeScript and in `dist` as JavaScript.
   /* v8 ignore next -- the tests run the source; `pnpm check:package` runs the built plugin */
-  const file = `${name}.${import.meta.url.endsWith('.ts') ? 'ts' : 'js'}`
-  const { status, stdout, stderr, error } = spawnSync(
-    process.execPath,
-    [fileURLToPath(new URL(file, import.meta.url)), ...args],
-    {
-      cwd,
-      env: aliases.length > 0 ? { ...process.env, FHIRPATH_PRECOMPILE_ALIASES: JSON.stringify(aliases) } : process.env,
-      encoding: 'utf8',
-      input,
-      maxBuffer: 256 * 1024 * 1024,
-    }
-  )
+  const worker = new URL(import.meta.url.endsWith('.ts') ? 'worker.ts' : 'worker.js', import.meta.url)
+  const { status, stdout, stderr, error } = spawnSync(process.execPath, [fileURLToPath(worker), cwd, ...patterns], {
+    cwd,
+    env: aliases.length > 0 ? { ...process.env, FHIRPATH_PRECOMPILE_ALIASES: JSON.stringify(aliases) } : process.env,
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024,
+  })
   if (status !== 0) {
     // What the process printed says which module failed to import, and why.
     throw new Error(`fhirpath-ts precompile: the DTO modules cannot be read:\n${error?.message ?? stderr}`)
   }
   process.stderr.write(stderr)
-  return JSON.parse(stdout)
+  return JSON.parse(stdout) as PrecompiledModules
 }
 
 /** One line per refused expression, with its module's path from `cwd`. */
@@ -217,7 +191,6 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
   let modules = new Map<string, string>()
   let serving = false
   let dependencies: PrecompiledModules['dependencies'] = {}
-  let loadErrors: LoadError[] | undefined
   let serializedAliases: SerializedAlias[] = []
   // What the engine entries resolve to in this build, for a build that aliases them before this plugin sees the import.
   let engineFiles: Promise<Set<string>> | undefined
@@ -241,7 +214,7 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
   // take compiled columns.
   const keepsEngine = (hookOptions: { ssr?: boolean } | undefined): boolean => serving && hookOptions?.ssr === true
   const compile = (warn: (message: string) => void): void => {
-    const result = runScript('worker', [cwd, ...patterns], cwd, serializedAliases) as PrecompiledModules
+    const result = runWorker(cwd, patterns, serializedAliases)
     if (result.classes.length === 0) {
       throw new Error(
         `fhirpath-ts precompile: no DTO class found in ${result.files.length} module(s) matching ${patterns.join(', ')} under ${cwd}. ` +
@@ -259,7 +232,6 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
     modules = new Map(Object.entries(result.modules).map(([file, appendix]) => [realpathSync(file), appendix]))
     dependencies = result.dependencies
     engineFiles = undefined
-    loadErrors = undefined
   }
   return {
     name: 'fhirpath-ts:precompile',
@@ -356,27 +328,6 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
       }
       // Appending keeps every existing position, so the module's source map still holds.
       return appendix === undefined || appendix === '' ? null : { code: code + appendix, map: null }
-    },
-    generateBundle(_options, bundle) {
-      const outputs = Object.values(bundle)
-      const bundled = new Set(outputs.flatMap(output => Object.keys(output.modules ?? {})))
-      const imported = outputs.flatMap(output => [...(output.imports ?? []), ...(output.dynamicImports ?? [])])
-      // A class on an engine that no matched module constructs needs the engine itself, in the bundle or beside it.
-      // An import from outside the bundle may bring it, also through another package.
-      if (!bundled.has(ENGINE_ENTRY) && imported.every(name => name in bundle)) {
-        return
-      }
-      const input = JSON.stringify(Object.fromEntries(modules))
-      loadErrors ??= runScript('load', [], cwd, serializedAliases, input) as LoadError[]
-      // Only a module that reached the bundle fails the build: a pattern may
-      // match one the application never loads, or that the bundler dropped.
-      const errors = loadErrors.filter(error => bundled.has(error.file))
-      if (errors.length > 0) {
-        const lines = errors.map(error => `  ${relative(cwd, error.file)}: ${error.message}`)
-        this.error(
-          `fhirpath-ts precompile: ${errors.length} class(es) throw when the bundle loads:\n${lines.join('\n')}`
-        )
-      }
     },
   }
 }

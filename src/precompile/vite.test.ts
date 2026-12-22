@@ -136,15 +136,6 @@ async function bundle(
 
 // Each test runs a Vite build, and the plugin imports the project's modules in a second process.
 describe('precompileDtos', { timeout: 60_000 }, () => {
-  // Vitest's NODE_ENV would make `import.meta.env.DEV` true in these builds.
-  beforeEach(() => {
-    vi.stubEnv('NODE_ENV', 'production')
-  })
-  afterEach(() => {
-    vi.unstubAllEnvs()
-    vi.unstubAllGlobals()
-  })
-
   it('bundles DTO modules without the engine, and the bundle gives the engine result', async () => {
     const directory = project(FILES)
     const interpreted = await bundle(directory, false)
@@ -259,187 +250,29 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     expect(rows).toMatchObject([{ id: 'amy', clinic: true }, { id: 'sparse' }])
   })
 
-  describe('compiled modules that throw when they load', () => {
-    const OUTSIDE_ENGINE = [
-      "import { FhirPathEngine } from 'fhirpath-ts'",
-      "import { r4Model } from 'fhirpath-ts/r4'",
-      '',
-      'export const fp = new FhirPathEngine({ model: r4Model })',
-      "export const view = () => class Made extends fp.defineView('Patient') { id = this.column('id') }",
-      "export class DeclaredRow extends fp.defineView('Patient') { id = this.column('id') }",
-    ].join('\n')
-    const outside = (name: string): string =>
-      `row.dto.ts: ${name} was precompiled, but its engine was constructed outside the precompiled modules; add the module that calls new FhirPathEngine() to the precompile plugin's 'dtos'`
-
-    it.each([
-      [
-        'a class on an engine from a module outside the patterns',
-        "import { fp } from './engine.ts'\nexport class Row extends fp.defineView('Patient') { id = this.column('id') }",
-        outside('Row'),
-      ],
-      [
-        'a class from a factory outside the patterns, on its own engine',
-        "import { view } from './engine.ts'\nexport const Row = view()",
-        outside('Made'),
-      ],
-      [
-        'another name for a class outside the patterns',
-        "import { DeclaredRow } from './engine.ts'\nexport const Row = DeclaredRow",
-        outside('DeclaredRow'),
-      ],
-    ])('fails the build on %s', async (_, row, message) => {
-      const files = { 'engine.ts': OUTSIDE_ENGINE, 'row.dto.ts': row }
-      const main = "export { Row } from './row.dto.ts'\nexport const rows = () => []"
-      await expect(bundle(project({ ...files, 'main.ts': main }))).rejects.toThrow(
-        `1 class(es) throw when the bundle loads:\n  ${message}`
-      )
-    })
-
-    it.each([
-      ['the engine', { 'engine.ts': OUTSIDE_ENGINE }, './engine.ts'],
-      [
-        'a package that constructs it',
-        {
-          'node_modules/@acme/fhir/package.json': JSON.stringify({
-            name: '@acme/fhir',
-            type: 'module',
-            main: 'index.js',
-          }),
-          'node_modules/@acme/fhir/index.js': [
-            "import { r4 } from 'fhirpath-ts/r4'",
-            "export class DeclaredRow extends r4.defineView('Patient') { id = this.column('id') }",
-          ].join('\n'),
-        },
-        '@acme/fhir',
-      ],
-    ])('fails a build that leaves %s to its host, in every output format', async (_, files, engine) => {
-      const directory = project({
-        ...files,
-        'row.dto.ts': `import { DeclaredRow } from '${engine}'\nexport const Row = DeclaredRow`,
-      })
-      const built = build({
-        root: directory,
-        configFile: false,
-        logLevel: 'silent',
-        plugins: [precompileDtos({ cwd: directory })],
-        build: {
-          lib: { entry: join(directory, 'row.dto.ts'), formats: ['es', 'cjs'] },
-          outDir: join(directory, 'out'),
-          rollupOptions: { external: [/^fhirpath-ts/, /^@acme/] },
-        },
-      })
-      await expect(built).rejects.toThrow(outside('DeclaredRow'))
-    })
-
-    // The engine is in each of these bundles, so the build loads the modules, and none of them throws in the bundle.
-    const SERVER_ROW =
-      "import { fp } from './engine.ts'\nexport class ServerRow extends fp.defineView('Patient') { id = this.column('id') }"
-    it.each([
-      [
-        'the application imports the module in development only',
-        { 'server.dto.ts': SERVER_ROW, 'main.ts': `${ENTRY}\nif (import.meta.env.DEV) void import('./server.dto.ts')` },
-      ],
-      [
-        'the bundler drops the module',
-        {
-          'package.json': JSON.stringify({ type: 'module', sideEffects: false }),
-          'server.dto.ts': SERVER_ROW,
-          'patient.dto.ts': `import { ServerRow } from './server.dto.ts'\n${PATIENT_MODULE}\nexport const server = () => ServerRow`,
-        },
-      ],
-      [
-        'a matched module evaluates on the server only',
-        {
-          'patient.dto.ts': `${PATIENT_MODULE}\nif (typeof window === 'undefined' && !globalThis.isBundle) fp.evaluate('id', {})`,
-        },
-      ],
-      [
-        'a matched module evaluates later, and keeps a timer running',
-        {
-          'patient.dto.ts': `${PATIENT_MODULE}\nif (!globalThis.isBundle) {\n  setImmediate(() => fp.evaluate('id', {}))\n  setInterval(() => undefined, 1000)\n}`,
-        },
-      ],
-    ])('builds when %s', async (_, files) => {
-      const directory = project({ ...FILES, 'engine.ts': OUTSIDE_ENGINE, ...files })
-      const main = join(directory, 'main.ts')
-      writeFileSync(
-        main,
-        `${readFileSync(main, 'utf8')}\nimport { fp as other } from './engine.ts'\nexport const engine = other`
-      )
-      vi.stubGlobal('isBundle', true)
-      const { rows, code } = await bundle(directory)
-      expect(rows).toMatchObject([{ id: 'amy' }, { id: 'sparse' }])
-      expect(code).toContain('evaluateNode')
-    })
-
-    it('builds when an alias reaches the engine module through a link', async () => {
-      const directory = project({
-        ...FILES,
-        'packages/dtos/engine.dto.ts': ENGINE_MODULE,
-        'patient.dto.ts': PATIENT_MODULE.replace('./datatypes.dto.ts', '@acme/dtos/engine.dto.ts'),
-        'main.ts': `${ENTRY.replace('./datatypes.dto.ts', './packages/dtos/engine.dto.ts')}\nexport { r4 } from 'fhirpath-ts/r4'`,
-      })
-      symlinkSync(join(directory, 'packages'), join(directory, 'node_modules/@acme'), 'dir')
-      const { rows, code } = await bundle(directory, { dtos: '**/*.dto.ts' }, [
-        { find: /^@acme\//, replacement: `${join(directory, 'node_modules/@acme')}/` },
-      ])
-      expect(rows).toMatchObject([{ id: 'amy' }, { id: 'sparse' }])
-      expect(code).toContain('evaluateNode')
-    })
-  })
-
-  // Each project runs, so the build must not refuse it: the bundler drops the call, or the value is not what its name suggests.
-  it.each([
-    [
-      'a development branch that evaluates',
-      ["import { fp } from './datatypes.dto.ts'", "if (import.meta.env.DEV) fp.evaluate('id', {})"],
-    ],
-    [
-      'an unused export that evaluates',
-      [
-        "import { fp } from './datatypes.dto.ts'",
-        "const audit = () => fp.evaluate('id', {})",
-        'export type Audit = typeof audit',
-      ],
-    ],
-    ['an option that is undefined', ['PatientRow.from([], { strict: import.meta.env.DEV ? true : undefined })']],
-    [
-      'a loop variable named as the import',
-      [
-        "import { r4 } from 'fhirpath-ts/r4'",
-        "import { fp } from './datatypes.dto.ts'",
-        "for (const fp of [r4]) fp.evaluate('id', {})",
-        'export const engine = fp',
-      ],
-    ],
-    [
-      'a class from a factory outside the patterns, bound in a matched module',
-      ["export { IdRow } from './ids.dto.ts'"],
-    ],
-  ])('builds %s', async (_, lines) => {
+  it('builds DTO modules that print while they load, and leave a timer running', async () => {
     const directory = project({
       ...FILES,
-      'factory.ts': [
-        "import { fp } from './datatypes.dto.ts'",
-        "export const view = (path: string) => class Row extends fp.defineView('Patient') { value = this.column(path as never) }",
-      ].join('\n'),
-      'ids.dto.ts': "import { view } from './factory.ts'\nexport const IdRow = view('id')",
-      'main.ts': [ENTRY, ...lines].join('\n'),
+      'datatypes.dto.ts': `${ENGINE_MODULE}\nconsole.log('engine ready')`,
+      'patient.dto.ts': `${PATIENT_MODULE}\nif (typeof process === 'object' && process.argv[1]?.includes('worker')) setInterval(() => undefined, 1000)`,
     })
     const { rows } = await bundle(directory)
     expect(rows).toMatchObject([{ id: 'amy' }, { id: 'sparse' }])
   })
 
-  it('builds DTO modules that print while they load', async () => {
+  it('compiles a module once when an alias reaches it through a link', async () => {
     const directory = project({
       ...FILES,
-      'datatypes.dto.ts': `${ENGINE_MODULE}\nconsole.log('engine ready')`,
-      // The engine in the bundle makes the build load the modules a second time.
-      'main.ts': `${ENTRY}\nexport { r4 } from 'fhirpath-ts/r4'`,
+      'packages/dtos/engine.dto.ts': ENGINE_MODULE,
+      'patient.dto.ts': PATIENT_MODULE.replace('./datatypes.dto.ts', '@acme/dtos/engine.dto.ts'),
+      'main.ts': ENTRY.replace('./datatypes.dto.ts', './packages/dtos/engine.dto.ts'),
     })
-    const { rows, code } = await bundle(directory)
+    symlinkSync(join(directory, 'packages'), join(directory, 'node_modules/@acme'), 'dir')
+    const { rows, code } = await bundle(directory, { dtos: '**/*.dto.ts' }, [
+      { find: /^@acme\//, replacement: `${join(directory, 'node_modules/@acme')}/` },
+    ])
     expect(rows).toMatchObject([{ id: 'amy' }, { id: 'sparse' }])
-    expect(code).toContain('evaluateNode')
+    expect(code).not.toContain('evaluateNode')
   })
 
   it('fails the build when the patterns match no DTO class', async () => {

@@ -764,14 +764,9 @@ engine is in the output.
   context, never written into the source.
 - What the runtime refuses is found by running it, never by reading source. A
   source check cannot tell which code the bundler drops or which value a name
-  holds, so it fails builds that run.
-- A build may fail only for an error its bundle has. `src/precompile/load.ts`
-  loads the compiled modules on the runtime in a second process and records one
-  refusal, a class whose engine no matched module constructs, against the module
-  that binds the class. Every other error there is ignored: that process is not
-  the browser. `generateBundle` runs it only for a bundle that holds the
-  engine or imports something from outside, which may bring it, and reports only
-  modules in the bundle.
+  holds, so it fails builds that run. Do not load the compiled modules in the build
+  either: Node is not the browser, so its errors are not the bundle's. A module
+  that throws as it loads says why on the first page that loads it.
 - On the development server the plugin compiles once for each start and lets Vite
   restart the server (`configFileDependencies`). Do not recompile inside a
   running server: one change can alter the columns of several modules, in each

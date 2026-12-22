@@ -53,16 +53,12 @@ or not it declares a class. That runtime throws on code that needs the engine:
 - a matched module throws when it loads if the engine of one of its classes is
   constructed outside `dtos`.
 
-These errors are found before production in three ways:
+These errors are found before production in two ways, for the code that runs:
 
 - The development server runs the compiled columns in the browser, so the code
   throws there as it does in production. [`dev: false`](#setup) turns this off.
 - [`tests: true`](#setup) runs them under Vitest. Set it in CI, where it also
   checks the compiled columns against the project's own DTO tests.
-- A build always fails on the last one, for a class in the bundle whose engine is
-  constructed outside `dtos`.
-
-The first two find an error only in code that runs.
 
 Each class must be exported from a matched module where it has a name at the
 top level: a class declaration or a variable. A class that a factory function
@@ -77,9 +73,8 @@ it too.
 
 The plugin imports the matched modules in a separate Node process, as the
 [`fhirpath-check` DTO scan](static-checking.md#dto-discovery) does, honoring
-`tsconfig.json` `paths` and Vite's `resolve.alias`. A build whose output also holds
-the engine, or imports any package, imports them a second time, to find a class whose engine is
-constructed outside `dtos`. The project needs `typescript` installed.
+`tsconfig.json` `paths` and Vite's `resolve.alias`. The project needs `typescript`
+installed.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
