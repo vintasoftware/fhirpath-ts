@@ -769,9 +769,9 @@ engine is in the output.
   loads the compiled modules on the runtime in a second process and records one
   refusal, a class whose engine no matched module constructs, against the module
   that binds the class. Every other error there is ignored: that process is not
-  the browser. `generateBundle` runs it only for a bundle that holds or
-  imports something from outside, which may bring the engine such a class needs,
-  and reports only modules in the bundle.
+  the browser. `generateBundle` runs it only for a bundle that holds the
+  engine or imports something from outside, which may bring it, and reports only
+  modules in the bundle.
 - On the development server the plugin compiles once for each start and lets Vite
   restart the server (`configFileDependencies`). Do not recompile inside a
   running server: one change can alter the columns of several modules, in each

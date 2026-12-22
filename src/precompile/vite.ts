@@ -291,6 +291,10 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
       },
     },
     configureServer(server) {
+      // Under Vitest the modules are read once, when the run starts.
+      if (!serving) {
+        return
+      }
       // One walk once the files settle: a code generator or a branch switch adds many at a time.
       let settled: NodeJS.Timeout | undefined
       server.watcher.on('add', () => {

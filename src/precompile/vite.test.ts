@@ -588,6 +588,19 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     await expect(plugin.resolveId.call(context, 'fhirpath-ts', undefined)).resolves.toBeNull()
   })
 
+  it('does not restart a watching Vitest for new files, such as a coverage report', () => {
+    const listened: string[] = []
+    const server = {
+      config: { configFileDependencies: [] },
+      watcher: { on: (event: string) => listened.push(event) },
+      restart: () => Promise.resolve(),
+    }
+    const plugin = precompileDtos({ tests: true })
+    plugin.configResolved.handler({ command: 'serve' })
+    plugin.configureServer(server)
+    expect(listened).toEqual([])
+  })
+
   it('names a class it cannot compile as a whole', async () => {
     const directory = project({
       ...FILES,
