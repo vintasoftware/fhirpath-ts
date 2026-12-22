@@ -330,6 +330,14 @@ describe('instance selectors: errors', () => {
     )
   })
 
+  it('writes no `_id`, which FHIR JSON does not define', () => {
+    const _family = { extension: [{ url: 'http://example.org/a', valueString: 'a' }] }
+    const extended = { resourceType: 'Patient' as const, name: [{ family: 'Shaw', _family }] }
+    expect(r4.evaluate('Patient.name.select(HumanName { id: family, text: family })', extended)).toEqual([
+      { id: 'Shaw', text: 'Shaw', _text: _family },
+    ])
+  })
+
   it('checks names before it reads the focus', () => {
     expect(() => r4.evaluate("Coding { cod: 'a' }", undefined)).toThrow("Element 'cod' is not defined on Coding")
   })

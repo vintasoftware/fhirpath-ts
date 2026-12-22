@@ -1968,19 +1968,15 @@ describe('analyzeDto', () => {
     expect(analyzeDto(Named, { model: r4Model, functions: engine.defaults.functions ?? {} })).toEqual([])
   })
 
-  it('flags a type-name root on a datatype fhirType, where the runtime navigates to empty', () => {
-    // Prefixing paths with the type name still works on a resource DTO; on a
-    // datatype DTO the runtime has no resourceType to match, so the column
-    // would be empty.
+  it('accepts a type-name root on a datatype fhirType, the type a projection gives its subject', () => {
     class Prefixed extends r4.defineView('CodeableConcept') {
       displayText = this.column('CodeableConcept.text', { type: 'string' })
     }
     class Relative extends r4.defineView('CodeableConcept') {
       displayText = this.column('(text | coding.display.first() | coding.first().code).first()')
     }
-    expect(analyzeDto(Prefixed, { model: r4Model }).map(f => [f.member, f.code])).toEqual([
-      ['displayText', 'datatype-root'],
-    ])
+    expect(analyzeDto(Prefixed, { model: r4Model })).toEqual([])
+    expect(Prefixed.from({ text: 'x' }).displayText).toBe('x')
     expect(analyzeDto(Relative, { model: r4Model })).toEqual([])
   })
 })

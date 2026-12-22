@@ -6,5 +6,5 @@
     "emitDeclarationOnly": true,
     "outDir": "emitted"
   },
-  "include": ["declarations.ts", "declarations-root.ts"]
+  "include": ["declarations.ts"]
 }

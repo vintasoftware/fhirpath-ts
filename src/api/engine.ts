@@ -2,7 +2,11 @@ import { mergeEnvKeys, type NameTable } from '../engine/context.ts'
 import { FhirPathTypeError } from '../errors.ts'
 import { type JsonElement, jsonElement, toFhirJson } from '../fhir/fhir-json.ts'
 import type { ModelProvider } from '../model/provider.ts'
-import type { R4TypeOf } from '../r4/generated/type-maps.ts'
+// Through the r4 entry, not the generated file: the declarations of a project that
+// imports only the root entry, such as one whose engine comes from another package,
+// then name R4 types as `fhirpath-ts/r4` exports. Without it, TypeScript finds no
+// exported name (TS2742).
+import type { R4TypeOf } from '../r4/index.ts'
 import type {
   DeclaredRootInput,
   EmptyFhirpathTypeContext,
@@ -692,11 +696,11 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     onRowError: ProjectOptions['onRowError']
   ): unknown[] {
     const { merged, env } = this.dtoOptions(dto, options)
-    const { columns, subjectType } = dtoDefinition(dto)
+    const { columns, fhirType } = dtoDefinition(dto)
     const planned = planFixedColumns(columns, this.compileCached)
     const rowErrors = onRowError && { onRowError, checkSubject: subjectMatchesDto(dto) }
     return (
-      projectRows(input, planned, merged, rowErrors, { env, subjectType })
+      projectRows(input, planned, merged, rowErrors, { env, rootType: fhirType })
         // Materialize each row as a class instance, so the DTO's own methods
         // and getters see the projected values. The instance already holds
         // every column field, so the writes keep its fast property layout.

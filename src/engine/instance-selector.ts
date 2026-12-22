@@ -252,7 +252,7 @@ interface JsonEntry {
   sibling: unknown
 }
 
-function jsonEntry(item: TypedValue, elementType: string | undefined): JsonEntry {
+function jsonEntry(item: TypedValue, name: string, elementType: string | undefined): JsonEntry {
   if (item.type === SYSTEM_QUANTITY) {
     return { value: toFhirQuantity(item.value as QuantityValue), sibling: undefined }
   }
@@ -261,8 +261,8 @@ function jsonEntry(item: TypedValue, elementType: string | undefined): JsonEntry
   }
   const value = item.value
   const json = value instanceof Decimal ? value.toNumber() : value instanceof Temporal ? value.toString() : value
-  // System-typed elements, such as `id` and a primitive's `value`, have no sibling.
-  const sibling = elementType?.startsWith('System.') === true ? undefined : item.primitiveElement
+  // An `id` and a primitive's `value` have no sibling: FHIR JSON defines no `_id`.
+  const sibling = name === 'id' || elementType?.startsWith('System.') === true ? undefined : item.primitiveElement
   return { value: json, sibling }
 }
 
@@ -358,7 +358,7 @@ function writeElementValues(
     writeElement(
       json,
       name,
-      values.map(item => jsonEntry(item, undefined)),
+      values.map(item => jsonEntry(item, name, undefined)),
       values.length > 1
     )
     return
@@ -378,7 +378,7 @@ function writeElementValues(
       )
     }
     chosen = elementType
-    const entry = jsonEntry(item, elementType)
+    const entry = jsonEntry(item, name, elementType)
     const primitive = patternedType(selector.type, name, elementType)
     const message =
       primitive === undefined ? undefined : valuePatternMessage(model, primitive, entry.value, name, typeName)

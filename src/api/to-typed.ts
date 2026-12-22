@@ -1,6 +1,6 @@
 import { FhirPathTypeError } from '../errors.ts'
 import { brandTyped } from '../fhir/element-origin.ts'
-import { convertAs } from '../fhir/model-navigation.ts'
+import { typedJson } from '../fhir/model-navigation.ts'
 import { childrenOf } from '../functions/tree.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import { toTypedValue, type TypedValue } from '../values/typed-value.ts'
@@ -29,17 +29,11 @@ export function toTyped(
   if (declared === undefined) {
     throw new FhirPathTypeError(`toTyped(): unknown type '${type}'`)
   }
-  const typed = options?.in === undefined ? unattached(value, declared, model) : locate(value, options.in, model)
+  const typed = options?.in === undefined ? typedJson(value, type, model) : locate(value, options.in, model)
   if (typed === undefined || !model.isSubtypeOf(typed.type, declared)) {
     throw new FhirPathTypeError(`toTyped(): the value is ${typed?.type ?? 'empty'}, not ${declared}`)
   }
   return brandTyped([typed])
-}
-
-function unattached(value: unknown, declared: string, model: ModelProvider): TypedValue | undefined {
-  // A resource states its own type; the check against `declared` follows.
-  if (typeof (value as { resourceType?: unknown } | null)?.resourceType === 'string') return toTypedValue(value)
-  return convertAs(value, declared, model)
 }
 
 /** The one typed value in `resource` whose JSON value is `value`. */

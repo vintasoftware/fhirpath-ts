@@ -555,9 +555,11 @@ rules together; each protects the types:
   any object, while the runtime unwraps a Bundle wherever it appears. Keep the
   DTO overload count low: TypeScript details every overload's error only up to
   three, which is what lets the `BundleInput` refusal text reach the caller.
-- A projection types a JSON subject as `DtoDefinition.subjectType` when the root
-  is a datatype or a backbone, as navigation and the compiled columns type it.
-  The value is not branded, so it stays its own `%resource`, as JSON input is.
+- `typedJson` in `src/fhir/model-navigation.ts` types JSON the host says is of a
+  type, for `toTyped()` and for a projection's subject: a resource keeps the type
+  it states, and other JSON takes the root type, as the compiled columns read it.
+  A projection does not brand the value, so it stays its own `%resource`, as JSON
+  input is.
 - `assertInputMatchesDto` rejects a non-object or a missing `resourceType` only
   when the engine's model says the root is a resource. Without a model it
   compares a present `resourceType` and nothing else. A `resourceType` that
@@ -887,10 +889,13 @@ import that exists only as a `devDependency` passes typecheck and fails here. Se
 
 A type that an exported DTO, engine, or expression infers must be exported by an
 entry point, or a consumer with `declaration: true` fails with TS2742. The R4
-entry imports a type through `src/index.ts` so that a consumer of only
-`fhirpath-ts/r4` loads the root entry's names. `check:package` emits
-declarations from `scripts/package-check-fixtures/declarations.ts`; add an
-export there when a new kind of value can be exported.
+entry and `src/api/engine.ts` each import a type through the other entry point,
+so that a consumer of only one of them loads the names of both. `check:package`
+emits declarations from `declarations.ts` (R4 entry only) and
+`declarations-root.ts` (root entry only) in `scripts/package-check-fixtures`, each
+as its own program; add an export there when a new kind of value can be exported.
+`src/r4/generated/type-maps.ts` is public through `fhirpath-ts/r4`. Types that
+only inference reads belong in `element-tables.ts`.
 
 The checked-in `main`, `types`, `exports`, and `bin` fields point at `src` so
 repository self-references never load a second copy from `dist`.

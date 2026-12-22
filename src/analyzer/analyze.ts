@@ -372,7 +372,8 @@ export function analyzeSite(
   }
   const columns = Object.keys(site.functions ?? {})
   return diagnostics.filter(diagnostic => {
-    if (diagnostic.code === 'unknown-variable') {
+    // For `datatype-root`, see `checkDtoExpression`.
+    if (diagnostic.code === 'unknown-variable' || diagnostic.code === 'datatype-root') {
       return false
     }
     if (diagnostic.code !== 'unknown-function') {

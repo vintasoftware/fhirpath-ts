@@ -139,9 +139,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   `Patient.id.ofType(string)` match as in 0.7.0. `Patient.id is System.String`
   and `Patient.id is String` are false, `Patient.id.ofType(System.String)` is
   empty, and `Patient.id.type()` is `FHIR.string`. `Extension.url` matches
-  `uri` and not `string`, because FHIR derives `uri` from `Element`. An
-  `Extension { url: ... }` selector refuses a url that a `uri` cannot hold, such
-  as one with a space. Values do not change, and the analyzer and the TypeScript
+  `uri` and not `string`, because FHIR derives `uri` from `Element`. An instance
+  selector checks these elements against their FHIR type: it refuses a `url` with
+  a space and an empty `id`, and it writes `_url` when the url has extensions.
+  Navigation returns the same values, and the analyzer and the TypeScript
   inference agree.
 - **Breaking:** `from()` and `project()` read the subject of a DTO or view whose
   root is not a resource, such as `HumanName`, `Quantity`, or
@@ -151,8 +152,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   for a component with a `valueQuantity`. Type tests use the FHIR types:
   `$this.ofType(HumanName)` and `value.ofType(decimal)` match, where they were
   empty, and `family.ofType(System.String)` is empty, where it returned the
-  name. `strict: true` checks these columns, and `%resource`, which is still the
-  subject itself, against the root type
+  name. A path that starts with the root's type name, such as `HumanName.family`,
+  matches too, so the checker no longer reports `datatype-root` for a DTO or view
+  column. `strict: true` checks these columns, and `%resource`, which is still
+  the subject itself, against the root type
   ([#160](https://github.com/vintasoftware/fhirpath-ts/issues/160),
   [#172](https://github.com/vintasoftware/fhirpath-ts/issues/172)).
 
