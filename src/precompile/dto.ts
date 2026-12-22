@@ -405,6 +405,18 @@ export class DtoCompiler {
     return this.analyze(origin.dto).get(origin.column)
   }
 
+  /** What a column yields on an empty focus: its body read after `{}`, in its own class's context. */
+  private typesOnEmptyFocus(origin: { dto: DtoClass; column: string }): string[] | undefined {
+    const analyzed = this.analyzedColumn(origin)
+    if (analyzed?.ast === undefined) {
+      return undefined
+    }
+    const { ast, expression } = analyzed
+    const { span } = ast
+    return analyzeAstStates({ kind: 'dot', left: { kind: 'null', span }, right: ast, span }, expression.options).result
+      .types
+  }
+
   /**
    * An expression's analysis options with the types JSON values have at run
    * time: a `callerEnv` or `envTypes` primitive declaration becomes the System
@@ -636,7 +648,7 @@ export class DtoCompiler {
     // The checker types the call from the body of the declaration the focus
     // selects, or from its `type` or `enum` option when it cannot infer the
     // body, which the compiler refuses. An empty focus runs the name's first
-    // declaration, so the call's types must cover what that one yields too.
+    // declaration, so the call's types must cover what that one yields there.
     const typed = states.result.types
     const covered = new Set(typed === undefined ? [] : possible(typed))
     const reference = (index: number): HostCall => {
@@ -650,7 +662,12 @@ export class DtoCompiler {
       }
       if (typed !== undefined && (index !== chosen || candidate.signature?.result !== undefined)) {
         // A criteria yields the Boolean the engine makes of its body.
-        const yielded = candidate.criteria === true ? [SYSTEM_BOOLEAN] : this.analyzedColumn(origin)?.result.types
+        const yielded =
+          candidate.criteria === true
+            ? [SYSTEM_BOOLEAN]
+            : index === chosen
+              ? this.analyzedColumn(origin)?.result.types
+              : this.typesOnEmptyFocus(origin)
         const outside =
           yielded === undefined
             ? 'a value of unknown type'

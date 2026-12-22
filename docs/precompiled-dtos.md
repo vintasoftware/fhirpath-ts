@@ -195,7 +195,8 @@ carries no model type in plain JSON, and refuses an owned `env` value whose
 
 When two registered DTOs have a column of the same name, the focus type picks
 the one a call runs, and an empty focus runs the first one registered. A build
-refuses the call when that first column yields a type the picked one does not.
+refuses the call when that first column yields, on an empty focus, a type the
+picked one does not, as a column of a literal can.
 
 The engine runs a called column with the caller's `%context`, `%resource`,
 `%rootResource`, and env, and a compiled column is built for its own class's.

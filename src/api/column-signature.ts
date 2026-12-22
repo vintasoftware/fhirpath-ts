@@ -6,7 +6,7 @@
 
 import { typesOfSameKind } from '../values/type-compat.ts'
 
-/** The column options this rule reads; `ColumnOptions` and an AST-derived record both satisfy it. */
+/** The column options this rule reads; `ColumnOptions` satisfies it. */
 export interface ColumnTypeClaim {
   /** The declared FHIR type (`ColumnOptions.type`). */
   type?: string | undefined

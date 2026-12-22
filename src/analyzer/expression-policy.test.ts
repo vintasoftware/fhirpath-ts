@@ -1224,19 +1224,6 @@ describe('the walkers agree on a site’s context', () => {
       expected: ['unknown-variable: Undefined environment variable %typo'],
     },
     {
-      name: 'a dynamic column claim does not leak a stale result type',
-      code: [
-        "import { r4 } from 'fhirpath-ts/r4'",
-        "class Concept extends r4.defineView('CodeableConcept') {",
-        "  label = this.column('coding.count()', { ...unknownClaim, type: 'integer', collection: false })",
-        '}',
-        "class Row extends r4.defineView('Condition') {",
-        "  size = this.column('code.label().length()')",
-        '}',
-      ].join('\n'),
-      expected: [],
-    },
-    {
       name: 'a vars spread does not analyze an overwritten expression',
       code: [
         "import { r4 } from 'fhirpath-ts/r4'",

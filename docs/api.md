@@ -1395,7 +1395,10 @@ ProblemRow.from(condition) // ProblemRow { id, lastUpdated, status }; the input 
 ```
 
 The subclass extends the base class: it inherits the base's columns, methods,
-and getters, and a redeclared column overrides. It also inherits the base's
+and getters, and a redeclared column overrides. When a column's `type` does not
+cover its expression, write the field's type on the redeclared column
+(`override who: Patient | undefined = this.column(...)`) if TypeScript reports
+TS2416, because the field's type also holds what the expression yields. It also inherits the base's
 `env`, `vars`, and `callerEnv`, and its own columns are inferred in the merged
 context. A name the base binds cannot be rebound, because the inherited columns
 were typed against the base's binding. A required column of the base is

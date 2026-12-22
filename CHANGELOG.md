@@ -63,7 +63,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   `type: 'Medication'` on `contained` is a `Resource`, which needs `ofType()`
   before an element of Medication. TypeScript infers `FhirResource[]` for that
   call where it inferred `Medication[]`, and the DTO field's type is the claimed
-  type marked with `ClaimedColumn`, which still assigns to it. The source pass of
+  type marked with `ClaimedColumn`, which still assigns to it. A subclass that
+  redeclares such a column over an expression of another type needs the field's
+  type written out, or TypeScript reports TS2416. The source pass of
   `fhirpath-check` and the ESLint rule no longer read a `type` or `enum` at a
   call, whose result is unknown to them. Environment declarations (`envTypes`,
   `callerEnv`) are not applied to values ([#173](https://github.com/vintasoftware/fhirpath-ts/issues/173)).

@@ -1780,6 +1780,27 @@ describe('classes the compiler refuses', () => {
     })
   })
 
+  it('compiles a call typed from its focus when the first same-named column yields nothing on an empty one', () => {
+    const pair = both(lib => {
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model })
+      class CodingDto extends fp.defineDto('Coding') {
+        label = this.column('display')
+      }
+      class TextDto extends fp.defineDto('string') {
+        label = this.column('$this')
+      }
+      class Row extends fp.register(CodingDto, TextDto).defineView('Patient') {
+        gender = this.column('gender.label()')
+        code = this.column('gender.label().ofType(code)', { collection: true })
+      }
+      return { CodingDto, TextDto, Row }
+    })
+    expect(outcome(pair.precompiled.Row, amy)).toMatchObject({ gender: 'female', code: ['female'] })
+    for (const input of [amy, sparse]) {
+      expect(outcome(pair.precompiled.Row, input)).toEqual(outcome(pair.engine.Row, input))
+    }
+  })
+
   it('compiles toQuantity() and convertsToQuantity() on FHIR Quantities and primitives', () => {
     const pair = both(lib => {
       const fp = new lib.FhirPathEngine({ model: lib.r4Model })
