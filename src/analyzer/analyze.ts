@@ -43,7 +43,7 @@ import {
   type ValueKind,
   valueKindOfTypeName,
 } from '../values/type-compat.ts'
-import { FHIR_PRIMITIVE_TO_SYSTEM, systemTypeOfName, typeLocalName } from '../values/typed-value.ts'
+import { systemTypeOfName, typeLocalName } from '../values/typed-value.ts'
 import {
   analyzerEnvironmentVariables,
   type AnalyzerVariable,
@@ -61,7 +61,7 @@ import {
   applyOperatorResultRule,
   applyTypeOperatorResultRule,
   hasArithmeticResult,
-  negatedTypes,
+  signedTypes,
 } from './operator-rules.ts'
 import { bodyOf, certainRecursion } from './recursion.ts'
 import { hasNestedUnboundedQuantifier } from './regex-safety.ts'
@@ -686,10 +686,11 @@ class Analyzer {
       case 'unary': {
         const operand = this.walk(node.operand, input, scope)
         this.requireKind(operand, 'Numeric', node.operand.span, `unary '${node.operator}' expects a single number`)
-        // Unary `+` returns its item; `-` builds a new System number.
-        return node.operator === '-'
-          ? { types: negatedTypes(operand.types), single: operand.single, ordered: operand.ordered }
-          : operand
+        return {
+          types: signedTypes(node.operator, operand.types),
+          single: operand.single,
+          ordered: operand.ordered,
+        }
       }
       case 'binary':
         return this.walkBinary(node, input, scope)
@@ -776,9 +777,8 @@ class Analyzer {
     }
     const exactTypes = input.exactTypes?.filter(type => rootTypeMatches(this.model, type, node.name))
     if (exactTypes !== undefined && exactTypes.length > 0) {
-      const types = input.types?.filter(type => rootTypeMatches(this.model, type, node.name))
       return {
-        types: types === undefined ? undefined : [...new Set(types)],
+        types: input.types === undefined ? undefined : this.typesNamed(input.types, node.name),
         single: input.single,
         ordered: singletonOrder(input.single, input.ordered),
         exactTypes,
@@ -793,12 +793,7 @@ class Analyzer {
         ? (this.model?.resolveType(node.name) ?? resolveSystemTypeName(node.name))
         : undefined
       if (asType !== undefined) {
-        return {
-          ...singleState([asType]),
-          ...(input.exactTypes !== undefined && {
-            exactTypes: input.exactTypes.filter(type => this.model?.isSubtypeOf(type, asType) === true),
-          }),
-        }
+        return singleState([asType])
       }
       if (input.opaqueVariable !== undefined && this.reportUnchecked) {
         this.report(
@@ -820,12 +815,9 @@ class Analyzer {
       return { ...UNKNOWN, ordered: input.ordered }
     }
     const asType = this.model?.resolveType(node.name) ?? resolveSystemTypeName(node.name)
-    // Root rule: an identifier naming the (super)type of the context is the context.
+    // Root rule: an identifier naming the type of the context, its supertype, or its subtype filters the context.
     {
-      let matchingTypes: string[] = []
-      if (asType !== undefined) {
-        matchingTypes = input.types.filter(type => rootTypeMatches(this.model, type, node.name))
-      }
+      const matchingTypes = asType === undefined ? [] : this.typesNamed(input.types, node.name)
       if (asType !== undefined && matchingTypes.length > 0) {
         // JSON input has a type only through its resourceType (values/typed-value.ts),
         // so a non-resource name never matches it and the whole path navigates to
@@ -837,11 +829,9 @@ class Analyzer {
             node.span
           )
         }
-        return {
-          ...input,
-          types: matchingTypes,
-          ...(input.exactTypes !== undefined && { exactTypes: input.exactTypes }),
-        }
+        // No exact type matches the name, so the static types answer, as after ofType().
+        const { exactTypes: _, ...rest } = input
+        return { ...rest, types: matchingTypes }
       }
     }
     const found: string[] = []
@@ -913,6 +903,23 @@ class Analyzer {
       state.targets = [...new Set(targets)]
     }
     return state
+  }
+
+  /**
+   * The input types a type name at the start of a path keeps, as the runtime
+   * filters items by type. A type the name matches stays. A supertype of the
+   * named type narrows to it, because the data may hold one, as `contained`
+   * holds a `Medication`.
+   */
+  private typesNamed(types: readonly string[], name: string): string[] {
+    const named = isTypeIdentifier(name) ? this.model?.resolveType(name) : undefined
+    const kept = types.flatMap(type => {
+      if (rootTypeMatches(this.model, type, name)) {
+        return [type]
+      }
+      return named !== undefined && this.isTypeCompatible(named, type) ? [named] : []
+    })
+    return [...new Set(kept)]
   }
 
   /**
@@ -1712,7 +1719,7 @@ class Analyzer {
    * System value, so `ofType(System.String)` on a `code` is always empty.
    */
   private mayHoldPrimitive(candidate: string, primitive: string): boolean {
-    return candidate.startsWith('System.') && FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(primitive)] === candidate
+    return candidate.startsWith('System.') && systemTypeOfName(primitive) === candidate
   }
 
   /** Check a type-name argument; returns its canonical name, or undefined when unknown. */

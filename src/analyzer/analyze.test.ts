@@ -522,6 +522,12 @@ describe('coverage completion', () => {
   })
 })
 
+it('a backbone element named like a primitive type is not that primitive', () => {
+  const specification = { model: r4Model, inputType: 'SubstanceSpecification' }
+  expect(codes('code.first().upper()', specification)).toEqual(['operand-type'])
+  expect(codes('code.first().comment.upper()', specification)).toEqual([])
+})
+
 describe('type-name roots on non-resource inputs', () => {
   const datatype = { model: r4Model, inputType: 'CodeableConcept' }
 
@@ -550,6 +556,26 @@ describe('type-name roots on non-resource inputs', () => {
     expect(codes('Patient.name.given', options)).toEqual([])
     expect(codes('Resource.id', options)).toEqual([])
     expect(codes('DomainResource.contained.count()', options)).toEqual([])
+  })
+
+  it('a resource name narrows an abstract focus to that type, as ofType() does', () => {
+    const analyze = (expression: string, inputType: string) =>
+      analyzeExpressionDetailed(expression, { model: r4Model, inputType })
+    for (const [expression, inputType, types] of [
+      ['contained.where(Medication.code.exists()).id', 'MedicationRequest', ['System.String']],
+      ['entry.resource.select(Patient.name.family)', 'Bundle', ['FHIR.string']],
+      ['Patient.name', 'Resource', ['FHIR.HumanName']],
+      ['Patient.name', 'DomainResource', ['FHIR.HumanName']],
+    ] as const) {
+      expect(analyze(expression, inputType), expression).toMatchObject({ diagnostics: [], result: { types } })
+    }
+    // The rest of the path is checked on the named type, and an unrelated name stays an error.
+    expect(codes('entry.resource.select(Patient.nope)', { model: r4Model, inputType: 'Bundle' })).toEqual([
+      'unknown-element',
+    ])
+    expect(codes('Patient.name', { model: r4Model, inputType: 'Observation' })).toEqual(['unknown-element'])
+    // A datatype name still never matches JSON input.
+    expect(codes('Quantity.value', { model: r4Model, inputType: 'Element' })).toEqual(['datatype-root'])
   })
 
   it('a datatype name mid-chain still self-matches, like the runtime', () => {
@@ -913,6 +939,16 @@ describe('lambda result typing', () => {
       expect(types('+Patient.multipleBirth.ofType(integer)')).toEqual(['FHIR.integer'])
       expect(types('-Patient.multipleBirth.ofType(integer)')).toEqual(['System.Integer'])
       expect(types("-(2 'mg')")).toEqual(['System.Quantity'])
+    })
+
+    it('types either sign on a FHIR Quantity as a System Quantity', () => {
+      const types = (expression: string) => analyzeExpressionDetailed(expression, { model: r4Model }).result.types
+      for (const sign of ['-', '+']) {
+        expect(types(`${sign}Observation.value.ofType(Quantity)`)).toEqual(['System.Quantity'])
+        expect(types(`${sign}Condition.onset.ofType(Age)`)).toEqual(['System.Quantity'])
+        // A choice element may hold a type that takes no sign.
+        expect(types(`${sign}Observation.value`)).toBeUndefined()
+      }
     })
   })
 

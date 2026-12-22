@@ -27,12 +27,12 @@ import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { canonicalFocusType, unsatisfiedInput } from '../values/type-compat.ts'
 import {
-  FHIR_PRIMITIVE_TO_SYSTEM,
   SYSTEM_BOOLEAN,
   SYSTEM_DECIMAL,
   SYSTEM_INTEGER,
   SYSTEM_QUANTITY,
   SYSTEM_STRING,
+  systemTypeOfName,
   typeLocalName,
 } from '../values/typed-value.ts'
 import {
@@ -149,12 +149,12 @@ function jsonRuntimeTypes(
 ): string[] {
   const mapped: string[] = []
   for (const raw of types) {
-    const type = raw.includes('.') ? raw : (model.resolveType(raw) ?? raw)
+    const type = model.resolveType(raw) ?? raw
     if (resources.has(type)) {
       mapped.push(type)
       continue
     }
-    const system = type.startsWith('System.') ? type : FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(type)]
+    const system = systemTypeOfName(type)
     if (system === SYSTEM_DECIMAL && widenDecimal) {
       mapped.push(SYSTEM_INTEGER, SYSTEM_DECIMAL)
     } else if (system !== undefined && system !== SYSTEM_DECIMAL && JSON_SYSTEM_TYPES.has(system)) {

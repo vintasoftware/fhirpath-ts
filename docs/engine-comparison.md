@@ -48,8 +48,9 @@ This package focuses on application development in TypeScript:
 - the analyzer runs in ESLint, a standalone CLI, tests, and browser editors;
 - the runtime package has no dependencies.
 
-The main trade-offs are a synchronous engine, one bundled R4 model, and deferred
-terminology and external-reference services. See
+The main trade-offs are one bundled R4 model and a synchronous core: an
+expression that needs a terminology service or an external reference runs
+through `evaluateAsync()` with a provider or resolver from the host. See
 [Gaps and deferred features](../README.md#gaps-and-deferred-features).
 
 ## Correctness practices

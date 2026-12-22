@@ -1480,18 +1480,11 @@ type ReduceOne<Stack extends Values, Operator extends OperatorFrame> = Operator 
       : OpaqueState
     : OpaqueState
 
-type ApplyUnary<Operand extends InferenceState> =
-  StateKind<Operand> extends 'empty'
-    ? Operand
-    : IsOpaqueState<Operand> extends true
-      ? CopyEnvironment<OpaqueState, Operand>
-      : IsUnknownState<Operand> extends true
-        ? CopyEnvironment<UnknownState, Operand>
-        : // The analyzer's `negatedTypes`, member by member: a System.Quantity stays, and every
-          // other member must be a number. Any other type throws or is unknown, as a FHIR Quantity is.
-          [KindOfType<Exclude<Operand[0], 'System.Quantity'>>] extends ['Numeric']
-          ? Operand
-          : CopyEnvironment<OpaqueState, Operand>
+/** A sign gives the types that `*` by an Integer gives: a Quantity or the number's own kind. */
+type ApplyUnary<Operand extends InferenceState> = CopyEnvironment<
+  IsOpaqueState<Operand> extends true ? OpaqueState : ArithmeticState<'*', Operand, ['System.Integer', never]>,
+  Operand
+>
 
 type ApplyBinary<
   Name extends string,

@@ -290,6 +290,11 @@ describe('instance selectors: errors', () => {
     ],
     ['Coding { code: 1 }', "Element 'code' of Coding expects code, found System.Integer", FhirPathTypeError],
     [
+      "SubstanceSpecification { code: 'x' }",
+      "Element 'code' of SubstanceSpecification expects SubstanceSpecification.code, found System.String",
+      FhirPathTypeError,
+    ],
+    [
       'Coding { code: Patient.name.given }',
       "Element 'code' of Coding takes one item, but its value has 2 items",
       FhirPathRuntimeError,
