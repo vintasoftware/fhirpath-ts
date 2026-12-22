@@ -44,6 +44,17 @@ describe('DATA_INDEPENDENT_ERROR_CODES', () => {
     }
   })
 
+  it('recursive-call is wrong whatever the data', () => {
+    const functions = { loop: { expression: 'name.loop()' } }
+    expect(DATA_INDEPENDENT_ERROR_CODES.has('recursive-call')).toBe(true)
+    expect(analyzeExpression('loop()', { model: r4Model, inputType: 'Patient', functions })).toMatchObject([
+      { code: 'recursive-call' },
+    ])
+    for (const input of [patient, named]) {
+      expect(() => r4.evaluate('loop()', input, { functions })).toThrow('calls itself')
+    }
+  })
+
   it('datatype-root depends on the data: typed input matches the type name, JSON does not', () => {
     expect(DATA_INDEPENDENT_ERROR_CODES.has('datatype-root')).toBe(false)
     expect(codes('HumanName.family', 'HumanName')).toEqual(['datatype-root'])
