@@ -1795,6 +1795,22 @@ describe('%resource in a DTO column on a backbone element', () => {
     }
   })
 
+  it('compiles ofType() of a resource on elements joined with resources', () => {
+    const { engine, precompiled } = both(lib => {
+      class Row extends new lib.FhirPathEngine({ model: lib.r4Model }).defineView('Observation') {
+        patient = this.column('component.combine(contained).ofType(Patient).id')
+      }
+      return { Row }
+    })
+    const contained = [
+      { resourceType: 'Patient', id: 'amy' },
+      { resourceType: 'Device', id: 'scale' },
+    ]
+    const subject = { ...weight, component: [{ id: 'c', code: { text: 'Systolic' } }], contained }
+    expect(outcome(engine.Row, subject)).toEqual({ patient: 'amy' })
+    expect(outcome(precompiled.Row, subject)).toEqual({ patient: 'amy' })
+  })
+
   it('compiles a call from a class on an element in between', () => {
     const { engine, precompiled } = both(lib => {
       const base = new lib.FhirPathEngine({ model: lib.r4Model })
