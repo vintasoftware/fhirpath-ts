@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { build, createLogger, createServer, type ViteDevServer } from 'vite'
+import { build, createLogger, createServer, type Plugin, type ViteDevServer } from 'vite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { precompileDtoModules } from './modules.ts'
@@ -295,10 +295,27 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
       )
     })
 
-    it('fails a build that leaves the engine to its host, in every output format', async () => {
+    it.each([
+      ['the engine', { 'engine.ts': OUTSIDE_ENGINE }, './engine.ts'],
+      [
+        'a package that constructs it',
+        {
+          'node_modules/@acme/fhir/package.json': JSON.stringify({
+            name: '@acme/fhir',
+            type: 'module',
+            main: 'index.js',
+          }),
+          'node_modules/@acme/fhir/index.js': [
+            "import { r4 } from 'fhirpath-ts/r4'",
+            "export class DeclaredRow extends r4.defineView('Patient') { id = this.column('id') }",
+          ].join('\n'),
+        },
+        '@acme/fhir',
+      ],
+    ])('fails a build that leaves %s to its host, in every output format', async (_, files, engine) => {
       const directory = project({
-        'engine.ts': OUTSIDE_ENGINE,
-        'row.dto.ts': "import { DeclaredRow } from './engine.ts'\nexport const Row = DeclaredRow",
+        ...files,
+        'row.dto.ts': `import { DeclaredRow } from '${engine}'\nexport const Row = DeclaredRow`,
       })
       const built = build({
         root: directory,
@@ -308,7 +325,7 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
         build: {
           lib: { entry: join(directory, 'row.dto.ts'), formats: ['es', 'cjs'] },
           outDir: join(directory, 'out'),
-          rollupOptions: { external: [/^fhirpath-ts/] },
+          rollupOptions: { external: [/^fhirpath-ts/, /^@acme/] },
         },
       })
       await expect(built).rejects.toThrow(outside('DeclaredRow'))
@@ -826,7 +843,11 @@ describe('precompileDtos on the development server', { timeout: 60_000 }, () => 
     server = undefined
   })
 
-  async function serve(directory: string, options?: Partial<PrecompileOptions>): Promise<ViteDevServer> {
+  async function serve(
+    directory: string,
+    options?: Partial<PrecompileOptions>,
+    plugins: Plugin[] = []
+  ): Promise<ViteDevServer> {
     const record = (message: string): void => void log.push(message)
     server = await createServer({
       root: directory,
@@ -834,9 +855,23 @@ describe('precompileDtos on the development server', { timeout: 60_000 }, () => 
       customLogger: { ...createLogger('silent'), error: record, warn: record },
       appType: 'custom',
       server: { middlewareMode: true, ws: false },
-      plugins: [precompileDtos({ dtos: '*.dto.ts', cwd: directory, ...options })],
+      plugins: [precompileDtos({ dtos: '*.dto.ts', cwd: directory, ...options }), ...plugins],
     })
     return server
+  }
+
+  /** Waits until the watcher reports new files: one added while it still reads the project is not a change. */
+  async function watching(from: ViteDevServer, directory: string): Promise<void> {
+    let added = false
+    from.watcher.once('add', () => (added = true))
+    let probes = 0
+    await vi.waitFor(
+      () => {
+        writeFileSync(join(directory, `probe-${probes++}.txt`), '')
+        expect(added).toBe(true)
+      },
+      { timeout: 10_000, interval: 100 }
+    )
   }
 
   /** The source of a module as the browser gets it. */
@@ -895,6 +930,41 @@ describe('precompileDtos on the development server', { timeout: 60_000 }, () => 
     writeFileSync(join(directory, 'patient.dto.ts'), PATIENT_MODULE.replace("'%clinic'", "'gender'"))
     await vi.waitFor(async () => expect(await served(dev, 'patient.dto.ts')).toContain('"gender"'), 15_000)
   })
+
+  it('picks up a new DTO module that does not compile at first', async () => {
+    const directory = project(FILES)
+    const dev = await serve(directory)
+    await watching(dev, directory)
+    const file = join(directory, 'aliases.dto.ts')
+    const source =
+      "import { fp } from './datatypes.dto.ts'\nexport class NewRow extends fp.defineView('Patient') { id = this.column('idd') }"
+    writeFileSync(file, source)
+    await vi.waitFor(() => expect(log.join('\n')).toContain("'idd' is not defined"), 15_000)
+    writeFileSync(file, source.replace("'idd'", "'id'"))
+    await vi.waitFor(async () => expect(await served(dev, 'aliases.dto.ts')).toContain('$fp_defineCompiled(NewRow, '), {
+      timeout: 15_000,
+      interval: 100,
+    })
+  })
+
+  it.each(['configResolved', 'buildStart'] as const)(
+    'serves DTO modules that import a file another plugin writes in %s',
+    async hook => {
+      const directory = project({
+        ...FILES,
+        'patient.dto.ts': `import { LOUD } from './paths.ts'\n${PATIENT_MODULE.replace("'name.family.first().shout()'", 'LOUD')}`,
+      })
+      const generate = (): void => {
+        writeFileSync(join(directory, 'paths.ts'), "export const LOUD = 'id.shout()' as const")
+      }
+      // A fresh clone has no file yet. A plugin that writes it later than this one compiles needs it from an earlier run.
+      if (hook === 'buildStart') {
+        generate()
+      }
+      const dev = await serve(directory, {}, [{ name: 'generator', [hook]: generate }])
+      expect(await served(dev, 'patient.dto.ts')).toContain('$fp_defineCompiled(PatientRow, ')
+    }
+  )
 
   it('refuses to serve a DTO module with columns compiled from an older version of a file', async () => {
     const directory = project({

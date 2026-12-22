@@ -4,7 +4,8 @@
  * TypeScript imports, honors `tsconfig.json` `paths` / `baseUrl`, and applies
  * any Vite `resolve.alias` entries forwarded via `FHIRPATH_PRECOMPILE_ALIASES`.
  */
-import { existsSync, realpathSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve as resolvePath } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -118,7 +119,7 @@ function resolveFileCandidate(filePath) {
   return undefined
 }
 
-/** Where to report each file read and its modification time, for a caller that follows the project's files. */
+/** Where to report each file read and its version, for a caller that follows the project's files. */
 let loads
 
 export function initialize(data) {
@@ -172,11 +173,16 @@ export async function resolve(specifier, context, nextResolve) {
   }
 }
 
+/** The hash `src/precompile/vite.ts` compares with a later version of the file. */
+function hashOf(file) {
+  return createHash('sha256').update(readFileSync(file)).digest('hex')
+}
+
 export async function load(url, context, nextLoad) {
   if (loads !== undefined && url.startsWith('file:')) {
-    // The time is taken before the file is read, so a save in between makes it differ from the file's.
+    // Taken before the file is read, so a save in between makes the version differ from the file's.
     const file = fileURLToPath(url)
-    loads.postMessage({ file, modified: statSync(file).mtimeMs })
+    loads.postMessage({ file, modified: statSync(file).mtimeMs, hash: hashOf(file) })
   }
   if (!url.startsWith('file:') || !/\.[cm]?ts$/.test(url)) {
     return nextLoad(url, context)

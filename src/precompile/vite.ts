@@ -9,14 +9,15 @@
  * to typecheck.
  */
 import { spawnSync } from 'node:child_process'
-import { realpathSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { DEFAULT_DTO_GLOB } from '../cli/dto-check.ts'
 import type { UnsupportedExpression } from './dto.ts'
 import type { LoadError } from './load.ts'
-import { matchedFiles, type PrecompiledModules, RUNTIME_SPECIFIER } from './modules.ts'
+import { type FileVersion, matchedFiles, type PrecompiledModules, RUNTIME_SPECIFIER } from './modules.ts'
 
 export interface PrecompileOptions {
   /**
@@ -64,6 +65,7 @@ interface ResolvedConfigLike {
 }
 
 interface DevServerLike {
+  config: { configFileDependencies: string[] }
   watcher: { on(event: 'add', listener: (file: string) => void): unknown }
   restart(): Promise<void>
 }
@@ -75,7 +77,8 @@ export interface PrecompilePlugin {
   enforce: 'pre'
   apply(config: unknown, env: { command: string; isPreview?: boolean }): boolean
   config(config: unknown, env: { command: string }): { optimizeDeps: { exclude: string[] } } | null
-  configResolved(config: ResolvedConfigLike): void
+  /** After other plugins' own, where one that generates code may write its files. */
+  configResolved: { order: 'post'; handler(config: ResolvedConfigLike): void }
   configureServer(server: DevServerLike): void
   buildStart(this: PluginContext): void
   resolveId(
@@ -114,9 +117,6 @@ const ENGINE_ENTRY = fileURLToPath(
   /* v8 ignore next -- the tests run the source; `pnpm check:package` runs the built plugin */
   new URL(import.meta.url.endsWith('.ts') ? '../api/engine.ts' : '../api/engine.js', import.meta.url)
 )
-
-/** An import of this package that a bundle leaves to its host, as a server bundle and a library do. */
-const EXTERNAL_ENGINE = /(?:^|[\\/])fhirpath-ts(?:[\\/]|$)/
 
 /** A module id without the query a bundler may add. */
 function fileOf(id: string): string {
@@ -216,7 +216,7 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
   // compiled columns.
   let modules = new Map<string, string>()
   let serving = false
-  let dependencies: Record<string, number> = {}
+  let dependencies: PrecompiledModules['dependencies'] = {}
   let loadErrors: LoadError[] | undefined
   let serializedAliases: SerializedAlias[] = []
   // What the engine entries resolve to in this build, for a build that aliases them before this plugin sees the import.
@@ -275,17 +275,20 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
     // Pre-bundled, the engine entries would hold a second copy of the modules
     // they share with the runtime, such as the number text parseFhirJson() keeps.
     config: (_config, env) => (env.command === 'serve' ? { optimizeDeps: { exclude: ['fhirpath-ts'] } } : null),
-    configResolved(config) {
-      serializedAliases = serializeAliases(config.resolve?.alias)
-      serving = config.command === 'serve' && process.env['VITEST'] === undefined
-      if (serving) {
-        // Compiled once for each start. Vite restarts for these files as for its
-        // own config, and keeps the running server when the new one cannot start.
-        compile(message => {
-          config.logger?.warn(message)
-        })
-        config.configFileDependencies?.push(...Object.keys(dependencies))
-      }
+    configResolved: {
+      order: 'post',
+      handler(config) {
+        serializedAliases = serializeAliases(config.resolve?.alias)
+        serving = config.command === 'serve' && process.env['VITEST'] === undefined
+        if (serving) {
+          // Compiled once for each start. Vite restarts for these files as for its
+          // own config, and keeps the running server when the new one cannot start.
+          compile(message => {
+            config.logger?.warn(message)
+          })
+          config.configFileDependencies?.push(...Object.keys(dependencies))
+        }
+      },
     },
     configureServer(server) {
       // One walk once the files settle: a code generator or a branch switch adds many at a time.
@@ -293,9 +296,14 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
       server.watcher.on('add', () => {
         clearTimeout(settled)
         settled = setTimeout(() => {
-          void matchedFiles(patterns, cwd).then(files =>
-            files.some(file => !(realpathSync(file) in dependencies)) ? server.restart() : undefined
-          )
+          void matchedFiles(patterns, cwd).then(files => {
+            // The running server learns of the new files too: they may not compile
+            // yet, and it then keeps running until one of them changes.
+            const known = server.config.configFileDependencies
+            const added = files.map(file => realpathSync(file)).filter(file => !known.includes(file))
+            known.push(...added)
+            return added.length > 0 ? server.restart() : undefined
+          })
         }, 100)
       })
     },
@@ -334,9 +342,7 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
       const appendix = keepsEngine(transformOptions) ? undefined : modules.get(file)
       if (serving && appendix !== undefined) {
         // A restart may be off, fail to compile, or merge with one that already read the files.
-        const changed = Object.keys(dependencies).find(
-          name => statSync(name, { throwIfNoEntry: false })?.mtimeMs !== dependencies[name]
-        )
+        const changed = Object.entries(dependencies).find(([name, version]) => !isCurrent(name, version))?.[0]
         if (changed !== undefined) {
           this.error(
             `fhirpath-ts precompile: ${relative(cwd, changed)} changed after the DTO columns were compiled. ` +
@@ -352,7 +358,8 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
       const bundled = new Set(outputs.flatMap(output => Object.keys(output.modules ?? {})))
       const imported = outputs.flatMap(output => [...(output.imports ?? []), ...(output.dynamicImports ?? [])])
       // A class on an engine that no matched module constructs needs the engine itself, in the bundle or beside it.
-      if (!bundled.has(ENGINE_ENTRY) && !imported.some(name => EXTERNAL_ENGINE.test(name))) {
+      // An import from outside the bundle may bring it, also through another package.
+      if (!bundled.has(ENGINE_ENTRY) && imported.every(name => name in bundle)) {
         return
       }
       const input = JSON.stringify(Object.fromEntries(modules))
@@ -371,3 +378,20 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
 }
 
 export default precompileDtos
+
+/**
+ * Whether a file still has the text that was compiled. A tool that generates code
+ * may write the same text again, which changes only the time; that time is then
+ * kept, so the text is compared once.
+ */
+function isCurrent(file: string, version: FileVersion): boolean {
+  const modified = statSync(file, { throwIfNoEntry: false })?.mtimeMs
+  if (modified === undefined || modified === version.modified) {
+    return modified !== undefined
+  }
+  if (createHash('sha256').update(readFileSync(file)).digest('hex') !== version.hash) {
+    return false
+  }
+  version.modified = modified
+  return true
+}

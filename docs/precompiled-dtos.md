@@ -77,8 +77,8 @@ it too.
 
 The plugin imports the matched modules in a separate Node process, as the
 [`fhirpath-check` DTO scan](static-checking.md#dto-discovery) does, honoring
-`tsconfig.json` `paths` and Vite's `resolve.alias`. A build whose output also uses
-the engine imports them a second time, to find a class whose engine is
+`tsconfig.json` `paths` and Vite's `resolve.alias`. A build whose output also holds
+the engine, or imports any package, imports them a second time, to find a class whose engine is
 constructed outside `dtos`. The project needs `typescript` installed.
 
 | Option | Default | Meaning |

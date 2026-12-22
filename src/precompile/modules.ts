@@ -20,6 +20,13 @@ export const RUNTIME_SPECIFIER = 'virtual:fhirpath-ts/precompiled'
 
 const IGNORED = ['**/node_modules/**', '**/dist/**', '**/build/**', '**/coverage/**']
 
+export interface FileVersion {
+  /** The modification time, in milliseconds. */
+  modified: number
+  /** The hash of the file's text. */
+  hash: string
+}
+
 export interface PrecompiledModules {
   /**
    * Every matched module that the build points at the runtime, by absolute
@@ -29,8 +36,8 @@ export interface PrecompiledModules {
   modules: Record<string, string>
   /** Every matched module, by absolute path, in a fixed order. */
   files: string[]
-  /** Every project file that importing the matched modules read, themselves included, with its modification time. */
-  dependencies: Record<string, number>
+  /** Every project file that importing the matched modules read, themselves included, with the version read. */
+  dependencies: Record<string, FileVersion>
   /** Every class the modules bind, once for each module it is attached in. */
   classes: { file: string; dto: string }[]
   /** What kept the modules from compiling. One entry is enough to keep them all on the engine. */
@@ -153,11 +160,11 @@ export async function precompileDtoModules(patterns: readonly string[], cwd: str
       }
     }
   }
-  const dependencies: Record<string, number> = {}
+  const dependencies: Record<string, FileVersion> = {}
   for (let read = receiveMessageOnPort(loads); read !== undefined; read = receiveMessageOnPort(loads)) {
-    const { file, modified } = read.message as { file: string; modified: number }
+    const { file, ...version } = read.message as FileVersion & { file: string }
     if (!file.includes(`${sep}node_modules${sep}`) && !file.startsWith(PACKAGE)) {
-      dependencies[file] = modified
+      dependencies[file] = version
     }
   }
   const compiler = new DtoCompiler()
