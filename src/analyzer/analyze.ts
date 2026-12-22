@@ -569,6 +569,8 @@ class Analyzer {
   private inColumnBody = false
   /** Inside a body the call may never run. A call there that fits several declarations stays unknown, or each would walk all the others. */
   private inPossibleBody = false
+  /** Walking a called body for its type alone, after it was reported on its declared input. */
+  private typingBody = false
   /** The reports, at a call, of a DTO var a called column reads, so a call to that call keeps the var message. */
   private readonly dtoVarReads = new WeakSet<AnalyzerDiagnostic>()
   /** Inside repeatedItems()'s exploratory walks, which read an unknown element as empty, as the runtime does. */
@@ -1117,6 +1119,21 @@ class Analyzer {
               )
             })
           )
+    }
+    if (this.runtime && !this.typingBody && declaration.signature?.input?.types !== undefined) {
+      // Strict evaluation reports a body on its declared input, as `analyzeDto`
+      // does for a column: a branch may be for another type the body accepts.
+      // The focus only types the call.
+      const declared = this.expressionBodyInput(declaration, { ...input, types: undefined })
+      this.walkExpressionFunction(node, declaration, declared, scope, chosen)
+      const reported = this.diagnostics.length
+      this.typingBody = true
+      try {
+        return this.expressionFunctionResult(node, declaration, input, scope, chosen)
+      } finally {
+        this.typingBody = false
+        this.diagnostics.length = reported
+      }
     }
     const bodyInput = this.expressionBodyInput(declaration, input)
     if (declaration.criteria === true) {

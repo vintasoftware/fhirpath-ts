@@ -1840,6 +1840,49 @@ describe('analyzeDto', () => {
     expect(Row.from(patient, { strict: true }).gender).toBe('male')
   })
 
+  it('strict evaluation reports a called body on its declared input, as analyzeDto does', () => {
+    const engine = new FhirPathEngine({
+      model: r4Model,
+      functions: {
+        title: {
+          expression: 'name.first().family | code.text',
+          signature: { input: { types: ['Patient', 'Medication'] } },
+        },
+      },
+    })
+    class Labelled extends engine.defineDto('Resource') {
+      label = this.column('Patient.name.first().family | Medication.code.text')
+      broken = this.column('Patient.nam')
+    }
+    class AnyElement extends engine.defineDto('Element') {
+      male = this.column("$this = 'male'")
+    }
+    const fp = engine.register(Labelled, AnyElement)
+    class Row extends fp.defineView('Patient') {
+      label = this.column('label()')
+      title = this.column('title()')
+      male = this.column('active.male()')
+    }
+    const patient = { resourceType: 'Patient', active: true, name: [{ family: 'Doe' }] } as const
+    expect(analyzeDto(Row)).toEqual([])
+    expect({ ...Row.from(patient, { strict: true }) }).toEqual({ label: 'Doe', title: 'Doe', male: false })
+    expect(() => fp.evaluate('broken()', patient, { strict: true })).toThrow("Custom function 'broken'")
+  })
+
+  it('strict projection reads a primitive or Quantity root as every type of its kind, as analyzeDto does', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class Text extends engine.defineDto('string') {
+      size = this.column('String.length()')
+    }
+    class Amount extends engine.defineDto('Quantity') {
+      code = this.column('ofType(System.Quantity).code')
+    }
+    expect(analyzeDto(Text)).toEqual([])
+    expect(Text.from(['abc'], { strict: true }).map(row => row.size)).toEqual([3])
+    expect(analyzeDto(Amount).map(finding => finding.code)).toEqual(['unknown-element'])
+    expect(() => Amount.from({ value: 1, code: 'kg' }, { strict: true })).toThrow('[unknown-element]')
+  })
+
   it('does not walk the other bodies again inside each body a call may run', () => {
     const ast = parse('(contained.label() | id).first()')
     let bodies = 0

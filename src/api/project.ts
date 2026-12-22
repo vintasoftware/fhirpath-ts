@@ -1,3 +1,4 @@
+import { columnInputTypes } from '../analyzer/analyze.ts'
 import { envCollection, type EvaluationContext, type NameTable, scopeFor } from '../engine/context.ts'
 import { evaluateNode } from '../engine/evaluator.ts'
 import { ProjectionRowError } from '../errors.ts'
@@ -216,10 +217,17 @@ export function projectRows(
     const root = toCollection(subject)
     const at: RowPosition = { index, total }
     if (options.strict === true) {
+      const typesOf = (type?: string) => (type === undefined ? undefined : columnInputTypes(options.model, type))
       const strictOptions = { ...options, env: { ...options.env, rowIndex: index, rowTotal: total } }
       for (const [name, plannedColumn] of planned) {
         column = name
-        assertStrictExpression(plannedColumn.ast, root, strictOptions, roots?.columnRoots[name], roots?.fhirType)
+        assertStrictExpression(
+          plannedColumn.ast,
+          root,
+          strictOptions,
+          typesOf(roots?.columnRoots[name]),
+          typesOf(roots?.fhirType)
+        )
       }
       column = undefined
     }

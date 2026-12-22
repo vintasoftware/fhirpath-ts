@@ -251,6 +251,9 @@ hold the shared implementation rules:
   `columnInputTypes` roots a column body's analysis on them, and
   `expressionBodyInput` types a called body from the focus types dispatch
   admits, so the checker does not call an `ofType()` empty that the engine fills.
+  Strict evaluation keeps a body's errors, so it reports the body on the declared
+  input and uses the focus only to type the call: a `Resource` column may have a
+  branch for each resource type.
   Both rules go type by type. The engine asks only that one item fit, so in a
   mixed collection a body may also see an item of another kind.
 - `resolveByInput` chooses the first registered declaration that accepts the
