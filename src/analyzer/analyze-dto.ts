@@ -6,12 +6,13 @@ import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { parse } from '../parser/parser.ts'
 import type { FhirpathTypeDeclarations } from '../typed/infer.ts'
-import { valueKindOfTypeName } from '../values/type-compat.ts'
+import { describeTypes, valueKindOfTypeName } from '../values/type-compat.ts'
 import {
   analyzeAstStates,
   analyzeExpressionDetailed,
   type AnalyzeOptions,
   type AnalyzerDiagnostic,
+  columnInputTypes,
   type DeclaredFunction,
   type DeclaredVariable,
   type EvaluationValueOption,
@@ -209,7 +210,7 @@ export function forEachDtoExpression(
       ...(column !== undefined && { column }),
       options: {
         ...context,
-        inputType: context.inputType ?? root,
+        inputType: context.inputType ?? columnInputTypes(context.model, root),
         variables: { ...callerNames, ...context.variables, ...declared, ...PROJECT_ROW_VARIABLES },
       },
     })
@@ -280,7 +281,7 @@ function declaredTypeMismatch(
     /* v8 ignore next -- without a model the analyzer never reaches a complex FHIR type, so the model-less half cannot be exercised */
     return model === undefined || model.isSubtypeOf(type, canonical) || model.isSubtypeOf(canonical, type)
   })
-  return fits ? undefined : `Column declares type '${claimed}', but the expression yields ${yielded.join(' | ')}`
+  return fits ? undefined : `Column declares type '${claimed}', but the expression yields ${describeTypes(yielded)}`
 }
 
 /** A pre-compiled var's source text; a pre-bound TypedValue[] has nothing to analyze. */

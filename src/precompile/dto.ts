@@ -12,10 +12,8 @@ import {
   analyzeAstStates,
   type AnalyzeOptions,
   type AnalyzerDiagnostic,
-  type DeclaredFunction,
   type DeclaredVariable,
   type NodeStates,
-  type SingleDeclaredFunction,
 } from '../analyzer/analyze.ts'
 import { checkDtoExpression, type DtoExpression, forEachDtoExpression } from '../analyzer/analyze-dto.ts'
 import { createCachedCompiler, type CustomFunction, type SingleCustomFunction } from '../api/compile.ts'
@@ -25,7 +23,7 @@ import type { SourceSpan } from '../errors.ts'
 import { functions as builtInFunctions } from '../functions/registry.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
-import { canonicalFocusType, unsatisfiedInput } from '../values/type-compat.ts'
+import { canonicalFocusType, describeTypes, unsatisfiedInput } from '../values/type-compat.ts'
 import {
   FHIR_PRIMITIVE_TO_SYSTEM,
   SYSTEM_BOOLEAN,
@@ -209,8 +207,6 @@ export class DtoCompiler {
   private readonly parseCache = createCachedCompiler(0)
   /** Each class's members as the compiler reads them, once every column is analyzed. */
   private readonly analyses = new Map<DtoClass, ReadonlyMap<string, Analyzed>>()
-  /** The classes being analyzed: a column another member calls is analyzed when it is first asked for. */
-  private readonly analyzing = new Map<DtoClass, (column: string) => Analyzed | undefined>()
   /** The DTOs whose columns each class calls. */
   private readonly called = new Map<DtoClass, Set<DtoClass>>()
 
@@ -390,71 +386,32 @@ export class DtoCompiler {
       return checker.ast === undefined
         ? checker
         : analyzeMember(
-            { ...expression, options: this.runtimeOptions(definition, expression.options, checker.states) },
+            { ...expression, options: this.runtimeOptions(definition, expression) },
             'with the types JSON values have, the checker'
           )
     }
-    const vars = new Map<string, Analyzed>()
-    const columns = new Map<string, DtoExpression>()
-    const results = new Map<string, Analyzed>()
-    const running = new Set<string>()
-    // A column is analyzed when a member that calls it first asks for its
-    // result; a call cycle, which the engine refuses, reads no result.
-    const column = (name: string): Analyzed | undefined => {
-      const found = results.get(name)
-      const expression = columns.get(name)
-      if (found !== undefined || expression === undefined || running.has(name)) {
-        return found
-      }
-      running.add(name)
+    const members = new Map<string, Analyzed>()
+    forEachDtoExpression(cls, undefined, expression => {
       const analyzed = read(expression)
-      running.delete(name)
-      results.set(name, analyzed)
-      return analyzed
-    }
-    this.analyzing.set(cls, column)
-    try {
-      forEachDtoExpression(cls, undefined, expression => {
-        if (expression.column !== undefined) {
-          columns.set(expression.member, expression)
-          // Nothing reads a column's result here: only a var's types the later members.
-          return { types: undefined, single: undefined, ordered: undefined }
-        }
-        const analyzed = read(expression)
-        vars.set(expression.member, analyzed)
-        return analyzed.result
-      })
-      const members = new Map(vars)
-      for (const name of columns.keys()) {
-        members.set(name, column(name) as Analyzed)
-      }
-      this.analyses.set(cls, members)
-      return members
-    } finally {
-      this.analyzing.delete(cls)
-    }
+      members.set(expression.member, analyzed)
+      return analyzed.result
+    })
+    this.analyses.set(cls, members)
+    return members
   }
 
-  /** A column as the compiler reads it, also while its class is being analyzed. */
+  /** A column as the compiler reads it. */
   private analyzedColumn(origin: { dto: DtoClass; column: string }): Analyzed | undefined {
-    const column = this.analyzing.get(origin.dto)
-    return column === undefined ? this.analyze(origin.dto).get(origin.column) : column(origin.column)
+    return this.analyze(origin.dto).get(origin.column)
   }
 
   /**
    * An expression's analysis options with the types JSON values have at run
    * time: a `callerEnv` or `envTypes` primitive declaration becomes the System
    * type `toTypedValue` gives its JSON value (`FHIR.string` is a
-   * `System.String`), and a DTO column the expression calls yields what its
-   * body yields, not its `type` or `enum` option. Only the functions the
-   * checker saw called (`states`) are rewritten, so a column's analysis asks
-   * for the columns it calls and no others.
+   * `System.String`).
    */
-  private runtimeOptions(
-    definition: DtoDefinition,
-    options: AnalyzeOptions,
-    states: ReadonlyMap<AstNode, NodeStates>
-  ): AnalyzeOptions {
+  private runtimeOptions(definition: DtoDefinition, { member, options }: DtoExpression): AnalyzeOptions {
     const { model } = options
     const callerNames = new Set(definition.callerEnvNames)
     const declaredEnvNames = new Set(Object.keys(normalizeEnvKeys(definition.engine.defaults.envTypes)))
@@ -473,43 +430,9 @@ export class DtoCompiler {
       }
       variables = next
     }
-    let functions = options.functions
-    if (functions !== undefined) {
-      const next: Record<string, DeclaredFunction> = { ...functions }
-      for (const node of states.keys()) {
-        if (node.kind !== 'call') {
-          continue
-        }
-        const name = node.name
-        const entry = functions[name]
-        if (entry !== undefined) {
-          next[name] =
-            'overloads' in entry
-              ? { overloads: entry.overloads.map(candidate => this.runtimeFunction(candidate)) }
-              : this.runtimeFunction(entry)
-        }
-      }
-      functions = next
-    }
-    return { ...options, ...(variables !== undefined && { variables }), ...(functions !== undefined && { functions }) }
-  }
-
-  private runtimeFunction<T extends SingleDeclaredFunction>(candidate: T): T {
-    const origin = columnOrigin(candidate)
-    if (origin === undefined || candidate.criteria === true || candidate.signature?.result === undefined) {
-      return candidate
-    }
-    const yielded = this.analyzedColumn(origin)?.result.types
-    if (yielded === undefined) {
-      return candidate
-    }
-    return {
-      ...candidate,
-      signature: {
-        ...candidate.signature,
-        result: { ...candidate.signature.result, types: yielded },
-      },
-    }
+    // The compiled code of a column runs on the class's root type alone (see `host`).
+    const inputType = definition.columnRoots[member] ?? definition.fhirType
+    return { ...options, inputType, ...(variables !== undefined && { variables }) }
   }
 
   private compileMember(
@@ -710,10 +633,10 @@ export class DtoCompiler {
         }
       }
     }
-    // The checker types the call from the declaration the focus selects: from
-    // its `type` or `enum` option when it has one, else from its body. The
-    // engine returns what the body it runs yields, and an empty focus runs the
-    // name's first declaration, so the call's types must cover each of those.
+    // The checker types the call from the body of the declaration the focus
+    // selects, or from its `type` or `enum` option when it cannot infer the
+    // body, which the compiler refuses. An empty focus runs the name's first
+    // declaration, so the call's types must cover what that one yields too.
     const typed = states.result.types
     const covered = new Set(typed === undefined ? [] : possible(typed))
     const reference = (index: number): HostCall => {
@@ -729,12 +652,16 @@ export class DtoCompiler {
         // A criteria yields the Boolean the engine makes of its body.
         const yielded = candidate.criteria === true ? [SYSTEM_BOOLEAN] : this.analyzedColumn(origin)?.result.types
         const outside =
-          yielded === undefined ? 'a value of unknown type' : possible(yielded).find(type => !covered.has(type))
+          yielded === undefined
+            ? 'a value of unknown type'
+            : index === chosen
+              ? undefined
+              : possible(yielded).find(type => !covered.has(type))
         if (outside !== undefined) {
           throw new Unsupported(
             index === chosen
-              ? `'${node.name}()', a column declared as ${typed.join(' | ')} whose expression yields ${outside}`
-              : `'${node.name}()' as ${typed.join(' | ')}: an empty focus runs the name's first declaration, which yields ${outside}`,
+              ? `'${node.name}()', a column declared as ${describeTypes(typed)} whose expression yields ${outside}`
+              : `'${node.name}()' as ${describeTypes(typed)}: an empty focus runs the name's first declaration, which yields ${outside}`,
             node.span
           )
         }

@@ -1738,7 +1738,10 @@ describe('classes the compiler refuses', () => {
         asDecimal = this.column('multipleBirth.ofType(integer)', { type: 'decimal' })
         meds = this.column('contained', { type: 'Medication', collection: true })
       }
-      class Row extends fp.register(PatientDto).defineView('Patient', {
+      class ResourceDto extends fp.defineDto('Resource') {
+        self = this.column('%resource', { type: 'Resource' })
+      }
+      class Row extends fp.register(PatientDto, ResourceDto).defineView('Patient', {
         callerEnv: { clinic: { type: 'string' }, limit: { type: 'decimal' } },
       }) {
         shout = this.column('shout().ofType(System.String)', { collection: true })
@@ -1746,12 +1749,14 @@ describe('classes the compiler refuses', () => {
         code = this.column('enumGender().ofType(code)', { collection: true })
         notDecimal = this.column('asDecimal().ofType(decimal)', { collection: true })
         medIds = this.column('meds().ofType(Medication).id', { collection: true })
+        notMeds = this.column('meds().ofType(Patient).id', { collection: true })
+        self = this.column('self().id', { collection: true })
         clinic = this.column('%clinic')
         notCode = this.column('%clinic.ofType(code)', { collection: true })
         over = this.criteria('multipleBirth.ofType(integer) > %limit')
         born = this.column('birthDate.toString()')
       }
-      return { PatientDto, Row }
+      return { PatientDto, ResourceDto, Row }
     })
     expect(outcome(pair.precompiled.PatientDto, amy, { env: { clinic: 'North' } })).toMatchObject({ early: ['North'] })
     expect(outcome(pair.precompiled.PatientDto, amy, { env: { clinic: 'North' } })).toEqual(
@@ -1830,7 +1835,7 @@ describe('classes the compiler refuses', () => {
       'typed().ofType(System.String)',
       questionnaire,
       { value: ['x'] },
-      /'typed\(\)', a column declared as FHIR\.string whose expression yields a value of unknown type/,
+      /'typed\(\)', a column declared as FHIR\.string or another String type whose expression yields a value of unknown type/,
     ],
   ])(
     'a call to a column whose real body type causes a refusal: %s as %o',

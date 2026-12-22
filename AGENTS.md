@@ -247,6 +247,10 @@ hold the shared implementation rules:
   call a typed function. Both runtime dispatch and the analyzer use it.
 - `typesOverlap` decides whether two same-name declarations can be distinguished
   during DTO registration.
+- `typesOfSameKind` lists the types `typesOverlap` admits by value kind alone.
+  `columnInputTypes` roots a column body's analysis on them, and
+  `expressionBodyInput` keeps a call's own types where dispatch admits them, so
+  the checker does not call an `ofType()` empty that the engine fills.
 - `resolveByInput` chooses the first registered declaration that accepts the
   focus.
 - `mergedDeclaration` in `src/analyzer/analyze.ts` widens source declarations
@@ -259,6 +263,16 @@ an `input-type` diagnostic.
 `typesOverlap` must ask the model even when value kinds differ.
 `FHIR.SimpleQuantity` is `Complex`, while `FHIR.Quantity` is `Quantity`, but the
 model says that they overlap.
+
+A call to a DTO column yields what the column's body yields. A column's `type` or
+`enum` is a claim about the row's value, checked by value kind, so the analyzer
+reads it at a call only when it cannot infer the body, and `columnSignature`
+widens it to that kind. The source pass has no body to infer, so
+`columnFunctionDeclaration` drops a complex claim. The type layer has only the
+field's type, which `ColumnFunction` maps to every FHIR type of that TypeScript
+form; `ClaimedColumn` marks a field whose claim does not cover the inferred
+expression, and carries the expression's type to the call. Mark only those
+fields: a marker on every claimed column changes field types for nothing.
 
 Built-in functions must not set `input.types`. Specification functions accept a
 wide range of inputs. `src/analyzer/signatures.test.ts` checks this rule.
@@ -716,9 +730,9 @@ engine is in the output.
   (`DtoCompiler.analyze` in `src/precompile/dto.ts`): a `callerEnv` or
   `envTypes` FHIR primitive declaration is the System type `toTypedValue`
   gives (`System.String`, `System.Boolean`, `System.Integer`, and
-  `System.Integer | System.Decimal` for a caller decimal), and a called DTO
-  column yields what its body yields, not its `{ type }` or `{ enum }`. A
-  member the checker refuses keeps the checker's refusal: both run
+  `System.Integer | System.Decimal` for a caller decimal), and the class's root
+  is its root type alone, because `host()` refuses a call on another type of its
+  kind. A member the checker refuses keeps the checker's refusal: both run
   `checkDtoExpression` in `src/analyzer/analyze-dto.ts`, so the build refuses
   what `fhirpath-check` reports, a contradicted column type included. Datatype `callerEnv` declarations and
   mismatched owned `env` declarations stay refused. A native function's

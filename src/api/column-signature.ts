@@ -4,6 +4,8 @@
  * AST dependency.
  */
 
+import { typesOfSameKind } from '../values/type-compat.ts'
+
 /** The column options this rule reads; `ColumnOptions` and an AST-derived record both satisfy it. */
 export interface ColumnTypeClaim {
   /** The declared FHIR type (`ColumnOptions.type`). */
@@ -32,7 +34,9 @@ export function columnResultType(column: ColumnTypeClaim): string | undefined {
 /**
  * What a registered column declares as a function. `input` is the type the
  * column was written for, which is the DTO class's `fhirType`. `result` is what
- * its expression returns. A column may declare either, both, or neither. The
+ * its `type` or `enum` claims, which the analyzer reads only where it cannot
+ * infer the expression. The claim is checked by value kind, so it names every
+ * type of that kind. A column may declare either, both, or neither. The
  * shape is assignable to `CustomFunctionSignature`.
  */
 export interface ColumnFunctionSignature {
@@ -50,7 +54,7 @@ export function columnSignature(
 ): ColumnFunctionSignature | undefined {
   const type = columnResultType(column)
   const input = hostType === undefined ? undefined : { types: [hostType] }
-  const result = type === undefined ? undefined : { types: [type], single: column.collection !== true }
+  const result = type === undefined ? undefined : { types: typesOfSameKind(type), single: column.collection !== true }
   if (input === undefined && result === undefined) {
     return undefined
   }

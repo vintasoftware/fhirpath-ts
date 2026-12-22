@@ -10,6 +10,7 @@ import {
   criteriaSignature,
 } from '../api/column-signature.ts'
 import { bareEnvironmentName } from '../engine/context.ts'
+import { valueKindOfTypeName } from '../values/type-compat.ts'
 import { type AnalyzerVariable, PROJECT_ROW_VARIABLES } from './declarations.ts'
 import type { SourceVariablePlan } from './source-options.ts'
 
@@ -1052,7 +1053,12 @@ export function columnFunctionDeclaration<N>(
     // whatever the expression returns, because the rule lives on the function.
     return { ...declaration, signature: criteriaSignature(hostType) }
   }
-  const signature = columnSignature(columnClaim(options, ast), hostType)
+  const { type, ...claim } = columnClaim(options, ast)
+  // A column may claim a type its expression only relates to, such as `Medication`
+  // for `contained`. A primitive claim still gives the value kind; a complex one
+  // proves nothing without the expression's own type.
+  const proven = type !== undefined && valueKindOfTypeName(type) === 'Complex' ? undefined : type
+  const signature = columnSignature({ ...claim, type: proven }, hostType)
   return signature === undefined ? declaration : { ...declaration, signature }
 }
 

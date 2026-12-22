@@ -1031,7 +1031,7 @@ describe('the walkers agree on a site’s context', () => {
         "  counted = this.column('code.label().length()')",
         '}',
       ].join('\n'),
-      expected: ['operand-type: length() expects a String input, found FHIR.integer'],
+      expected: ['operand-type: length() expects a String input, found FHIR.integer or another Numeric type'],
     },
     {
       name: 'a field name shared with a rootless declaration keeps no claim at all',

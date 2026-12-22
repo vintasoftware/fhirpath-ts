@@ -16,6 +16,7 @@ export { compile, CompiledExpression, DEFAULT_PARSE_CACHE_SIZE } from './api/com
 export type { ConstraintCheckResult, ConstraintIssue, FhirConstraint, OperationOutcome } from './api/constraints.ts'
 export type {
   BundleInput,
+  ClaimedColumn,
   DtoBase,
   DtoBaseClass,
   DtoBaseOptions,

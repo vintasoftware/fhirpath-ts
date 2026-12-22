@@ -428,7 +428,9 @@ Set `collection: true` for an array. Other options are:
 | `collection` | Return all results instead of one scalar |
 | `required` | DTO columns only: the input must carry this path; see [Required columns](#required-columns) |
 
-`type` is a TypeScript declaration. The runtime does not validate it. Use the
+`type` is a TypeScript declaration. The runtime does not validate it, and a call
+to a registered column does not take its type from it
+([Registering DTOs](#registering-dtos)). Use the
 analyzer or a DTO check when an expression falls outside TypeScript's inference
 subset.
 
@@ -1210,7 +1212,9 @@ fp.first('Condition.code.displayText()', condition) // string | undefined
 ```
 
 Registration publishes every column under its field name. Each function accepts
-the DTO's `fhirType`. A model is required so the engine can reject calls on an
+the DTO's `fhirType`, and for a primitive or Quantity the other types of its
+value kind: a column of an `integer` DTO also runs on a decimal, and one of a
+`string` DTO on a `uri`. A model is required so the engine can reject calls on an
 incompatible focus.
 
 The new engine's type includes the registered functions, so calls to them are
@@ -1221,7 +1225,14 @@ whose value no FHIR type represents, such as a lookup-table row, keeps an
 `unknown[]` call result.
 
 A registered column is also a function that returns its expression's own result,
-without `default` or other projection options. `register()` therefore accepts
+without `default` or other projection options. A call is therefore typed from the
+expression, not from the column's `type` or `enum`: with
+`sex = this.column('gender', { enum: ['male', 'female'] })`, `sex()` is a `code`,
+and `sex().ofType(code)` keeps it. When the checker cannot infer the expression,
+a `type` or `enum` stands for any type of its value kind. When TypeScript infers
+an expression that a `type` does not cover, such as `type: 'Medication'` on
+`contained`, the field is `Medication`, and a call to it is `FhirResource[]`.
+`register()` therefore accepts
 only DTOs from `defineDto()` on that engine or an engine it derives from. It
 rejects views, getters, and plain fields, because the engine's types read every
 non-method field of a registered DTO as a column.

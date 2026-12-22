@@ -1,12 +1,20 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
-import { analyzeDto, analyzeEngineDtos, analyzeExpression, type AnalyzeOptions } from '../analyzer/index.ts'
+import {
+  analyzeDto,
+  analyzeEngineDtos,
+  analyzeExpression,
+  analyzeExpressionDetailed,
+  type AnalyzeOptions,
+} from '../analyzer/index.ts'
 import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
 import type {
   Appointment,
   Bundle,
   Condition,
   DiagnosticReport,
+  FhirResource,
+  Medication,
   Observation,
   Organization,
   Patient,
@@ -1440,10 +1448,11 @@ describe('DTOs registered engine-wide', () => {
     const functions = engine.defaults.functions ?? {}
     const codes = (expression: string): [string, string][] =>
       analyzeExpression(expression, { model: r4Model, inputType: 'Condition', functions }).map(d => [d.code, d.message])
-    // Resolved to the Coding column, so its declared String result is what the
-    // rest of the chain is checked against.
-    expect(codes('code.coding.displayText().length()')).toEqual([])
-    expect(codes('code.coding.displayText() + 1')).toEqual([
+    // Resolved to the Coding column, so what its body yields, one code for each
+    // coding, is what the rest of the chain is checked against.
+    expect(codes('code.coding.first().displayText().length()')).toEqual([])
+    expect(codes('code.coding.displayText().length()').map(([code]) => code)).toEqual(['singleton-required'])
+    expect(codes('code.coding.first().displayText() + 1')).toEqual([
       ['operand-type', "Operator '+' is not defined for these operand types"],
     ])
     expect(codes('subject.reference.displayText()')).toEqual([
@@ -1633,6 +1642,139 @@ describe('analyzeDto', () => {
       'Shaw'
     )
     expect([...analyzeDto(PatientLabel), ...analyzeDto(Row)]).toEqual([])
+  })
+
+  it('types a column call from its expression, and reads type and enum as a claim about the row', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class PatientClaims extends engine.defineDto('Patient') {
+      sex = this.column('gender', { enum: ['male', 'female', 'other', 'unknown'] })
+      shout = this.column('gender.upper()', { type: 'string' })
+      drug = this.column('contained', { type: 'Medication', collection: true })
+    }
+    class ObservationClaims extends engine.defineDto('Observation') {
+      reading = this.column('value', { type: 'string' })
+      drug = this.column('contained.ofType(Patient)', { type: 'Patient', collection: true })
+      codes = this.column('category.coding.code', { type: 'string' })
+    }
+    const claims = engine.register(PatientClaims, ObservationClaims)
+    class Row extends claims.defineView('Patient') {
+      asCode = this.column('sex().ofType(code)', { collection: true })
+      asSystem = this.column('shout().ofType(System.String)', { collection: true })
+      contained = this.column('drug()', { collection: true })
+      patients = this.column('drug().ofType(Patient).gender', { collection: true })
+    }
+    class ReadingRow extends claims.defineView('Observation') {
+      quantity = this.column('reading().ofType(Quantity).value', { collection: true })
+      text = this.column('reading().ofType(string)', { collection: true })
+    }
+    expect([...analyzeDto(PatientClaims), ...analyzeDto(ObservationClaims)]).toEqual([])
+    expect([...analyzeDto(Row), ...analyzeDto(ReadingRow)]).toEqual([])
+    const inner: Patient = { resourceType: 'Patient', gender: 'other' }
+    const patient: Patient = {
+      resourceType: 'Patient',
+      gender: 'male',
+      contained: [inner],
+    }
+    const row = Row.from(patient)
+    expect({ ...row }).toEqual({
+      asCode: ['male'],
+      asSystem: ['MALE'],
+      contained: patient.contained,
+      patients: ['other'],
+    })
+    expect({ ...ReadingRow.from(weighed) }).toEqual({ quantity: [80], text: [] })
+    expectTypeOf(row.contained).toEqualTypeOf<FhirResource[]>()
+    expectTypeOf(row.patients).toEqualTypeOf<NonNullable<Patient['gender']>[]>()
+    expectTypeOf(ReadingRow.from(weighed).quantity).toEqualTypeOf<number[]>()
+    // The field keeps the claimed type, and only a claim that covers less than the expression is marked.
+    expectTypeOf(PatientClaims.from(patient).drug).toExtend<Medication[]>()
+    expectTypeOf(PatientClaims.from(patient).shout).toEqualTypeOf<string | undefined>()
+    expectTypeOf(PatientClaims.from(patient).sex).toEqualTypeOf<Patient['gender']>()
+
+    const functions = claims.defaults.functions ?? {}
+    const analyzed = (expression: string, inputType: string | undefined) =>
+      analyzeExpressionDetailed(expression, {
+        model: r4Model,
+        functions,
+        ...(inputType !== undefined && { inputType }),
+      })
+    expect(analyzed('sex()', 'Patient').result.types).toEqual(['FHIR.code'])
+    // A row takes one code, and the call returns every code the expression yields.
+    expect(analyzed('codes().upper()', 'Observation').diagnostics.map(d => d.code)).toEqual(['singleton-required'])
+    expect(analyzed('sex().ofType(System.String)', 'Patient').diagnostics.map(d => d.code)).toEqual(['always-empty'])
+    // A focus that fits both declarations yields what either body does.
+    expect(analyzed('drug()', undefined).result.types).toEqual(['FHIR.Resource', 'FHIR.Patient'])
+  })
+
+  it('falls back to the claimed kind where the checker cannot infer the expression', () => {
+    const engine = new FhirPathEngine({ model: r4Model, functions: { lookup: { fn: () => ['x'] } } })
+    class Opaque extends engine.defineDto('Patient') {
+      label = this.column('lookup()', { type: 'string' })
+    }
+    const functions = engine.register(Opaque).defaults.functions ?? {}
+    const found = (expression: string) =>
+      analyzeExpression(expression, { model: r4Model, inputType: 'Patient', functions }).map(d => [d.code, d.message])
+    // The value may be a string of any type.
+    expect(found('label().ofType(System.String)')).toEqual([])
+    expect(found('label().ofType(code)')).toEqual([])
+    expect(found('label().ofType(HumanName)')).toEqual([
+      [
+        'always-empty',
+        'No candidate type (FHIR.string or another String type) can be a FHIR.HumanName, so this is always empty',
+      ],
+    ])
+  })
+
+  it('accepts ofType() in a column body for each type the engine runs the column on', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class AmountDto extends engine.defineDto('integer') {
+      asDecimal = this.column('$this.ofType(decimal)', { collection: true })
+      asInteger = this.column('$this.ofType(integer)', { collection: true })
+      asQuantity = this.column('$this.ofType(Quantity)', { collection: true })
+    }
+    class TextDto extends engine.defineDto('string') {
+      asUri = this.column('$this.ofType(uri)', { collection: true })
+      asSystem = this.column('$this.ofType(System.String)', { collection: true })
+    }
+    class DateDto extends engine.defineDto('date') {
+      asDateTime = this.column('$this.ofType(dateTime)', { collection: true })
+    }
+    const kinds = engine.register(AmountDto, TextDto, DateDto)
+    class LocationRow extends kinds.defineView('Location') {
+      latitude = this.column('position.latitude.asDecimal()', { collection: true })
+    }
+    class QuestionnaireRow extends kinds.defineView('Questionnaire') {
+      url = this.column('url.asUri()', { collection: true })
+      id = this.column('id.asSystem()', { collection: true })
+      date = this.column('date.asDateTime()', { collection: true })
+    }
+    // Only a type of another kind can never reach the body.
+    expect([AmountDto, TextDto, DateDto].flatMap(dto => analyzeDto(dto)).map(f => [f.member, f.code])).toEqual([
+      ['asQuantity', 'always-empty'],
+    ])
+    expect([...analyzeDto(LocationRow), ...analyzeDto(QuestionnaireRow)]).toEqual([])
+    const location = { resourceType: 'Location', position: { latitude: 1.5, longitude: 2 } } as const
+    expect(LocationRow.from(location).latitude).toEqual([1.5])
+    expect(
+      QuestionnaireRow.from({
+        resourceType: 'Questionnaire',
+        id: 'q',
+        status: 'draft',
+        url: 'urn:q',
+        date: '2026-01-05',
+      })
+    ).toEqual({ url: ['urn:q'], id: ['q'], date: ['2026-01-05'] })
+    expect(kinds.evaluate('position.latitude.asDecimal()', location, { strict: true })).toEqual([1.5])
+
+    // A call types the body from its focus, so a call that is always empty is still reported.
+    const types = (expression: string, inputType: string) =>
+      analyzeExpressionDetailed(expression, {
+        model: r4Model,
+        inputType,
+        functions: kinds.defaults.functions ?? {},
+      }).result.types
+    expect(types('position.latitude.asDecimal()', 'Location')).toEqual(['FHIR.decimal'])
+    expect(types('position.latitude.asInteger()', 'Location')).toEqual([])
   })
 
   it('reports a call to a column that always calls itself, at the call', () => {

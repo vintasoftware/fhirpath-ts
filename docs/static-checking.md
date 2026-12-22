@@ -280,6 +280,11 @@ information to prove an error.
   another package's import rules the call out. A class extending an imported
   base class is read as a DTO only when TypeScript type information proves it;
   otherwise the CLI reports its columns as skipped and ESLint leaves them alone.
+- A call to a column of the same file is typed from the column's `type` or
+  `enum`, because the source pass does not infer the column's expression. A
+  primitive `type` stands for any type of its value kind, and a complex one,
+  such as `type: 'Medication'`, leaves the call's type unknown. The loaded check
+  types the call from the expression.
 - A DTO needs a statically known `fhirType` for element and type checks. A
   string literal in its `defineDto('Type')` or `defineView('Type')` call provides
   that type, directly or through a base class. A class built by a function
