@@ -800,7 +800,8 @@ engine is in the output.
   selects; the walk also covers the first declaration an empty focus runs.
   Both apply to a call within one class too. The walk reads the nodes from the
   analysis states, which hold every node of an expression the analysis
-  accepts, and follows the declarations a call may run: those that take the
+  accepts and none of a body it calls, because a called body resolves names in
+  its own class's table, and follows the declarations a call may run: those that take the
   static focus, and the first, which an empty focus runs.
 - `defineDto()`/`defineView()` refuse a `vars` name that a row's env holds,
   as the engine refuses that var on every row. A per-call `env` name is known

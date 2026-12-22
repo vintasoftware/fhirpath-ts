@@ -610,7 +610,7 @@ class Analyzer {
   /** Inside repeatedItems()'s exploratory walks, which read an unknown element as empty, as the runtime does. */
   private exploringRepeat = 0
   private readonly reportUnchecked: boolean
-  /** Told each node's focus and result as the walk leaves it. */
+  /** Told the focus and result of each of the expression's own nodes as the walk leaves it. */
   private readonly observe: NodeObserver | undefined
   /** The root focus, one object so a walk can tell it is analyzing the focus itself. */
   private readonly rootFocus: StaticState
@@ -696,7 +696,10 @@ class Analyzer {
 
   walk(node: AstNode, input: StaticState, scope: VariableScope): StaticState {
     const result = this.walkNode(node, input, scope)
-    this.observe?.(node, input, result)
+    // A called body's nodes belong to the body, whose names its own class resolves.
+    if (this.activeExpressionFunctions.size === 0) {
+      this.observe?.(node, input, result)
+    }
     return result
   }
 

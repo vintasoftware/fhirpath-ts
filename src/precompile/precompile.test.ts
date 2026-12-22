@@ -2108,6 +2108,38 @@ describe('classes the compiler refuses', () => {
     }
   })
 
+  it('compiles a label that falls back to a function calling another class’s label', () => {
+    const pair = both(lib => {
+      const r4 = new lib.FhirPathEngine({ model: lib.r4Model })
+      class PatientDto extends r4.defineDto('Patient') {
+        label = this.column('name.first().family')
+      }
+      const labelled = r4.register(PatientDto)
+      class AnyDto extends labelled.defineDto('Resource') {
+        title = this.column('(ofType(Patient).label() | id).first()')
+      }
+      const titled = labelled.register(AnyDto)
+      class OrganizationDto extends titled.defineDto('Organization') {
+        label = this.column('(name | title()).first()')
+      }
+      class Row extends titled.register(OrganizationDto).defineView('Patient') {
+        clinic = this.column('contained.ofType(Organization).first().label()')
+      }
+      return { PatientDto, AnyDto, OrganizationDto, Row }
+    })
+    const holding = (organization: object) => ({
+      resourceType: 'Patient',
+      contained: [{ resourceType: 'Organization', id: 'o', ...organization }],
+    })
+    for (const [input, clinic] of [
+      [holding({ name: 'Clinic' }), 'Clinic'],
+      [holding({}), 'o'],
+    ] as const) {
+      expect(outcome(pair.precompiled.Row, input)).toEqual({ clinic })
+      expect(outcome(pair.engine.Row, input)).toEqual({ clinic })
+    }
+  })
+
   it('compiles toQuantity() and convertsToQuantity() on FHIR Quantities and primitives', () => {
     const pair = both(lib => {
       const fp = new lib.FhirPathEngine({ model: lib.r4Model })
