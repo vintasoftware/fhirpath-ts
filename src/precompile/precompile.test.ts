@@ -1704,6 +1704,40 @@ describe('a from() subject takes the type of a root other than a resource', () =
     expect(outcome(engine.ComponentRow, component)).toEqual({ text: 'Systolic', status: undefined })
     expect(outcome(precompiled.ComponentRow, component)).toEqual({ text: 'Systolic', status: undefined })
   })
+
+  // The checker types `%resource` as the Observation, which it is only in a call from an Observation view.
+  it('compiles a call on a backbone root %resource only when it is narrowed', () => {
+    const declare = (lib: Lib, path: string) => {
+      const base = new lib.FhirPathEngine({ model: lib.r4Model })
+      class ObservationDto extends base.defineDto('Observation') {
+        tag = this.column('status')
+      }
+      const tagged = base.register(ObservationDto)
+      class ComponentDto extends tagged.defineDto('Observation.component') {
+        holderTag = this.column(path)
+      }
+      class Row extends tagged.register(ComponentDto).defineView('Observation') {
+        tag = this.column('component.holderTag()')
+      }
+      return { ObservationDto, ComponentDto, Row }
+    }
+    const component = { code: { text: 'Systolic' } }
+    const observation = { resourceType: 'Observation', status: 'final', code: {}, component: [component] }
+
+    const direct = declare(ENGINE, '%resource.tag()').ComponentDto
+    expect(new DtoCompiler().compile(direct as DtoClass).unsupported.map(entry => entry.reason)).toEqual([
+      "the compiler does not translate 'tag()' on a focus that may hold a type other than Observation; narrow it with ofType()",
+    ])
+    expect(outcome(direct, component)).toMatchObject({
+      message: "Function 'tag' expects FHIR.Observation as input, but the focus is FHIR.Observation.component",
+    })
+
+    const { engine, precompiled } = both(lib => declare(lib, '%resource.ofType(Observation).tag()'))
+    for (const side of [engine, precompiled]) {
+      expect(outcome(side.ComponentDto, component)).toEqual({ holderTag: undefined })
+      expect(outcome(side.Row, observation)).toEqual({ tag: 'final' })
+    }
+  })
 })
 
 describe('classes the compiler refuses', () => {
