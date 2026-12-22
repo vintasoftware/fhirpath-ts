@@ -1659,11 +1659,15 @@ class Analyzer {
     return survivors
   }
 
-  /** The candidates that can be a `target`: subtypes stay, supertypes narrow to the target. */
+  /**
+   * The candidates that `ofType(target)` may keep: a type that matches by the
+   * runtime rule stays, and a supertype narrows to the target. A `code` is
+   * neither for `string`, because `ofType()` selects FHIR primitives by exact type.
+   */
   private survivingTypes(types: readonly string[], target: string): string[] {
     const survivors = new Set<string>()
     for (const type of types) {
-      if (this.isTypeCompatible(type, target)) {
+      if (typeMatches(this.model, type, target.split('.'), 'ofType')) {
         survivors.add(type)
       } else if (this.isTypeCompatible(target, type) || this.mayHoldPrimitive(type, target)) {
         survivors.add(target)

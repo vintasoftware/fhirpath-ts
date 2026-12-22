@@ -758,6 +758,27 @@ describe('lambda result typing', () => {
     ])
   })
 
+  it('ofType() and as() select a FHIR primitive by exact type, as at run time', () => {
+    const patient = { resourceType: 'Patient', gender: 'male' } as const
+    for (const expression of [
+      'Patient.gender.ofType(string)',
+      'Patient.gender.ofType(FHIR.string)',
+      'Patient.gender.as(string)',
+      'Patient.gender as string',
+    ]) {
+      expect(r4.evaluate(expression, patient)).toEqual([])
+      expect(codes(expression)).toEqual(['always-empty'])
+      expect(analyzeExpressionDetailed(expression, options).result.types).toEqual([])
+    }
+    const appointment = { model: r4Model, inputType: 'Appointment' }
+    expect(analyzeExpression('minutesDuration.ofType(integer)', appointment).map(d => d.code)).toEqual(['always-empty'])
+    // `is` matches a subtype, `uri` takes its specializations, and a supertype may hold the named type.
+    expect(codes('Patient.gender is string')).toEqual([])
+    expect(codes('Patient.photo.url.ofType(uri)')).toEqual([])
+    expect(codes('Patient.extension.value.ofType(string)')).toEqual([])
+    expect(codes('Patient.descendants().ofType(string)')).toEqual([])
+  })
+
   // Every operand shape against every other, through every arithmetic operator and the unary
   // signs. The evaluator reads each pair of items on its own, so a choice element, a Quantity
   // profile (Age), a path from an untyped root, and a literal each decide their own result.

@@ -3,16 +3,16 @@
 export const INFERENCE_PRECISION_REPORT = {
   total: 3417,
   checked: 3412,
-  precise: 2887,
-  opaque: 525,
+  precise: 2885,
+  opaque: 527,
   conflict: 0,
   rejected: 4,
   budget: 1,
   families: {
     functions: {
       total: 1831,
-      precise: 1431,
-      opaque: 400,
+      precise: 1429,
+      opaque: 402,
       conflict: 0,
     },
     lambdas: {
@@ -35,8 +35,8 @@ export const INFERENCE_PRECISION_REPORT = {
     },
     paths: {
       total: 2224,
-      precise: 1750,
-      opaque: 474,
+      precise: 1748,
+      opaque: 476,
       conflict: 0,
     },
     resolve: {
@@ -1997,11 +1997,9 @@ export const INFERENCE_PRECISION_REPORT = {
     'official:r5:testIndexer:testIndexerLeading7',
     'official:r5:testIndexer:testIndexerLeading8',
     'official:r5:testIndexer:testIndexerLeading9',
-    'official:r5:testInheritance:testFHIRPathAsFunction11',
     'official:r5:testInheritance:testFHIRPathAsFunction12',
     'official:r5:testInheritance:testFHIRPathAsFunction14',
     'official:r5:testInheritance:testFHIRPathAsFunction15',
-    'official:r5:testInheritance:testFHIRPathAsFunction16',
     'official:r5:testInheritance:testFHIRPathAsFunction17',
     'official:r5:testInheritance:testFHIRPathAsFunction19',
     'official:r5:testInheritance:testFHIRPathAsFunction20',

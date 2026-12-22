@@ -92,6 +92,18 @@ describe('type-level operators', () => {
     >()
   })
 
+  it('selects a FHIR primitive by exact type in ofType() and as, as the analyzer does', () => {
+    // `gender` is a `code`, so nothing is left.
+    expectTypeOf<FhirpathResult<'Patient.gender.ofType(string)'>>().toEqualTypeOf<unknown[]>()
+    expectTypeOf<FhirpathResult<'(Patient.gender).ofType(FHIR.string)'>>().toEqualTypeOf<unknown[]>()
+    expectTypeOf<FhirpathResult<'Patient.gender as string'>>().toEqualTypeOf<unknown[]>()
+    expectTypeOf<FhirpathResult<'Appointment.minutesDuration.ofType(integer)'>>().toEqualTypeOf<unknown[]>()
+    expectTypeOf<FhirpathResult<'Patient.gender.ofType(code)'>>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<'Patient.name.family.ofType(string)'>>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<'Patient.photo.url.ofType(uri)'>>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<'Patient.extension.value.ofType(string)'>>().toEqualTypeOf<string[]>()
+  })
+
   it('types each operand pair as the analyzer does: a Quantity profile, a Long, a date, and an empty operand', () => {
     expectTypeOf<FhirpathResult<'Condition.onset.ofType(Age) * 2'>>().toEqualTypeOf<SystemQuantity[]>()
     expectTypeOf<FhirpathResult<'MedicationRequest.dispenseRequest.expectedSupplyDuration / 2'>>().toEqualTypeOf<

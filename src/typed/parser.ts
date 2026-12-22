@@ -10,6 +10,7 @@ import type { InferenceSourceStepLimit, InferenceTokenLimit } from './inference-
 import type {
   CompactArithmeticRules,
   CompactCalendarUnit,
+  CompactExactTypeName,
   CompactFastFunctionName,
   CompactFunctionRules,
   CompactInfixParselets,
@@ -2326,9 +2327,12 @@ type Narrow<Input extends InferenceState, Target extends string> =
             : CopyEnvironment<[Survivors, never], Input>
           : CopyEnvironment<OpaqueState, Input>
 
+/** `ofType()` and `as` select `CompactExactTypeName` by exact type, so `string` drops a `code`. */
 type NarrowCandidates<Candidates extends string, Target extends string> = Candidates extends Candidates
   ? IsSubtype<Candidates, Target> extends true
-    ? Candidates
+    ? Target extends CompactExactTypeName
+      ? Extract<Candidates, Target>
+      : Candidates
     : IsDeclaredSubtype<Target, Candidates> extends true
       ? Target
       : never

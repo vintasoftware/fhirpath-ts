@@ -20,7 +20,7 @@ const ambiguousNames = new Map<string, boolean>()
 const MAX_AMBIGUOUS_NAMES = 4096
 
 /** True when an unqualified name may mean a System primitive and requires exact `as`/`ofType` matching. */
-function isSystemAmbiguousName(name: string): boolean {
+export function isSystemAmbiguousName(name: string): boolean {
   let ambiguous = ambiguousNames.get(name)
   if (ambiguous === undefined) {
     ambiguous = SYSTEM_PRIMITIVE_NAMES_LOWER.has(name.toLowerCase())
