@@ -6,7 +6,8 @@
 import { glob, readFile } from 'node:fs/promises'
 import { register } from 'node:module'
 import { resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { MessageChannel, type MessagePort, receiveMessageOnPort } from 'node:worker_threads'
 
 // A default import, as `src/sites/index.ts` explains.
 import type TS from 'typescript'
@@ -28,6 +29,8 @@ export interface PrecompiledModules {
   modules: Record<string, string>
   /** Every matched module, by absolute path, in a fixed order. */
   files: string[]
+  /** Every project file that importing the matched modules read, themselves included. */
+  dependencies: string[]
   /** Every class the modules bind, once for each module it is attached in. */
   classes: { file: string; dto: string }[]
   /** What kept the modules from compiling. One entry is enough to keep them all on the engine. */
@@ -40,7 +43,21 @@ interface Exported {
   local: string
 }
 
-let loaderRegistered = false
+/** Receives the URL of each module the loader reads, once the loader is registered. */
+let loads: MessagePort | undefined
+
+/** This package's own modules, which are not the project's. */
+const PACKAGE = new URL('..', import.meta.url).href
+
+/** The modules matching `patterns` under `cwd`, by absolute path, in a fixed order. */
+export async function matchedFiles(patterns: readonly string[], cwd: string): Promise<string[]> {
+  const files: string[] = []
+  for await (const match of glob([...patterns], { cwd, exclude: IGNORED })) {
+    files.push(resolve(cwd, match))
+  }
+  // A file system lists a directory in its own order; the result must not follow it.
+  return files.sort()
+}
 
 /**
  * The exports a module declares itself, each with the module-scope name the
@@ -97,20 +114,17 @@ function ownExports(ts: typeof TS, file: string, source: string): Map<string, st
  * another's on the precompiled runtime.
  */
 export async function precompileDtoModules(patterns: readonly string[], cwd: string): Promise<PrecompiledModules> {
-  if (!loaderRegistered) {
-    register(new URL('../cli/ts-loader.mjs', import.meta.url))
-    loaderRegistered = true
+  if (loads === undefined) {
+    const { port1, port2 } = new MessageChannel()
+    register(new URL('../cli/ts-loader.mjs', import.meta.url), { data: { loads: port2 }, transferList: [port2] })
+    loads = port1
+    loads.unref()
   }
   // Imported here and not at the top: the build's own process imports this file
   // for `RUNTIME_SPECIFIER` and must not load TypeScript. This function runs in
   // the worker, whose module loader needs TypeScript already.
   const { default: ts } = await import('typescript')
-  const files: string[] = []
-  for await (const match of glob([...patterns], { cwd, exclude: IGNORED })) {
-    files.push(resolve(cwd, match))
-  }
-  // A file system lists a directory in its own order; the result must not follow it.
-  files.sort()
+  const files = await matchedFiles(patterns, cwd)
   // A class is attached in every module that binds it, so its columns are in
   // the bundle whenever one of those modules is: an application may import the
   // module that declares the class and not one that binds it again. A
@@ -137,6 +151,13 @@ export async function precompileDtoModules(patterns: readonly string[], cwd: str
         // One name for the class is enough in each module.
         bindings.push({ file, local })
       }
+    }
+  }
+  const dependencies = new Set(files)
+  for (let read = receiveMessageOnPort(loads); read !== undefined; read = receiveMessageOnPort(loads)) {
+    const url = read.message as string
+    if (url.startsWith('file:') && !url.includes('/node_modules/') && !url.startsWith(PACKAGE)) {
+      dependencies.add(fileURLToPath(url))
     }
   }
   const compiler = new DtoCompiler()
@@ -187,6 +208,7 @@ export async function precompileDtoModules(patterns: readonly string[], cwd: str
   return {
     modules,
     files,
+    dependencies: [...dependencies],
     classes: [...exported.values()].flatMap(bindings => bindings.map(({ file, local }) => ({ file, dto: local }))),
     unsupported,
   }

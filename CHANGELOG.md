@@ -16,11 +16,11 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   of about 3 KiB compressed (plus ~4–5 KiB when a column calls `toQuantity()`),
   leaving out the parser, the evaluator, and the R4 model (about 84 KiB). A
   column the compiler does not translate fails the build;
-  `onUnsupported: 'interpret'` keeps the engine. The development server runs the
-  same columns on the same runtime, so code that needs the engine, such as
-  `evaluate()` on a precompiled engine, throws there as it does in production. A
-  build also fails when a compiled module in the bundle throws as it loads. See
-  [Precompiled DTOs](docs/precompiled-dtos.md).
+  `onUnsupported: 'interpret'` keeps the engine. `tests: true` and `dev: true`
+  run the compiled columns under Vitest and on the development server, where code
+  that needs the engine throws as it does in production. A build also fails when
+  the bundle holds a compiled class whose engine is constructed outside `dtos`.
+  See [Precompiled DTOs](docs/precompiled-dtos.md).
 
 ### Changed
 

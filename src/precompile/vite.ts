@@ -1,9 +1,8 @@
 /**
- * The plugin behind `fhirpath-ts/vite`. It compiles a project's DTO modules, so
- * a bundle holds each column as JavaScript and the internal runtime in
- * `src/precompiled`, not the engine and its model. The development server runs
- * the same columns on the same runtime, so what a production build refuses at
- * run time fails there first.
+ * The build plugin behind `fhirpath-ts/vite`. It compiles the DTO modules of a
+ * production build, so the bundle holds each column as JavaScript and the
+ * internal runtime in `src/precompiled`, not the engine and its model. Tests and
+ * the development server can run the same columns on the same runtime.
  *
  * The plugin follows the Rollup plugin interface, which Vite and Rolldown
  * share. Its type is declared here, so this entry needs no bundler installed
@@ -17,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { DEFAULT_DTO_GLOB } from '../cli/dto-check.ts'
 import type { UnsupportedExpression } from './dto.ts'
 import type { LoadError } from './load.ts'
-import { type PrecompiledModules, RUNTIME_SPECIFIER } from './modules.ts'
+import { matchedFiles, type PrecompiledModules, RUNTIME_SPECIFIER } from './modules.ts'
 
 export interface PrecompileOptions {
   /**
@@ -30,7 +29,7 @@ export interface PrecompileOptions {
   cwd?: string
   /**
    * What happens when a column cannot be compiled. `'error'`, the default,
-   * fails the build and names the column; the development server shows the error. `'interpret'` warns and leaves every
+   * fails the build and names the column. `'interpret'` warns and leaves every
    * DTO module on the engine, so the bundle carries the engine again.
    */
   onUnsupported?: 'error' | 'interpret'
@@ -39,6 +38,12 @@ export interface PrecompileOptions {
    * build ships. The modules are read once, when the run starts.
    */
   tests?: boolean
+  /**
+   * Also compile on the development server, so the browser runs the columns a
+   * production build ships, and code that needs the engine throws there as it
+   * does in production. The server restarts when a DTO module changes.
+   */
+  dev?: boolean
 }
 
 interface PluginContext {
@@ -49,31 +54,17 @@ interface PluginContext {
 
 interface ResolvedConfigLike {
   command?: string
+  /** The files Vite restarts its development server for. */
+  configFileDependencies?: string[]
+  logger?: { warn(message: string): void }
   resolve?: {
     alias?: readonly { find?: string | RegExp; replacement?: string }[] | Record<string, string>
   }
 }
 
-/** A module of a Vite development server's graph. */
-interface ServedModule {
-  file: string | null
-  importers: Set<this>
-}
-
-/** The part of a Vite development environment the plugin updates modules in. */
-interface ServedEnvironment<Module extends ServedModule> {
-  moduleGraph: {
-    getModulesByFile(file: string): Set<Module> | undefined
-    invalidateAll(): void
-  }
-  hot: { send(payload: { type: 'full-reload' }): void }
-}
-
-interface HotUpdate<Module extends ServedModule> {
-  type: 'create' | 'update' | 'delete'
-  file: string
-  timestamp: number
-  modules: Module[]
+interface DevServerLike {
+  watcher: { on(event: 'add', listener: (file: string) => void): unknown }
+  restart(): Promise<void>
 }
 
 /** The Rollup-compatible plugin `precompileDtos()` returns. */
@@ -84,23 +75,26 @@ export interface PrecompilePlugin {
   apply(config: unknown, env: { command: string; isPreview?: boolean }): boolean
   config(config: unknown, env: { command: string }): { optimizeDeps: { exclude: string[] } } | null
   configResolved(config: ResolvedConfigLike): void
+  configureServer(server: DevServerLike): void
   buildStart(this: PluginContext): void
-  resolveId(this: PluginContext, source: string, importer: string | undefined): Promise<string | null>
-  transform(this: PluginContext, code: string, id: string): { code: string; map: null } | null
+  resolveId(
+    this: PluginContext,
+    source: string,
+    importer: string | undefined,
+    options?: { ssr?: boolean }
+  ): Promise<string | null>
+  transform(
+    this: PluginContext,
+    code: string,
+    id: string,
+    options?: { ssr?: boolean }
+  ): { code: string; map: null } | null
   generateBundle(
     this: PluginContext,
     options: unknown,
     bundle: Record<string, { type: string; modules?: Record<string, unknown> }>
   ): void
-  /** Called for each environment, with the modules of that environment the change reaches. */
-  hotUpdate<Module extends ServedModule>(
-    this: PluginContext & { environment: ServedEnvironment<Module> },
-    update: HotUpdate<Module>
-  ): Module[]
 }
-
-/** A script module, by its name. */
-const SCRIPT = /\.[cm]?[jt]sx?$/
 
 /** The engine entries a DTO module imports, which a compiled module reads from the precompiled runtime. */
 const ENGINE_SPECIFIERS: ReadonlySet<string> = new Set(['fhirpath-ts', 'fhirpath-ts/r4'])
@@ -109,6 +103,15 @@ const ENGINE_SPECIFIERS: ReadonlySet<string> = new Set(['fhirpath-ts', 'fhirpath
 const RUNTIME_ENTRY = fileURLToPath(
   /* v8 ignore next -- the tests run the source; `pnpm check:package` runs the built plugin */
   new URL(import.meta.url.endsWith('.ts') ? '../precompiled/index.ts' : '../precompiled/index.js', import.meta.url)
+)
+
+/**
+ * The module every full engine loads, by its path in this package. A class on an
+ * engine that no matched module constructs can only reach a bundle that holds it.
+ */
+const ENGINE_ENTRY = fileURLToPath(
+  /* v8 ignore next -- the tests run the source; `pnpm check:package` runs the built plugin */
+  new URL(import.meta.url.endsWith('.ts') ? '../api/engine.ts' : '../api/engine.js', import.meta.url)
 )
 
 /** A module id without the query a bundler may add. */
@@ -186,15 +189,14 @@ function serializeAliases(alias: NonNullable<ResolvedConfigLike['resolve']>['ali
 }
 
 /**
- * Compiles DTO columns. Add it to the Vite config's plugins:
+ * Compiles DTO columns at build time. Add it to a production build's plugins:
  *
  *     precompileDtos()
  *
  * By default it matches `'**\/*.dto.ts'`, like `fhirpath-check`; pass `dtos`
  * when views or the engine live in other modules. The modules are imported in a
- * separate process, to read their classes: once for a build, and again on the
- * development server when one of them changes. Tests keep the engine unless
- * `tests` is set.
+ * separate process, to read their classes. The development server keeps the
+ * engine unless `dev` is set, and so do tests unless `tests` is.
  */
 export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugin {
   const patterns =
@@ -209,10 +211,7 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
   // only constructs the engine: a class defined on the real engine cannot take
   // compiled columns.
   let modules = new Map<string, string>()
-  // Every matched module, also when `onUnsupported: 'interpret'` keeps them on the engine.
-  let matched = new Set<string>()
-  let loadErrors: LoadError[] = []
-  let command = 'build'
+  let serving = false
   let serializedAliases: SerializedAlias[] = []
   // What the engine entries resolve to in this build, for a build that aliases them before this plugin sees the import.
   let engineFiles: Promise<Set<string>> | undefined
@@ -231,7 +230,11 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
     return files
   }
 
-  const compile = (context: Pick<PluginContext, 'warn'>): void => {
+  // On the development server, server rendering keeps the engine: Vite loads the
+  // engine for it with Node, out of this plugin's reach, so its classes cannot
+  // take compiled columns.
+  const keepsEngine = (hookOptions: { ssr?: boolean } | undefined): boolean => serving && hookOptions?.ssr === true
+  const compile = (warn: (message: string) => void): PrecompiledModules => {
     const result = runScript('worker', [cwd, ...patterns], cwd, serializedAliases) as PrecompiledModules
     if (result.classes.length === 0) {
       throw new Error(
@@ -244,65 +247,61 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
       if (options.onUnsupported !== 'interpret') {
         throw new Error(`${message}\nRewrite them, or set onUnsupported: 'interpret' to keep the engine in the bundle.`)
       }
-      context.warn(`${message}\nEvery DTO module stays on the engine.`)
+      warn(`${message}\nEvery DTO module stays on the engine.`)
     }
     // A bundler names a module by its real path.
-    matched = new Set(result.files.map(file => realpathSync(file)))
     modules = new Map(Object.entries(result.modules).map(([file, appendix]) => [realpathSync(file), appendix]))
     engineFiles = undefined
+    return result
   }
-
-  // The development server compiles again when a module changes, and keeps
-  // running when that fails: the failure is what the DTO modules answer until
-  // they compile.
-  let serving = false
-  let failure: string | undefined
-  // Whether a module changed since the last compile, without a loaded DTO module importing it.
-  let stale = false
-  let lastChange: { timestamp: number; modules: Map<string, string>; failed: boolean } | undefined
-  const recompile = (context: Pick<PluginContext, 'warn'>): void => {
-    stale = false
-    try {
-      compile(context)
-      failure = undefined
-    } catch (error) {
-      failure = (error as Error).message
-    }
-  }
-
   return {
     name: 'fhirpath-ts:precompile',
     enforce: 'pre',
-    apply: (_config, env) =>
-      process.env['VITEST'] === undefined || env.command === 'build' ? env.isPreview !== true : options.tests === true,
+    apply(_config, env) {
+      if (env.command === 'build') {
+        return true
+      }
+      return process.env['VITEST'] === undefined
+        ? options.dev === true && env.isPreview !== true
+        : options.tests === true
+    },
     // Pre-bundled, the engine entries would hold a second copy of the modules
     // they share with the runtime, such as the number text parseFhirJson() keeps.
     config: (_config, env) => (env.command === 'serve' ? { optimizeDeps: { exclude: ['fhirpath-ts'] } } : null),
     configResolved(config) {
       serializedAliases = serializeAliases(config.resolve?.alias)
-      command = config.command ?? 'build'
-      serving = command === 'serve' && process.env['VITEST'] === undefined
+      serving = config.command === 'serve' && process.env['VITEST'] === undefined
+      if (serving) {
+        // Compiled once for each start. Vite restarts for these files as for its
+        // own config, and keeps the running server when the new one cannot start.
+        const { dependencies } = compile(message => {
+          config.logger?.warn(message)
+        })
+        config.configFileDependencies?.push(...dependencies)
+      }
+    },
+    configureServer(server) {
+      server.watcher.on('add', file => {
+        void matchedFiles(patterns, cwd).then(files => (files.includes(file) ? server.restart() : undefined))
+      })
     },
     buildStart() {
       if (serving) {
-        recompile(this)
         return
       }
       try {
-        compile(this)
+        compile(message => {
+          this.warn(message)
+        })
       } catch (error) {
         this.error((error as Error).message)
       }
-      loadErrors =
-        command === 'build' && modules.size > 0
-          ? (runScript('load', [], cwd, serializedAliases, JSON.stringify(Object.fromEntries(modules))) as LoadError[])
-          : []
     },
-    async resolveId(source, importer) {
+    async resolveId(source, importer, resolveOptions) {
       if (source === RUNTIME_SPECIFIER) {
         return RUNTIME_ENTRY
       }
-      if (importer === undefined || !modules.has(fileOf(importer))) {
+      if (importer === undefined || !modules.has(fileOf(importer)) || keepsEngine(resolveOptions)) {
         return null
       }
       if (!ENGINE_SPECIFIERS.has(source)) {
@@ -316,75 +315,30 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
       }
       return RUNTIME_ENTRY
     },
-    transform(code, id) {
-      const file = fileOf(id)
-      if (stale && matched.has(file)) {
-        recompile(this)
-      }
-      // Until a first compile succeeds, no module is known to be a DTO module.
-      if (failure !== undefined && (matched.size === 0 ? SCRIPT.test(file) && !isInstalled(file) : matched.has(file))) {
-        this.error(failure)
-      }
-      const appendix = modules.get(file)
+    transform(code, id, transformOptions) {
+      const appendix = keepsEngine(transformOptions) ? undefined : modules.get(fileOf(id))
       // Appending keeps every existing position, so the module's source map still holds.
       return appendix === undefined || appendix === '' ? null : { code: code + appendix, map: null }
     },
-    // Only a module that reached the bundle fails the build: a pattern may match one the application never loads.
     generateBundle(_options, bundle) {
       const bundled = new Set(Object.values(bundle).flatMap(output => Object.keys(output.modules ?? {})))
-      const errors = loadErrors.filter(error => bundled.has(error.file))
+      if (!bundled.has(ENGINE_ENTRY)) {
+        return
+      }
+      // Only a module that reached the bundle fails the build: a pattern may
+      // match one the application never loads, or that the bundler dropped.
+      const input = JSON.stringify(Object.fromEntries(modules))
+      const errors = (runScript('load', [], cwd, serializedAliases, input) as LoadError[]).filter(error =>
+        bundled.has(error.file)
+      )
       if (errors.length > 0) {
         const lines = errors.map(error => `  ${relative(cwd, error.file)}: ${error.message}`)
         this.error(
-          `fhirpath-ts precompile: ${errors.length} module(s) throw when the bundle loads:\n${lines.join('\n')}`
+          `fhirpath-ts precompile: ${errors.length} class(es) throw when the bundle loads:\n${lines.join('\n')}`
         )
       }
-    },
-    hotUpdate(update) {
-      if (update.timestamp !== lastChange?.timestamp) {
-        lastChange = { timestamp: update.timestamp, modules, failed: failure !== undefined }
-        stale = true
-      }
-      const { moduleGraph, hot } = this.environment
-      if (stale && (failure !== undefined || update.type !== 'update' || reaches(update, matched))) {
-        const compiledBefore = matched.size > 0
-        recompile(this)
-        if (!compiledBefore) {
-          moduleGraph.invalidateAll()
-          hot.send({ type: 'full-reload' })
-          return []
-        }
-      }
-      // A change in one DTO module may change the columns compiled for another.
-      const { modules: before, failed } = lastChange
-      const changed = [...matched].filter(
-        file => failed || failure !== undefined || before.get(file) !== modules.get(file)
-      )
-      return [
-        ...new Set([...update.modules, ...changed.flatMap(file => [...(moduleGraph.getModulesByFile(file) ?? [])])]),
-      ]
     },
   }
 }
 
 export default precompileDtos
-
-function isInstalled(file: string): boolean {
-  return /[\\/]node_modules[\\/]/.test(file)
-}
-
-/** Whether a changed file is one of `files`, or a loaded module that one of them imports. */
-function reaches<Module extends ServedModule>(update: HotUpdate<Module>, files: ReadonlySet<string>): boolean {
-  const seen = new Set<ServedModule>()
-  const queue: ServedModule[] = [...update.modules]
-  for (const module of queue) {
-    if (module.file !== null && files.has(module.file)) {
-      return true
-    }
-    if (!seen.has(module)) {
-      seen.add(module)
-      queue.push(...module.importers)
-    }
-  }
-  return files.has(update.file)
-}

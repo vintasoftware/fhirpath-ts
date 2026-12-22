@@ -764,16 +764,23 @@ engine is in the output.
   context, never written into the source.
 - What the runtime refuses is found by running it, never by reading source. A
   source check cannot tell which code the bundler drops or which value a name
-  holds, so it fails builds that run. `src/precompile/load.ts` loads the compiled
-  modules on the runtime in a second process, and `generateBundle` raises an
-  error only for a module that is in the bundle, because a pattern may match one
-  the application never loads. The development server runs the compiled modules
-  too, so a refusal has one implementation: the runtime.
-- The development server excludes the package from Vite's pre-bundling. A
+  holds, so it fails builds that run.
+- A build may fail only for an error its bundle has. `src/precompile/load.ts`
+  loads the compiled modules on the runtime in a second process and records one
+  refusal, a class whose engine no matched module constructs, against the module
+  that binds the class. Every other error there is ignored: that process is not
+  the browser. `generateBundle` runs it only for a bundle that holds the engine,
+  which such a class needs, and reports only modules in the bundle.
+- `dev: true` compiles once for each server start and lets Vite restart the
+  server (`configFileDependencies`). Do not recompile inside a running server:
+  one change can alter the columns of several modules, in each environment, and
+  every file event would have to be judged. Server rendering keeps the engine
+  there, because Vite loads an installed package for it with Node, without asking
+  the plugin.
+- A Vite server that compiles excludes the package from pre-bundling. A
   pre-bundled engine entry holds its own copy of the modules it shares with the
   runtime, so the number text `parseFhirJson()` keeps and `instanceof` on the
-  error classes would not cross between them. When the DTO modules do not
-  compile, the server keeps running and answers for them with the error.
+  error classes would not cross between them.
 - `src/precompile/precompile.test.ts` declares each class on the engine and on
   the runtime and compares the rows. Add every new compiler rule to its corpus,
   and every refusal to its refusal table.

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { build, createServer, type ViteDevServer } from 'vite'
+import { build, createLogger, createServer, type ViteDevServer } from 'vite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { precompileDtoModules } from './modules.ts'
@@ -142,6 +142,7 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
   })
   afterEach(() => {
     vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
   })
 
   it('bundles DTO modules without the engine, and the bundle gives the engine result', async () => {
@@ -286,33 +287,62 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
         "import { DeclaredRow } from './engine.ts'\nexport const Row = DeclaredRow",
         outside('DeclaredRow'),
       ],
-      [
-        'an evaluation at the top level',
-        [
-          "import { r4 } from 'fhirpath-ts/r4'",
-          "export class Row extends r4.defineView('Patient') { id = this.column('id') }",
-          "export const ids = r4.evaluate('id', {})",
-        ].join('\n'),
-        'row.dto.ts: evaluate() needs the engine, which a precompiled module does not have',
-      ],
     ])('fails the build on %s', async (_, row, message) => {
       const files = { 'engine.ts': OUTSIDE_ENGINE, 'row.dto.ts': row }
       const main = "export { Row } from './row.dto.ts'\nexport const rows = () => []"
       await expect(bundle(project({ ...files, 'main.ts': main }))).rejects.toThrow(
-        `1 module(s) throw when the bundle loads:\n  ${message}`
+        `1 class(es) throw when the bundle loads:\n  ${message}`
       )
     })
 
-    it('builds when the bundle leaves out the module that throws', async () => {
+    // The engine is in each of these bundles, so the build loads the modules, and none of them throws in the bundle.
+    const SERVER_ROW =
+      "import { fp } from './engine.ts'\nexport class ServerRow extends fp.defineView('Patient') { id = this.column('id') }"
+    it.each([
+      [
+        'the application imports the module in development only',
+        { 'server.dto.ts': SERVER_ROW, 'main.ts': `${ENTRY}\nif (import.meta.env.DEV) void import('./server.dto.ts')` },
+      ],
+      [
+        'the bundler drops the module',
+        {
+          'package.json': JSON.stringify({ type: 'module', sideEffects: false }),
+          'server.dto.ts': SERVER_ROW,
+          'patient.dto.ts': `import { ServerRow } from './server.dto.ts'\n${PATIENT_MODULE}\nexport const server = () => ServerRow`,
+        },
+      ],
+      [
+        'a matched module evaluates on the server only',
+        {
+          'patient.dto.ts': `${PATIENT_MODULE}\nif (typeof window === 'undefined' && !globalThis.isBundle) fp.evaluate('id', {})`,
+        },
+      ],
+    ])('builds when %s', async (_, files) => {
+      const directory = project({ ...FILES, 'engine.ts': OUTSIDE_ENGINE, ...files })
+      const main = join(directory, 'main.ts')
+      writeFileSync(
+        main,
+        `${readFileSync(main, 'utf8')}\nimport { fp as other } from './engine.ts'\nexport const engine = other`
+      )
+      vi.stubGlobal('isBundle', true)
+      const { rows, code } = await bundle(directory)
+      expect(rows).toMatchObject([{ id: 'amy' }, { id: 'sparse' }])
+      expect(code).toContain('evaluateNode')
+    })
+
+    it('builds when an alias reaches the engine module through a link', async () => {
       const directory = project({
         ...FILES,
-        'engine.ts': OUTSIDE_ENGINE,
-        'server.dto.ts':
-          "import { fp } from './engine.ts'\nexport class Row extends fp.defineView('Patient') { id = this.column('id') }",
-        'main.ts': `${ENTRY}\nif (import.meta.env.DEV) void import('./server.dto.ts')`,
+        'packages/dtos/engine.dto.ts': ENGINE_MODULE,
+        'patient.dto.ts': PATIENT_MODULE.replace('./datatypes.dto.ts', '@acme/dtos/engine.dto.ts'),
+        'main.ts': `${ENTRY.replace('./datatypes.dto.ts', './packages/dtos/engine.dto.ts')}\nexport { r4 } from 'fhirpath-ts/r4'`,
       })
-      const { rows } = await bundle(directory)
+      symlinkSync(join(directory, 'packages'), join(directory, 'node_modules/@acme'), 'dir')
+      const { rows, code } = await bundle(directory, { dtos: '**/*.dto.ts' }, [
+        { find: /^@acme\//, replacement: `${join(directory, 'node_modules/@acme')}/` },
+      ])
       expect(rows).toMatchObject([{ id: 'amy' }, { id: 'sparse' }])
+      expect(code).toContain('evaluateNode')
     })
   })
 
@@ -366,7 +396,7 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
   })
 
   it('applies to builds, and to Vitest only when asked', () => {
-    const plugin = precompileDtos({ dtos: '*.dto.ts' })
+    const plugin = precompileDtos({ dtos: '*.dto.ts', dev: true })
     expect(plugin.apply({}, { command: 'build' })).toBe(true)
     expect(plugin.apply({}, { command: 'serve' })).toBe(false)
     expect(precompileDtos({ dtos: '*.dto.ts', tests: true }).apply({}, { command: 'serve' })).toBe(true)
@@ -744,10 +774,15 @@ describe('precompileDtoModules', { timeout: 30_000 }, () => {
   })
 })
 
-// The server runs each module as a browser would ask for it, on the columns a build compiles.
 describe('precompileDtos on the development server', { timeout: 60_000 }, () => {
   let server: ViteDevServer | undefined
+  let log: string[] = []
 
+  beforeEach(() => {
+    // Under Vitest, which also runs a Vite server, the plugin reads `tests` and not `dev`.
+    vi.stubEnv('VITEST', undefined)
+    log = []
+  })
   afterEach(async () => {
     vi.unstubAllEnvs()
     await server?.close()
@@ -755,154 +790,93 @@ describe('precompileDtos on the development server', { timeout: 60_000 }, () => 
   })
 
   async function serve(directory: string, options?: Partial<PrecompileOptions>): Promise<ViteDevServer> {
-    // The plugin keeps the engine under Vitest, which also runs a Vite server.
-    vi.stubEnv('VITEST', undefined)
+    const record = (message: string): void => void log.push(message)
     server = await createServer({
       root: directory,
       configFile: false,
-      logLevel: 'silent',
+      customLogger: { ...createLogger('silent'), error: record, warn: record },
       appType: 'custom',
       server: { middlewareMode: true, ws: false },
-      plugins: [precompileDtos({ dtos: '*.dto.ts', cwd: directory, ...options })],
+      plugins: [precompileDtos({ dtos: '*.dto.ts', cwd: directory, dev: true, ...options })],
     })
-    // The tests report each change themselves.
-    await server.watcher.close()
-    await server.environments.client.pluginContainer.buildStart()
     return server
   }
 
-  /** Runs `main.ts` afresh, as a page load does, and returns what its `rows()` gives. */
-  async function load(from: ViteDevServer): Promise<unknown> {
-    const module = (await from.ssrLoadModule('/main.ts')) as { rows(input: unknown[]): unknown }
-    return module.rows(patients)
+  /** The source of a module as the browser gets it. */
+  async function served(from: ViteDevServer, name: string): Promise<string> {
+    return (await from.environments.client.transformRequest(`/${name}`))?.code ?? ''
   }
 
-  async function change(from: ViteDevServer, directory: string, name: string, source: string): Promise<void> {
-    const file = join(directory, name)
-    writeFileSync(file, source)
-    const environment = from.environments.ssr
-    const { moduleGraph } = environment
-    const modules = [...(moduleGraph.getModulesByFile(file) ?? [])]
-    const plugin = environment.plugins.find(({ name: plugged }) => plugged === 'fhirpath-ts:precompile')
-    const hook = plugin?.hotUpdate as unknown as ReturnType<typeof precompileDtos>['hotUpdate']
-    const updated = hook.call({ environment, warn: () => undefined } as never, {
-      type: 'update',
-      file,
-      timestamp: performance.now(),
-      modules: modules as never[],
-    })
-    for (const module of updated) {
-      moduleGraph.invalidateModule(module as never)
-    }
-  }
-
-  it('gives the rows of a build, and follows a change in a DTO module or in one it imports', async () => {
-    const directory = project({
-      ...FILES,
-      'paths.ts': "export const NAME = 'name.where(use = %official).first().full()' as const",
-      'patient.dto.ts': `import { NAME } from './paths.ts'\n${PATIENT_MODULE.replace("'name.where(use = %official).first().full()'", 'NAME')}`,
-    })
-    const dev = await serve(directory)
-    expect(await load(dev)).toEqual((await bundle(directory)).rows)
-
-    await change(dev, directory, 'paths.ts', "export const NAME = 'name.first().given.first()' as const")
-    expect(await load(dev)).toMatchObject([{ name: 'Ames', loud: 'SHAW' }, { id: 'sparse' }])
-
-    await change(dev, directory, 'patient.dto.ts', PATIENT_MODULE.replace('name.family.first().shout()', 'id.shout()'))
-    expect(await load(dev)).toMatchObject([{ name: 'Amy Valerie Shaw', loud: 'AMY' }, { id: 'sparse' }])
-  })
-
-  it.each([
-    [
-      'a class outside the patterns',
-      [
-        "import { fp } from './datatypes.dto.ts'",
-        "class Row extends fp.defineView('Patient') { id = this.column('id') }",
-        'export const rows = () => Row.from([])',
-      ],
-      'Row has no precompiled columns',
-    ],
-    [
-      'an evaluating method of a precompiled engine',
-      ["import { fp } from './datatypes.dto.ts'", "export const rows = () => fp.evaluate('id', {})"],
-      'evaluate() needs the engine',
-    ],
-    [
-      'an option a precompiled class does not take',
-      [
-        "import { PatientRow } from './patient.dto.ts'",
-        'const options = { strict: true }',
-        'export const rows = () => PatientRow.from([], options as never)',
-      ],
-      "Option 'strict' needs the engine",
-    ],
-  ])('throws the error of the production build on %s', async (_, main, message) => {
-    const directory = project({ ...FILES, 'main.ts': main.join('\n') })
-    await expect(load(await serve(directory))).rejects.toThrow(message)
-    await expect(bundle(directory)).rejects.toThrow(message)
-  })
-
-  it('compiles again for a DTO module first loaded after a module it imports changed', async () => {
-    const directory = project({
-      ...FILES,
-      'paths.ts': "export const NAME = 'id' as const",
-      'patient.dto.ts': `import { NAME } from './paths.ts'\n${PATIENT_MODULE.replace("'name.where(use = %official).first().full()'", 'NAME')}`,
-    })
-    const dev = await serve(directory)
-    await change(dev, directory, 'paths.ts', "export const NAME = 'name.first().given.first()' as const")
-    expect(await load(dev)).toMatchObject([{ name: 'Ames' }, { id: 'sparse' }])
-  })
-
-  it("runs the DTO modules on the engine with onUnsupported: 'interpret', until they compile", async () => {
-    const interpreted = PATIENT_MODULE.replace("'%clinic'", "'today().exists()'")
-    const directory = project({ ...FILES, 'patient.dto.ts': interpreted })
-    const main = join(directory, 'main.ts')
-    writeFileSync(
-      main,
-      `${ENTRY}\nimport { fp } from './datatypes.dto.ts'\nexport const id = () => fp.first('id', { id: 'amy' })`
+  it('serves the browser the columns of a build, and renders on the server with the engine', async () => {
+    const dev = await serve(project(FILES))
+    const patient = await served(dev, 'patient.dto.ts')
+    expect(patient).toMatch(/import \{.*\} from "[^"]*\/precompiled\/index\.ts"/)
+    expect(patient).toContain('$fp_defineCompiled(PatientRow, ')
+    expect(await served(dev, 'datatypes.dto.ts')).toMatch(
+      /import \{ FhirPathEngine \} from "[^"]*\/precompiled\/index\.ts"/
     )
-    const dev = await serve(directory, { onUnsupported: 'interpret' })
-    const id = async (): Promise<unknown> => ((await dev.ssrLoadModule('/main.ts')) as { id(): unknown }).id()
-    expect(await id()).toBe('amy')
 
-    await change(dev, directory, 'patient.dto.ts', PATIENT_MODULE)
-    await expect(id()).rejects.toThrow('first() needs the engine')
+    const module = (await dev.ssrLoadModule('/main.ts')) as { rows(input: unknown[]): unknown }
+    expect(module.rows(patients)).toMatchObject([{ id: 'amy', name: 'Amy Valerie Shaw' }, { id: 'sparse' }])
+    const { fp } = (await dev.ssrLoadModule('/datatypes.dto.ts')) as {
+      fp: { first(path: string, input: object): unknown }
+    }
+    expect(fp.first('id', { id: 'amy' })).toBe('amy')
+    expect(dev.config.optimizeDeps.exclude).toContain('fhirpath-ts')
   })
 
-  it('answers with the failure while the DTO modules do not compile, and recovers', async () => {
-    const directory = project({ ...FILES, 'patient.dto.ts': PATIENT_MODULE.replace("'%clinic'", "'today()'") })
+  it('restarts when a DTO module, a module it imports, or a new DTO module changes', async () => {
+    const directory = project({
+      ...FILES,
+      'paths.ts': "export const LOUD = 'id.shout()' as const",
+      'patient.dto.ts': `import { LOUD } from './paths.ts'\n${PATIENT_MODULE.replace("'name.family.first().shout()'", 'LOUD')}`,
+    })
     const dev = await serve(directory)
-    await expect(load(dev)).rejects.toThrow(/PatientRow\.clinic .* the compiler does not translate today\(\)/)
+    const compiles = async (name: string, text: string): Promise<void> => {
+      await vi.waitFor(async () => expect(await served(dev, name)).toContain(text), { timeout: 15_000, interval: 100 })
+    }
+    expect(await served(dev, 'patient.dto.ts')).not.toContain('"gender"')
 
-    await change(dev, directory, 'patient.dto.ts', PATIENT_MODULE)
-    expect(await load(dev)).toMatchObject([{ id: 'amy', clinic: 'North' }, { id: 'sparse' }])
-
-    await change(dev, directory, 'patient.dto.ts', PATIENT_MODULE.replace("'%clinic'", "'now()'"))
-    await expect(load(dev)).rejects.toThrow('the compiler does not translate now()')
-
-    await change(dev, directory, 'patient.dto.ts', PATIENT_MODULE)
-    expect(await load(dev)).toMatchObject([{ id: 'amy', clinic: 'North' }, { id: 'sparse' }])
+    writeFileSync(join(directory, 'paths.ts'), "export const LOUD = 'gender.shout()' as const")
+    await compiles('patient.dto.ts', '"gender"')
+    writeFileSync(
+      join(directory, 'patient.dto.ts'),
+      PATIENT_MODULE.replace('name.family.first().shout()', 'language.shout()')
+    )
+    await compiles('patient.dto.ts', '"language"')
+    writeFileSync(join(directory, 'aliases.dto.ts'), ALIAS_MODULE)
+    await compiles('aliases.dto.ts', '$fp_defineCompiled(LegacyPatientRow, ')
   })
 
-  it('names the module that cannot be imported', async () => {
-    const dev = await serve(project({ ...FILES, 'patient.dto.ts': "throw new Error('no clinic configured')" }))
-    await expect(load(dev)).rejects.toThrow(
+  it('keeps the running server while a changed DTO module does not compile', async () => {
+    const directory = project(FILES)
+    const dev = await serve(directory)
+    writeFileSync(join(directory, 'patient.dto.ts'), PATIENT_MODULE.replace("'%clinic'", "'today()'"))
+    await vi.waitFor(() => expect(log.join('\n')).toContain('the compiler does not translate today()'), 15_000)
+    expect(await served(dev, 'datatypes.dto.ts')).toContain('$fp_defineCompiled(NameDto, ')
+
+    writeFileSync(join(directory, 'patient.dto.ts'), PATIENT_MODULE.replace("'%clinic'", "'gender'"))
+    await vi.waitFor(async () => expect(await served(dev, 'patient.dto.ts')).toContain('"gender"'), 15_000)
+  })
+
+  it('does not start on a DTO module that cannot be imported, and names it', async () => {
+    const directory = project({ ...FILES, 'patient.dto.ts': "throw new Error('no clinic configured')" })
+    await expect(serve(directory)).rejects.toThrow(
       /the DTO modules cannot be read:[^]*patient\.dto\.ts[^]*no clinic configured/
     )
   })
 
-  it('keeps the package out of pre-bundling, which would copy the modules the runtime shares', async () => {
-    const dev = await serve(project(FILES))
-    expect(dev.config.optimizeDeps.exclude).toContain('fhirpath-ts')
+  it("warns and keeps the engine with onUnsupported: 'interpret'", async () => {
+    const directory = project({ ...FILES, 'patient.dto.ts': PATIENT_MODULE.replace("'%clinic'", "'today()'") })
+    const dev = await serve(directory, { onUnsupported: 'interpret' })
+    expect(log).toEqual([expect.stringContaining('Every DTO module stays on the engine.')])
+    expect(await served(dev, 'patient.dto.ts')).not.toContain('defineCompiled')
   })
 
-  it('leaves tests and the preview server alone', () => {
-    const plugin = precompileDtos()
-    expect(plugin.apply({}, { command: 'serve' })).toBe(false)
-    expect(precompileDtos({ tests: true }).apply({}, { command: 'serve' })).toBe(true)
-    expect(plugin.apply({}, { command: 'build' })).toBe(true)
-    vi.stubEnv('VITEST', undefined)
-    expect(plugin.apply({}, { command: 'serve' })).toBe(true)
-    expect(plugin.apply({}, { command: 'serve', isPreview: true })).toBe(false)
+  it('applies only with `dev`, and not to the preview server', () => {
+    expect(precompileDtos().apply({}, { command: 'serve' })).toBe(false)
+    expect(precompileDtos({ tests: true }).apply({}, { command: 'serve' })).toBe(false)
+    expect(precompileDtos({ dev: true }).apply({}, { command: 'serve' })).toBe(true)
+    expect(precompileDtos({ dev: true }).apply({}, { command: 'serve', isPreview: true })).toBe(false)
   })
 })

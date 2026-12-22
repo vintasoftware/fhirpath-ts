@@ -4,7 +4,7 @@
  * TypeScript imports, honors `tsconfig.json` `paths` / `baseUrl`, and applies
  * any Vite `resolve.alias` entries forwarded via `FHIRPATH_PRECOMPILE_ALIASES`.
  */
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve as resolvePath } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -94,6 +94,11 @@ function tsconfigOptionsFor(directory) {
   return parsed.options
 }
 
+/** A file's URL by its real path, as Node names a module, so a file reached through a link loads once. */
+function moduleUrl(filePath) {
+  return pathToFileURL(realpathSync(filePath)).href
+}
+
 function resolveFileCandidate(filePath) {
   const candidates = /\.[cm]?[jt]sx?$/.test(filePath)
     ? [filePath]
@@ -107,10 +112,17 @@ function resolveFileCandidate(filePath) {
       ]
   for (const candidate of candidates) {
     if (existsSync(candidate) && ts.sys.fileExists(candidate)) {
-      return pathToFileURL(candidate).href
+      return moduleUrl(candidate)
     }
   }
   return undefined
+}
+
+/** Where to report the URL of each module read, for a caller that follows the project's files. */
+let loads
+
+export function initialize(data) {
+  loads = data?.loads
 }
 
 export async function resolve(specifier, context, nextResolve) {
@@ -152,7 +164,7 @@ export async function resolve(specifier, context, nextResolve) {
         const result = ts.resolveModuleName(specifier, parentFile, options, ts.sys)
         const fileName = result.resolvedModule?.resolvedFileName
         if (fileName !== undefined && !fileName.endsWith('.d.ts')) {
-          return { url: pathToFileURL(fileName).href, shortCircuit: true }
+          return { url: moduleUrl(fileName), shortCircuit: true }
         }
       }
     }
@@ -161,6 +173,7 @@ export async function resolve(specifier, context, nextResolve) {
 }
 
 export async function load(url, context, nextLoad) {
+  loads?.postMessage(url)
   if (!url.startsWith('file:') || !/\.[cm]?ts$/.test(url)) {
     return nextLoad(url, context)
   }
