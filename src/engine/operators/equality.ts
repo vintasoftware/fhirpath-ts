@@ -369,45 +369,136 @@ export function collectionEquals(left: TypedValue[], right: TypedValue[]): boole
   return hasEmpty ? undefined : true
 }
 
+const MAX_PAIR_CACHE_SIZE = 4096
+
 /** Collection `~`: both empty → true; order-independent multiset matching (bipartite matching). */
 export function collectionEquivalent(left: TypedValue[], right: TypedValue[]): boolean {
-  if (left.length !== right.length) {
+  const count = left.length
+  if (count !== right.length) {
     return false
   }
-  if (left.length === 0) {
+  if (count === 0) {
     return true
   }
-  if (left.length === 1) {
+  if (count === 1) {
     return pairEquivalent(left[0] as TypedValue, right[0] as TypedValue)
   }
-  // Kuhn's augmenting-path algorithm: matchRight[j] is the left index matched to right[j].
-  const matchRight = new Array<number>(right.length).fill(-1)
-  for (let i = 0; i < left.length; i++) {
-    const visited = new Array<boolean>(right.length).fill(false)
-    if (!augmentMatch(i, left, right, matchRight, visited)) {
+  const matchLeft = new Int32Array(count).fill(-1)
+  const matchRight = new Int32Array(count).fill(-1)
+  const unmatched: number[] = []
+  let firstFree = 0
+  // Greedy pass: take the first free equivalent right item, skipping used ones
+  // without calling pairEquivalent. Only unmatched left items need augmentation.
+  for (let i = 0; i < count; i++) {
+    const item = left[i] as TypedValue
+    let matched = false
+    for (let j = firstFree; j < count; j++) {
+      if (matchRight[j] !== -1) {
+        continue
+      }
+      if (pairEquivalent(item, right[j] as TypedValue)) {
+        matchLeft[i] = j
+        matchRight[j] = i
+        if (j === firstFree) {
+          while (firstFree < count && matchRight[firstFree] !== -1) {
+            firstFree++
+          }
+        }
+        matched = true
+        break
+      }
+    }
+    if (!matched) {
+      unmatched.push(i)
+    }
+  }
+  if (unmatched.length === 0) {
+    return true
+  }
+  // Iterative BFS augmenting search so path length cannot overflow the call stack.
+  // Any item that failed the greedy pass has no equivalent item among the
+  // remaining free right items (free items only shrink as matches are added).
+  const noFreeEdge = new Uint8Array(count)
+  for (const index of unmatched) {
+    noFreeEdge[index] = 1
+  }
+  const pairCache = unmatched.length > 1 && count <= MAX_PAIR_CACHE_SIZE ? new Uint8Array(count * count) : undefined
+  const parentLeft = new Int32Array(count)
+  const unvisited = new Int32Array(count)
+  const queue = new Int32Array(count)
+  for (const start of unmatched) {
+    if (!augmentMatch(start, left, right, matchLeft, matchRight, noFreeEdge, pairCache, parentLeft, unvisited, queue)) {
       return false
     }
   }
   return true
 }
 
-function augmentMatch(
-  leftIndex: number,
+function isPairEquivalent(
   left: TypedValue[],
   right: TypedValue[],
-  matchRight: number[],
-  visited: boolean[]
+  leftIndex: number,
+  rightIndex: number,
+  pairCache: Uint8Array | undefined
 ): boolean {
-  const item = left[leftIndex] as TypedValue
-  for (let j = 0; j < right.length; j++) {
-    if (visited[j] || !pairEquivalent(item, right[j] as TypedValue)) {
-      continue
-    }
-    visited[j] = true
-    const previous = matchRight[j] as number
-    if (previous === -1 || augmentMatch(previous, left, right, matchRight, visited)) {
-      matchRight[j] = leftIndex
-      return true
+  if (pairCache === undefined) {
+    return pairEquivalent(left[leftIndex] as TypedValue, right[rightIndex] as TypedValue)
+  }
+  const key = leftIndex * right.length + rightIndex
+  const cached = pairCache[key]
+  if (cached !== 0) {
+    return cached === 2
+  }
+  const equivalent = pairEquivalent(left[leftIndex] as TypedValue, right[rightIndex] as TypedValue)
+  pairCache[key] = equivalent ? 2 : 1
+  return equivalent
+}
+
+function augmentMatch(
+  startLeft: number,
+  left: TypedValue[],
+  right: TypedValue[],
+  matchLeft: Int32Array,
+  matchRight: Int32Array,
+  noFreeEdge: Uint8Array,
+  pairCache: Uint8Array | undefined,
+  parentLeft: Int32Array,
+  unvisited: Int32Array,
+  queue: Int32Array
+): boolean {
+  const count = right.length
+  for (let j = 0; j < count; j++) {
+    unvisited[j] = j
+  }
+  let unvisitedCount = count
+  let head = 0
+  let tail = 0
+  queue[tail++] = startLeft
+  while (head < tail && unvisitedCount > 0) {
+    const leftIndex = queue[head++] as number
+    const skipFree = noFreeEdge[leftIndex] === 1
+    let index = 0
+    while (index < unvisitedCount) {
+      const j = unvisited[index] as number
+      const previous = matchRight[j] as number
+      if ((skipFree && previous === -1) || !isPairEquivalent(left, right, leftIndex, j, pairCache)) {
+        index++
+        continue
+      }
+      parentLeft[j] = leftIndex
+      if (previous === -1) {
+        let currentRight = j
+        while (currentRight !== -1) {
+          const currentLeft = parentLeft[currentRight] as number
+          const nextRight = matchLeft[currentLeft] as number
+          matchRight[currentRight] = currentLeft
+          matchLeft[currentLeft] = currentRight
+          currentRight = nextRight
+        }
+        return true
+      }
+      unvisited[index] = unvisited[--unvisitedCount] as number
+      queue[tail++] = previous
     }
   }
   return false
