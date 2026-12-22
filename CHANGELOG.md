@@ -190,6 +190,26 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   key it reads, such as `effective` over an Observation and a Questionnaire,
   which has an `effectivePeriod`
   ([#185](https://github.com/vintasoftware/fhirpath-ts/issues/185)).
+- **Breaking:** `analyzeDto()` and `fhirpath-check` report a call to a DTO column
+  that reads, from `%resource`, `%rootResource`, or `%context`, an element the
+  caller's value does not have. In a view on `Observation.component`, a call to a
+  column that reads `%resource.status` is an `unknown-element` error, and a
+  precompiled build refuses it. The row was always empty, and strict evaluation
+  already threw. A column meant for both callers can read
+  `%resource.ofType(Observation).status`, which is empty in such a view and is
+  not reported.
+- **Breaking:** a precompiled build refuses an element read from a mix of types
+  when a value the mix may hold stores that element under another JSON key. On an
+  Account, `$this.combine(contained).subject` compiled to code that missed a
+  contained ActivityDefinition's `subjectReference`. The build now compiles more
+  of the other paths over such a mix, such as
+  `$this.combine(contained).name.family` on a Patient.
+- An element read from a mix that includes `Resource`, such as
+  `(Account | Account.contained).subject`, has every type a contained resource
+  may give it. The checker reported `unknown-element` or `always-empty` on a path
+  that returns values, such as `$this.combine(contained).subject.text`. The
+  TypeScript inference gives `unknown[]` there, where it named the Account's
+  type only.
 
 ### Fixed
 
@@ -289,6 +309,15 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   accepted such a call, which throws on every row. It still accepts recursion
   it cannot prove, such as one inside `iif()`
   ([limits](docs/static-checking.md#public-analyzer)).
+- The analyzer warns `always-empty` for `ofType()`, `as()`, and `as` with a FHIR
+  primitive that the focus only specializes: `Patient.gender.ofType(string)` is
+  empty, because `gender` is a `code`
+  ([why](docs/conformance.md#deviations-from-the-specification)). TypeScript infers
+  `unknown[]` for it, where it inferred `string[]`.
+- `tsc` with `declaration: true` no longer runs out of memory on an exported
+  function that returns a class extending a DTO or view base. It reports TS4094,
+  which a `ViewBaseClass` return type fixes
+  ([example](docs/api.md#inheritance-and-shared-columns)).
 
 ## 0.7.0 - 2026-12-18
 

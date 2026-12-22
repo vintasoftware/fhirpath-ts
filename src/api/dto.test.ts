@@ -2240,4 +2240,66 @@ describe('%resource in a class rooted at an element', () => {
     expect(Row.from({ ...weighed, component: [component] })).toEqual({ status: weighed.status })
     expect(ComponentDto.from(component)).toEqual({ reportStatus: undefined })
   })
+
+  it('reports a call whose column reads an element the caller has no value for', () => {
+    class ConceptDto extends r4.defineDto('CodeableConcept') {
+      codings = this.column('%context.coding')
+    }
+    const withConcept = r4.register(ConceptDto)
+    class ComponentDto extends withConcept.defineDto('Observation.component') {
+      reportStatus = this.column('%resource.status')
+      isFinal = this.criteria("%resource.status = 'final'")
+      nested = this.column('$this.reportStatus()')
+      typo = this.column('statuss')
+    }
+    const fp = withConcept.register(ComponentDto)
+    class ComponentRow extends fp.defineView('Observation.component') {
+      status = this.column('reportStatus()')
+      final = this.column('isFinal()')
+      nested = this.column('nested()')
+      codings = this.column('code.codings()')
+      typo = this.column('typo()')
+    }
+    const missing = (column: string, variable: string, element: string) =>
+      `Column '${column}()' reads the %${variable} of this call: ` +
+      `Element '${element}' is not defined on FHIR.Observation.component`
+    expect(analyzeDto(ComponentRow).map(finding => [finding.member, finding.code, finding.message])).toEqual([
+      ['status', 'unknown-element', missing('reportStatus', 'resource', 'status')],
+      ['final', 'unknown-element', missing('isFinal', 'resource', 'status')],
+      [
+        'nested',
+        'unknown-element',
+        `Column 'nested()' reads the %resource of this call: ${missing('reportStatus', 'resource', 'status')}`,
+      ],
+      ['codings', 'unknown-element', missing('codings', 'context', 'coding')],
+    ])
+    // The class reports its own mistake, and a call from the Observation is right.
+    expect(analyzeDto(ComponentDto).map(finding => finding.member)).toEqual(['typo'])
+    class Row extends fp.defineView('Observation') {
+      status = this.column('component.first().reportStatus()')
+      nested = this.column('component.first().nested()')
+    }
+    expect(analyzeDto(Row)).toEqual([])
+    expect(Row.from({ ...weighed, component: [component] })).toEqual({ status: 'final', nested: 'final' })
+    // The engine's strict evaluation refuses the same call.
+    class StatusRow extends fp.defineView('Observation.component') {
+      status = this.column('reportStatus()')
+    }
+    expect(StatusRow.from(component)).toEqual({ status: undefined })
+    expect(() => StatusRow.from(component, { strict: true })).toThrow(/unknown-element.*reportStatus/)
+  })
+
+  it('reports it for an expression function that a called column runs', () => {
+    const engine = new FhirPathEngine({ model: r4Model, functions: { stateOf: { expression: '%resource.status' } } })
+    class ComponentDto extends engine.defineDto('Observation.component') {
+      reportStatus = this.column('stateOf()')
+    }
+    class ComponentRow extends engine.register(ComponentDto).defineView('Observation.component') {
+      status = this.column('reportStatus()')
+    }
+    expect(analyzeDto(ComponentDto)).toEqual([])
+    expect(analyzeDto(ComponentRow).map(finding => [finding.member, finding.code])).toEqual([
+      ['status', 'unknown-element'],
+    ])
+  })
 })

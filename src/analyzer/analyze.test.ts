@@ -766,6 +766,21 @@ describe('lambda result typing', () => {
     ])
   })
 
+  it('reads an element that only some focus types have as any subtype of the others may define it', () => {
+    const account = { model: r4Model, inputType: 'Account' }
+    const subject = '$this.combine(contained).subject'
+    const definition = { resourceType: 'ActivityDefinition', subjectCodeableConcept: { text: 'Adults' } }
+    const data = { resourceType: 'Account', contained: [definition] }
+    for (const expression of [`${subject}.text`, `${subject}.ofType(CodeableConcept).text`]) {
+      expect(r4.evaluate(expression, data)).toEqual(['Adults'])
+      expect(analyzeExpression(expression, account)).toEqual([])
+    }
+    expect(analyzeExpressionDetailed(subject, account).result.types).toEqual(['FHIR.Reference', 'FHIR.CodeableConcept'])
+    // No resource has these, and only subtypes have the last.
+    expect(analyzeExpression(`${subject}.nope`, account).map(d => d.code)).toEqual(['unknown-element'])
+    expect(analyzeExpression('contained.subject', account).map(d => d.code)).toEqual(['subtype-element'])
+  })
+
   it('ofType() and as() select a FHIR primitive by exact type, as at run time', () => {
     const patient = { resourceType: 'Patient', gender: 'male' } as const
     for (const expression of [

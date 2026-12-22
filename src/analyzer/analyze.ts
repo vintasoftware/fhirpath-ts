@@ -582,6 +582,8 @@ class Analyzer {
   private inColumnBody = false
   /** The reports, at a call, of a DTO var a called column reads, so a call to that call keeps the var message. */
   private readonly dtoVarReads = new WeakSet<AnalyzerDiagnostic>()
+  /** The unknown elements a called column's body reads from a variable its caller sets, by that variable. */
+  private readonly callContextReads = new WeakMap<AnalyzerDiagnostic, string>()
   /** Inside repeatedItems()'s exploratory walks, which read an unknown element as empty, as the runtime does. */
   private exploringRepeat = 0
   private readonly reportUnchecked: boolean
@@ -703,10 +705,22 @@ class Analyzer {
         return this.walkSpecial(node)
       case 'identifier':
         return this.walkIdentifier(node, input)
-      case 'dot':
+      case 'dot': {
         // One scope threads the whole chain, so defineVariable() in an earlier
         // link is visible to later links — exactly like the runtime.
-        return this.walk(node.right, this.walk(node.left, input, scope), scope)
+        const target = this.walk(node.left, input, scope)
+        const diagnosticCount = this.diagnostics.length
+        const result = this.walk(node.right, target, scope)
+        const variable = this.inColumnBody ? callContextVariable(node.left) : undefined
+        if (variable !== undefined) {
+          for (const diagnostic of this.diagnostics.slice(diagnosticCount)) {
+            if (diagnostic.code === 'unknown-element') {
+              this.callContextReads.set(diagnostic, variable)
+            }
+          }
+        }
+        return result
+      }
       case 'indexer': {
         const target = this.walk(node.target, input, scope)
         const index = this.walk(node.index, input, scope)
@@ -873,7 +887,7 @@ class Analyzer {
     // resolve() yields their union; one unconstrained reference makes the
     // whole set unknown.
     let targets: string[] | undefined = []
-    for (const type of input.types) {
+    for (const type of this.typesHolding(input.types, node.name)) {
       const element =
         type === 'System.Quantity'
           ? Analyzer.SYSTEM_QUANTITY_ELEMENTS.get(node.name)
@@ -1007,6 +1021,20 @@ class Analyzer {
       }
     }
     return [...found].sort()
+  }
+
+  /**
+   * The types an element is read from: the input types, and the subtypes that
+   * have it of a type that lacks it. In `$this.combine(contained).subject` on an
+   * Account, a contained resource may be of any type, and `subject` may then be a
+   * CodeableConcept. When no input type has the element, there is nothing to add:
+   * the caller reports that only subtypes do.
+   */
+  private typesHolding(types: string[], name: string): string[] {
+    const lacking = types.filter(type => this.model?.getElement(type, name) === undefined)
+    return lacking.length === 0 || lacking.length === types.length
+      ? types
+      : [...types, ...this.subtypesWithElement(lacking, name)]
   }
 
   /** Every element name the input types can offer, for typo suggestions. */
@@ -1210,9 +1238,14 @@ class Analyzer {
         const dropped = this.diagnostics.splice(diagnosticCount)
         if (reportsUnbound && ownVariables) {
           this.reportUnboundColumnName(node, declaration.columnNames, dropped)
+          this.reportCallContextRead(node, dropped)
         } else if (!ownVariables && inColumnBody) {
           // A function a column body calls runs with the column's variables, so the column reports its reads.
-          this.diagnostics.push(...dropped.filter(diagnostic => diagnostic.code === 'unknown-variable'))
+          this.diagnostics.push(
+            ...dropped.filter(
+              diagnostic => diagnostic.code === 'unknown-variable' || this.callContextReads.has(diagnostic)
+            )
+          )
         }
       }
       this.frames.pop()
@@ -1275,6 +1308,29 @@ class Analyzer {
         return
       }
     }
+  }
+
+  /**
+   * Reports, at a call to a DTO column, the first element its body reads from
+   * `%context`, `%resource`, or `%rootResource` that the caller's value does
+   * not have. The column's class is right to read it, because another caller's
+   * value may have it.
+   */
+  private reportCallContextRead(node: AstNode & { kind: 'call' }, dropped: readonly AnalyzerDiagnostic[]): void {
+    const missing = dropped.find(diagnostic => this.callContextReads.has(diagnostic))
+    if (missing === undefined) {
+      return
+    }
+    const variable = this.callContextReads.get(missing) as string
+    this.report(
+      'unknown-element',
+      `Column '${node.name}()' reads the %${variable} of this call: ${missing.message}`,
+      node.span,
+      'error',
+      missing.name
+    )
+    // A column whose body makes this call is called with the same value.
+    this.callContextReads.set(this.diagnostics.at(-1) as AnalyzerDiagnostic, variable)
   }
 
   /** Convert one declared environment value into the same state used for scoped variables. */
@@ -2102,6 +2158,23 @@ const NARROW_HINT = ' — narrow it to one item with first(), last(), or single(
 /** Statically known to possibly hold more than one item (types known, not a singleton). */
 function isCollection(state: StaticState): boolean {
   return state.types !== undefined && state.single === false
+}
+
+/** The variables a called column takes from its caller, whatever its class binds. */
+const CALL_CONTEXT_NAMES: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
+
+/** The variable a path starts at, when a called column takes it from its caller. */
+function callContextVariable(path: AstNode): string | undefined {
+  switch (path.kind) {
+    case 'external':
+      return CALL_CONTEXT_NAMES.has(path.name) ? path.name : undefined
+    case 'dot':
+      return callContextVariable(path.left)
+    case 'indexer':
+      return callContextVariable(path.target)
+    default:
+      return undefined
+  }
 }
 
 /**

@@ -177,6 +177,12 @@ compile. `ofType(string)` and `ofType(integer)` compile on a choice element,
 whose JSON key names the type. On another `string` or `integer` value they are
 refused: the engine does not keep a `code` or a `positiveInt` there.
 
+An element read from a mix of types compiles when every type the data may hold
+writes it under the same JSON key. On an Account,
+`$this.combine(contained).subject` is refused, because a contained
+ActivityDefinition may write `subjectReference`. Select the type first, as
+`contained.ofType(ActivityDefinition).subject` does.
+
 The engine also runs a column on another type of the same kind: a column of a
 `string` DTO on a `uri`, one of an `integer` DTO on a decimal, and either on
 what a function computes, which is a System value. A compiled column is built

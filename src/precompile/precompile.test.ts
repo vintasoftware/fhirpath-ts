@@ -845,6 +845,41 @@ describe('precompiled columns give the engine result', () => {
   })
 })
 
+// A contained resource may be of any type, so an element the root has may hold
+// another type there: Medication's `code` is a CodeableConcept, and a
+// Location's `name` a string.
+describe('elements read from a root joined with its contained resources', () => {
+  const patient = {
+    resourceType: 'Patient',
+    active: true,
+    name: [{ family: 'Ames', given: ['Amy'] }],
+    contact: [{ name: { family: 'Kin' } }],
+    contained: [
+      { resourceType: 'Patient', name: [{ family: 'Zed', given: ['Zoe'] }] },
+      { resourceType: 'Location', name: 'Ward', status: 'active' },
+      { resourceType: 'Organization', name: 'Clinic', active: false, contact: [{ name: { family: 'Front desk' } }] },
+    ],
+  }
+  it.each([
+    'name',
+    'name.family',
+    'name.given.first()',
+    'active',
+    'contact.name.family',
+    'name.where(family.exists()).family',
+  ])('%s', path => {
+    const { engine, precompiled } = both(lib => {
+      class Row extends lib.r4.defineView('Patient') {
+        value = this.column(`$this.combine(contained).${path}`, { collection: true })
+      }
+      return { Row }
+    })
+    const expected = outcome(engine.Row, patient) as { value: unknown[] }
+    expect(expected.value.length).toBeGreaterThan(0)
+    expect(outcome(precompiled.Row, patient)).toEqual(expected)
+  })
+})
+
 /** The first refusal the compiler gives for one column. */
 function refusal(type: string, expression: string): string | undefined {
   const { Row } = single(type, expression)(ENGINE)
@@ -937,8 +972,18 @@ describe('expressions the compiler refuses', () => {
     [
       'Consent',
       '$this.combine(contained).source.ofType(Reference)',
-      /ofType\(Reference\) after a step that mixes its types/,
+      /'source', which the focus types define differently/,
     ],
+    // A contained ActivityDefinition may write its `subject` as `subjectReference`.
+    ['Account', '$this.combine(contained).subject', /'subject', which the focus types define differently/],
+    // A contained Observation may write its `effective` as `effectivePeriod`, an element of Library.
+    [
+      'Library',
+      '$this.combine(contained).effectivePeriod',
+      /'effectivePeriod', which the focus types define differently/,
+    ],
+    // The `procedure.date` of a contained MedicinalProductAuthorization is a choice.
+    ['Claim', '$this.combine(contained).procedure.date', /'date', which the focus types define differently/],
     [
       'Device',
       'extension.combine(property).value.ofType(Quantity)',
@@ -1750,17 +1795,13 @@ describe('a from() subject takes the type of a root other than a resource', () =
       class Row extends base.register(ComponentDto).defineView('Observation') {
         status = this.column('component.first().reportStatus()')
       }
-      class ComponentRow extends base.register(ComponentDto).defineView('Observation.component') {
-        status = this.column('reportStatus()')
-      }
-      return { ComponentDto, Row, ComponentRow }
+      return { ComponentDto, Row }
     })
     const component = { code: { text: 'Systolic' } }
     const observation = { resourceType: 'Observation', status: 'final', code: {}, component: [component] }
-    for (const { ComponentDto, Row, ComponentRow } of [engine, precompiled]) {
+    for (const { ComponentDto, Row } of [engine, precompiled]) {
       expect(outcome(Row, observation)).toEqual({ status: 'final' })
       expect(outcome(ComponentDto, component)).toEqual({ reportStatus: undefined })
-      expect(outcome(ComponentRow, component)).toEqual({ status: undefined })
     }
   })
 })
@@ -1825,6 +1866,19 @@ describe('classes the compiler refuses', () => {
       status = this.column('%resource.status')
     }
     expect(reasons(Row)).toEqual(["the checker reports: Element 'status' is not defined on FHIR.Observation.component"])
+  })
+
+  it('a call to a column that reads an element the view has no value for', () => {
+    class ComponentDto extends r4.defineDto('Observation.component') {
+      reportStatus = this.column('%resource.status')
+    }
+    class Row extends r4.register(ComponentDto).defineView('Observation.component') {
+      status = this.column('reportStatus()')
+    }
+    expect(reasons(Row)).toEqual([
+      "the checker reports: Column 'reportStatus()' reads the %resource of this call: " +
+        "Element 'status' is not defined on FHIR.Observation.component",
+    ])
   })
 
   // `source` is a uri in the group and a choice in the ConceptMap, so its JSON keys differ.

@@ -92,6 +92,15 @@ describe('type-level operators', () => {
     >()
   })
 
+  it('leaves an element unknown when a contained resource may define it differently', () => {
+    expectTypeOf<FhirpathResult<'(Account | Account.contained).subject'>>().toEqualTypeOf<unknown[]>()
+    // A `string` in a choice has subtypes too, but none has elements of its own.
+    expectTypeOf<FhirpathResult<'Observation.value.unit'>>().toEqualTypeOf<string[]>()
+    // Every resource has an `id`, and Patient and Practitioner have no subtypes.
+    expectTypeOf<FhirpathResult<'(Account | Account.contained).id'>>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<'(Patient | Practitioner).name.family'>>().toEqualTypeOf<string[]>()
+  })
+
   it('selects a FHIR primitive by exact type in ofType() and as, as the analyzer does', () => {
     // `gender` is a `code`, so nothing is left.
     expectTypeOf<FhirpathResult<'Patient.gender.ofType(string)'>>().toEqualTypeOf<unknown[]>()

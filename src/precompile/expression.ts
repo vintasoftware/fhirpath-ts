@@ -391,13 +391,12 @@ class Compiler {
       }
     }
     const primitive = this.primitive(types)
-    if (primitive !== undefined) {
+    if (primitive !== undefined && this.readsPrimitive(types, node.name)) {
       throw new Unsupported(`'${node.name}' read from ${primitive}`, node.span)
     }
     let keys: string[] | undefined
     let decimal: string | undefined
-    // A subtype inherits the element as its base type defines it, so the static types decide the keys.
-    for (const type of types) {
+    for (const type of this.typesDefining(types, node.name)) {
       const element = model.getElement(type, node.name)
       if (element === undefined) {
         continue
@@ -420,6 +419,17 @@ class Compiler {
   }
 
   /**
+   * The types whose definition of an element decides how it is read. A subtype
+   * inherits the element as its base type defines it, so a type that has it
+   * answers for its subtypes. One that lacks it, as `Resource` lacks `subject`,
+   * stands for values of the subtypes that have it.
+   */
+  private typesDefining(types: readonly string[], name: string): readonly string[] {
+    const { model, possible } = this.unit
+    return types.flatMap(type => (model.getElement(type, name) === undefined ? possible([type]) : [type]))
+  }
+
+  /**
    * How to name a focus that is a primitive, or may be one; undefined when it
    * cannot be. `id` and `extension` of a primitive live in its `_field`
    * sibling, which a JSON value does not carry.
@@ -429,6 +439,21 @@ class Compiler {
       return 'a primitive'
     }
     return this.unit.possible(types).some(isPrimitiveType) ? 'a value that may be a primitive' : undefined
+  }
+
+  /**
+   * Whether reading an element of a primitive gives something. The engine reads
+   * its `id` and `extension`, and a computed quantity's parts, and a kept
+   * decimal is an object in the compiled code. Any other primitive is a JSON
+   * string, number, or boolean, from which the engine and `nav` read nothing.
+   */
+  private readsPrimitive(types: readonly string[], name: string): boolean {
+    return (
+      name === 'id' ||
+      name === 'extension' ||
+      types.includes('System.Quantity') ||
+      mayBeDecimal(this.unit.possible, types)
+    )
   }
 
   /**
@@ -916,8 +941,19 @@ class Compiler {
   private storesOther(types: readonly string[], name: string, keys: readonly string[]): boolean {
     const { model, possible } = this.unit
     return possible(types).some(
-      type => model.getElement(type, name) === undefined && keys.some(key => model.getElement(type, key) !== undefined)
+      type =>
+        model.getElement(type, name) === undefined &&
+        (keys.some(key => model.getElement(type, key) !== undefined) || this.choiceKeyAmong(type, keys))
     )
+  }
+
+  /** Whether one of the JSON keys holds a choice element of the type, as `effectivePeriod` holds Observation's `effective`. */
+  private choiceKeyAmong(type: string, keys: readonly string[]): boolean {
+    const { model } = this.unit
+    return (model.listElements?.(type) ?? []).some(name => {
+      const element = keys.some(key => key.startsWith(name)) ? model.getElement(type, name) : undefined
+      return element?.isChoice === true && element.types.some(choice => keys.includes(choiceKey(name, choice)))
+    })
   }
 }
 

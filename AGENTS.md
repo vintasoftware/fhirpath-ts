@@ -107,6 +107,14 @@ whole result unknown: a type narrower than the evaluator builds gives a false
 `src/analyzer/analyze.test.ts` runs every operand shape through every operator
 against `evaluateTyped()`; add an operand shape there when a rule changes.
 
+A type with subtypes that lacks an element stands for the subtypes that have it,
+once another focus type has the element: `subject` on `Account | Resource` may be
+an ActivityDefinition's CodeableConcept. The analyzer reads all of them
+(`typesHolding`), and the type layer gives up (`SubtypeOnlyElement`), because
+listing subtypes would cost instantiations. The compiler reads the same rule from
+the analyzer's states, and refuses the element when their JSON keys differ
+(`typesDefining`).
+
 Normalize host declaration names through `src/typed/context-maps.ts`. Per-call
 declarations override engine defaults, matching runtime option merging.
 Infer literal `env` values before applying `envTypes`; explicit declarations
@@ -307,6 +315,12 @@ class, not at each call. Variables resolve before env, so a
 caller's `vars` or `defineVariable()` would otherwise hide the DTO's own env
 value that the column's type was inferred from, and give one declaration two
 answers. Engine-level expression functions keep seeing the caller's variables.
+
+`reportCallContextRead` reports the other thing a called body takes from its
+caller: an `unknown-element` on a path that starts at `%context`, `%resource`, or
+`%rootResource`. The rest of a called body's diagnostics stay dropped, because
+the column's class reports them. Strict evaluation throws on the same read, so
+this is an error too.
 
 ## Recursion
 
@@ -644,7 +658,11 @@ initializer may construct an engine that reads another DTO definition.
 expose them. The cost: an exported class extending a class returned by a user
 function needs that function's return type written out when declarations are
 emitted (TS4094). `ViewBaseClass<Engine, Root, Options, Fields>` exists for that
-annotation; the dogfood factories use it.
+annotation; the dogfood factories use it. Keep `RequiredConstraint` exported from
+`dto.ts`: without a name for it, declaration emit expands it until `tsc` runs out
+of memory, before it can report TS4094. Do not export `RequiredColumnResult`: a
+required field's declaration would then name it, and no entry point has it.
+`pnpm check:package` compiles both cases.
 
 The walkers read a column only in a class `dtoClassesOf` proves to be a DTO:
 extending `<engine>.defineDto/defineView(...)` whose receiver is not another
@@ -732,7 +750,8 @@ engine is in the output.
   (`primitive`), whether a kept decimal can arrive (`mayBeDecimal`), what
   `ofType()` keeps, and which host declaration fits. A rule that reads
   `state.types` alone states why a subtype cannot change its answer, as
-  element lookup does: a subtype inherits the element.
+  element lookup does: a subtype inherits the element. A type that lacks the
+  element does not answer for its subtypes (`typesDefining`).
 - The engine checks a host function's declared input type against the items,
   and throws when none fits. The compiler has only the static types, so a call
   compiles when each type the focus may hold fits the declaration alone.

@@ -2244,9 +2244,26 @@ type NavigateCore<Input extends InferenceState, Element extends string> =
             ElementInformation<Input[0], Element> extends infer Information extends { t: string }
             ? [Information] extends [never]
               ? UnknownState
-              : [LocalTypeName<Information['t']>, ReferenceTargets<Input[0], Element, Information['t']>] &
-                  ElementLiterals<Information>
+              : [SubtypeOnlyElement<Input[0], Element>] extends [never]
+                ? [LocalTypeName<Information['t']>, ReferenceTargets<Input[0], Element, Information['t']>] &
+                    ElementLiterals<Information>
+                : UnknownState
             : OpaqueState
+
+/**
+ * `true` when one of the input types lacks the element and has subtypes, else
+ * `never`. A value of that type may be of a subtype that has the element:
+ * `subject` on `Account | Resource` may be a CodeableConcept, as the analyzer's
+ * `typesHolding` says.
+ */
+type SubtypeOnlyElement<Types extends string, Element extends string> = Types extends ExtendedType
+  ? [ElementInfo<Types, Element>] extends [never]
+    ? true
+    : never
+  : never
+
+/** The types whose subtypes add elements, such as `Resource` and `Element`; a primitive's or Quantity's add none. */
+type ExtendedType = Exclude<R4Bases[keyof R4Bases], keyof CompactPrimitiveSystems | CompactQuantityTypeName>
 
 /**
  * The codes of a navigated element's required binding, as the literal carrier;
