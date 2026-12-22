@@ -132,7 +132,7 @@ registerFunction('ofType', {
   evaluate: (context, input, args) => {
     const parts = typePartsFromArgument('ofType', argAt(args, 0))
     requireKnownType(context, 'ofType()', parts)
-    return input.filter(item => itemMatchesType(context, item, parts))
+    return input.filter(item => itemMatchesType(context, item, parts, 'ofType'))
   },
 })
 
@@ -145,7 +145,7 @@ registerFunction('is', {
     if (item === undefined) {
       return []
     }
-    return wrapBoolean(itemMatchesType(context, item, typePartsFromArgument('is', argAt(args, 0))))
+    return wrapBoolean(itemMatchesType(context, item, typePartsFromArgument('is', argAt(args, 0)), 'is'))
   },
 })
 
@@ -159,6 +159,6 @@ registerFunction('as', {
     if (item === undefined) {
       return []
     }
-    return itemMatchesType(context, item, parts) ? [item] : []
+    return itemMatchesType(context, item, parts, 'as') ? [item] : []
   },
 })

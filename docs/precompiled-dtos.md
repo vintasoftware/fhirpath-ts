@@ -173,15 +173,15 @@ which. The compiler refuses what would read how such a value is held: `id`,
 `extension`, and `extension(url)`, which a primitive keeps in its `_name`
 sibling, and comparison, `distinct()`, a union, and `toString()`. Root the DTO
 at the type its callers hold, such as `Quantity` or `HumanName`, and these
-compile. `ofType(code)` compiles on a choice element, whose JSON key names the
-type. On another `string` value it is refused, because only the data says
-whether the value is a `code`.
+compile. `ofType(string)` and `ofType(integer)` compile on a choice element,
+whose JSON key names the type. On another `string` or `integer` value they are
+refused: the engine does not keep a `code` or a `positiveInt` there.
 
 The engine also runs a column on another type of the same kind: a column of a
 `string` DTO on a `uri`, one of an `integer` DTO on a decimal, and either on
-what a function computes, which is a System value. A
-compiled column is built for the DTO's root type, so a build refuses those
-calls. Root the DTO at the type the call holds.
+what a function computes, which is a System value. A compiled column is built
+for the DTO's root type, so a build refuses those calls. Root the DTO at the
+type the call holds.
 
 Calls to a DTO column with a `{ type }` or `{ enum }` option compile using the
 column body's actual analyzed types, so annotations such as `{ type: 'string' }`

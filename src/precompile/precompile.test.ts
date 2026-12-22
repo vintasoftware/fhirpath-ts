@@ -536,7 +536,6 @@ const PATIENT_EXPRESSIONS = [
   'contained.ofType(Organization).name',
   'contained.ofType(Practitioner).id',
   'name.ofType(HumanName).family',
-  'id.ofType(string)',
   'id.ofType(System.String)',
   'extension.url.ofType(uri)',
   'gender.ofType(string)',
@@ -665,8 +664,7 @@ const OBSERVATION_EXPRESSIONS = [
   'interpretation.where(coding.exists())',
   "status in ('final' | 'amended')",
   'subject.reference',
-  '(extension | component).value.ofType(boolean)',
-  'extension.value.ofType(string)',
+  '(extension | component).value.ofType(string)',
   'value.ofType(Patient)',
 ]
 
@@ -922,14 +920,12 @@ describe('expressions the compiler refuses', () => {
     expect(refusal('Patient', expression)).toMatch(reason)
   })
 
-  it.each([
-    '(extension | component).value',
-    '(extension | component).value.ofType(Attachment)',
-    // An extension also takes a code, an id, and markdown, which specialize string.
-    '(extension | component).value.ofType(string)',
-  ])('an element whose choice types differ between the focus types: %s', expression => {
-    expect(refusal('Observation', expression)).toMatch(/'value', which the focus types define differently/)
-  })
+  it.each(['(extension | component).value', '(extension | component).value.ofType(Attachment)'])(
+    'an element whose choice types differ between the focus types: %s',
+    expression => {
+      expect(refusal('Observation', expression)).toMatch(/'value', which the focus types define differently/)
+    }
+  )
 
   // The engine compares Quantity and its specializations as quantities: units
   // convert, and a comparator throws. Compared as JSON they would differ.
@@ -964,8 +960,9 @@ describe('expressions the compiler refuses', () => {
     ['Element', '$this.toString()', /toString\(\) on values of mixed or unknown type$/],
     ['Element', '$this.ofType(Quantity)', /ofType\(Quantity\) on a focus only the data can tell apart$/],
     ['Element', '$this.ofType(decimal)', /ofType\(decimal\) on a focus only the data can tell apart$/],
-    ['string', '$this.ofType(code)', /ofType\(code\) on a focus only the data can tell apart$/],
-    ['integer', '$this.ofType(positiveInt)', /ofType\(positiveInt\) on a focus only the data can tell apart$/],
+    // `ofType(string)` does not keep a code: for a name the System types share, the match is exact.
+    ['string', '$this.ofType(string)', /ofType\(string\) on a focus only the data can tell apart$/],
+    ['integer', '$this.ofType(integer)', /ofType\(integer\) on a focus only the data can tell apart$/],
   ])('a DTO rooted at a type with subtypes: %s %s', (type, expression, reason) => {
     const engine = new FhirPathEngine({ model: r4Model })
     const base = engine.defineDto(type as 'Element') as unknown as new () => { column(path: string): unknown }
@@ -986,12 +983,12 @@ describe('expressions the compiler refuses', () => {
       absentReason = this.column(`extension('${absent}').value.ofType(code)`)
     }
     class StringDto extends engine.defineDto('string') {
-      asCode = this.column('$this.ofType(code)')
+      asString = this.column('$this.ofType(string)')
     }
     class Row extends engine.register(ElementDto, StringDto).defineView('Patient') {
       birthDateAbsent = this.column('birthDate.absentReason()')
-      gender = this.column('gender.asCode()')
-      family = this.column('name.first().family.asCode()')
+      gender = this.column('gender.asString()')
+      family = this.column('name.first().family.asString()')
     }
     const patient = {
       resourceType: 'Patient',
@@ -1000,7 +997,7 @@ describe('expressions the compiler refuses', () => {
       _birthDate: { extension: [{ url: absent, valueCode: 'masked' }] },
       name: [{ family: 'Doe' }],
     }
-    expect(outcome(Row, patient)).toEqual({ birthDateAbsent: 'masked', gender: 'female', family: undefined })
+    expect(outcome(Row, patient)).toEqual({ birthDateAbsent: 'masked', gender: undefined, family: 'Doe' })
   })
 
   // These helpers bring the `Decimal` class into a bundle, and a comparison with them is slower.
@@ -1580,7 +1577,7 @@ describe('a from() subject takes the type of a root other than a resource', () =
       [
         ['value.ofType(Quantity).value', [80.5]],
         ['value.ofType(string)', []],
-        ['code.text.ofType(string)', ['Systolic']],
+        ['code.text.ofType(System.String)', []],
         ['%context.value.ofType(Quantity).unit', ['kg']],
       ],
     ],
@@ -1598,11 +1595,10 @@ describe('a from() subject takes the type of a root other than a resource', () =
       { id: 'n1', use: 'official', family: 'Shaw', given: ['Amy'] },
       [
         ['$this.ofType(HumanName).family', ['Shaw']],
-        ['family.ofType(string)', ['Shaw']],
         ['family.ofType(System.String)', []],
-        ['use.ofType(string)', ['official']],
+        ['use.ofType(string)', []],
         ['use.ofType(code)', ['official']],
-        ['id.ofType(string)', ['n1']],
+        ['id.ofType(System.String)', []],
       ],
     ],
     [
@@ -1621,9 +1617,9 @@ describe('a from() subject takes the type of a root other than a resource', () =
         ['value.ofType(System.Integer)', []],
       ],
     ],
-    ['Extension', { url: 'http://example.org/a', valueCode: 'a' }, [['value.ofType(string)', ['a']]]],
+    ['Extension', { url: 'http://example.org/a', valueCode: 'a' }, [['value.ofType(code)', ['a']]]],
     ['Period', { start: '2026-01-01' }, [['start.ofType(dateTime)', ['2026-01-01']]]],
-    ['string', 'Shaw', [['$this.ofType(string)', ['Shaw']]]],
+    ['string', 'Shaw', [['$this.ofType(System.String)', []]]],
     ['date', '2026-01-01', [['$this.ofType(date)', ['2026-01-01']]]],
   ])('%s from %o', (root, subject, columns) => {
     const { engine, precompiled } = both(lib => {

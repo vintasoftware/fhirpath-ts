@@ -1,4 +1,5 @@
-import type { R4Bases, R4Elements, R4ReferenceTargets, R4Resources, R4TypeOf } from '../r4/generated/type-maps.ts'
+import type { R4Bases, R4Elements, R4ReferenceTargets } from '../r4/generated/element-tables.ts'
+import type { R4Resources, R4TypeOf } from '../r4/generated/type-maps.ts'
 import type {
   EmptyContextMap,
   InferredHostValueDeclarations,

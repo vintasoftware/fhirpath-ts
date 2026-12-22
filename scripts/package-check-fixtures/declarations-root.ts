@@ -1,9 +1,11 @@
-// As declarations.ts, for a library that builds its engine from the root entry.
-import { compile, FhirPathEngine } from 'fhirpath-ts'
-import { r4Model } from 'fhirpath-ts/r4'
+// As declarations.ts, for a library that imports only the root entry, such as one
+// whose engine comes from another package.
+import { compile, FhirPathEngine, type ModelProvider } from 'fhirpath-ts'
+
+declare const model: ModelProvider
 
 export const configured = new FhirPathEngine({
-  model: r4Model,
+  model,
   env: { limit: 1, '%label': 'x' },
   envTypes: { patient: { type: 'Patient' } },
   vars: { next: '%limit + 1' },

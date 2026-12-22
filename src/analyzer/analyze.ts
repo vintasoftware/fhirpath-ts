@@ -377,7 +377,8 @@ export function analyzeSite(
   }
   const columns = Object.keys(site.functions ?? {})
   return diagnostics.filter(diagnostic => {
-    if (diagnostic.code === 'unknown-variable') {
+    // For `datatype-root`, see `checkDtoExpression`.
+    if (diagnostic.code === 'unknown-variable' || diagnostic.code === 'datatype-root') {
       return false
     }
     if (diagnostic.code !== 'unknown-function') {
@@ -581,7 +582,7 @@ class Analyzer {
   private readonly rootFocus: StaticState
   private readonly focusTypeRules: FocusTypeRules = {
     resolve: parts => this.resolveTypeName(parts).type,
-    passes: (type, parts) => typeMatches(this.model, type, parts),
+    passes: (type, parts) => typeMatches(this.model, type, parts, 'is'),
     isSubtypeOf: (type, base) => this.model?.isSubtypeOf(type, base) === true,
   }
 

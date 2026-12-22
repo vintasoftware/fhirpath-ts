@@ -2,7 +2,13 @@ import type { ElementInfo, ModelProvider } from '../model/provider.ts'
 import { Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
 import { jsonValue } from '../values/json-numbers.ts'
-import { FHIR_PRIMITIVE_TO_SYSTEM, OBJECT_TYPE, toTypedValue, type TypedValue } from '../values/typed-value.ts'
+import {
+  FHIR_PRIMITIVE_TO_SYSTEM,
+  isResource,
+  OBJECT_TYPE,
+  toTypedValue,
+  type TypedValue,
+} from '../values/typed-value.ts'
 import { childValue } from './element-origin.ts'
 
 export function isFhirPrimitiveType(typeName: string): boolean {
@@ -157,10 +163,16 @@ function convertValues(
   return converted ? [childValue(converted, parent, name)] : []
 }
 
-/** A JSON value as `type`, a canonical type name such as `FHIR.HumanName`. Undefined when the value is absent. */
-export function convertAs(value: unknown, type: string, model: ModelProvider): TypedValue | undefined {
-  const prefix = `${model.namespace}.`
-  return convertSingle(value, undefined, type.startsWith(prefix) ? type.slice(prefix.length) : type)
+/**
+ * A JSON value the host says is a `type`, typed as navigation types an element.
+ * A resource states its own type and keeps it, and a type the model does not
+ * define gives none. Undefined when the value is absent.
+ */
+export function typedJson(value: unknown, type: string, model: ModelProvider): TypedValue | undefined {
+  const canonical = model.resolveType(type)
+  return canonical === undefined || isResource(value)
+    ? toTypedValue(value)
+    : convertSingle(value, undefined, canonical.slice(model.namespace.length + 1))
 }
 
 /**

@@ -148,7 +148,9 @@ export function checkDtoExpression({ expression, column, options }: DtoExpressio
   } catch {
     return analyzeExpressionDetailed(expression, options)
   }
-  const { diagnostics, result, states } = analyzeAstStates(ast, options)
+  const { diagnostics: found, result, states } = analyzeAstStates(ast, options)
+  // A projection gives its JSON subject the root's type, so that type's name matches it.
+  const diagnostics = found.filter(diagnostic => diagnostic.code !== 'datatype-root')
   const mismatch = column === undefined ? undefined : declaredTypeMismatch(column, result.types, options)
   if (mismatch !== undefined) {
     // The conflicting field declaration is outside the expression, so mark the whole expression.

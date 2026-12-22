@@ -185,7 +185,8 @@ export function toTypedChild(holder: object, key: string | number): TypedValue {
   return toTypedValue(jsonValue(holder, key))
 }
 
-function isResource(value: unknown): value is { resourceType: string } {
+/** JSON that states its own type through `resourceType`. */
+export function isResource(value: unknown): value is { resourceType: string } {
   return (
     typeof value === 'object' &&
     value !== null &&

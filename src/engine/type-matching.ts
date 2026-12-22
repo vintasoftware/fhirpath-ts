@@ -9,22 +9,56 @@ import {
 import { OBJECT_TYPE, type TypedValue, typeLocalName } from '../values/typed-value.ts'
 import { declaredInputTypes, type EvaluationContext, type HostFunction, type HostSingleFunction } from './context.ts'
 
-/** Does an item satisfy a type specifier? See `typeMatches`. */
-export function itemMatchesType(context: EvaluationContext, item: TypedValue, parts: string[]): boolean {
-  return typeMatches(context.model, item.type, parts)
+// `Quantity` is left out: FHIR's Quantity is a complex type whose subtypes
+// (Age, Duration, ...) `as` and `ofType` return, as `is` does.
+const SYSTEM_PRIMITIVE_NAMES_LOWER = new Set(
+  [...SYSTEM_TYPE_LOCAL_NAMES].filter(name => name !== 'Quantity').map(name => name.toLowerCase())
+)
+
+/** Answers of isSystemAmbiguousName by name; type names come from expressions, so a cap bounds them. */
+const ambiguousNames = new Map<string, boolean>()
+const MAX_AMBIGUOUS_NAMES = 4096
+
+/** True when an unqualified name may mean a System primitive and requires exact `as`/`ofType` matching. */
+function isSystemAmbiguousName(name: string): boolean {
+  let ambiguous = ambiguousNames.get(name)
+  if (ambiguous === undefined) {
+    ambiguous = SYSTEM_PRIMITIVE_NAMES_LOWER.has(name.toLowerCase())
+    if (ambiguousNames.size < MAX_AMBIGUOUS_NAMES) {
+      ambiguousNames.set(name, ambiguous)
+    }
+  }
+  return ambiguous
+}
+
+/** Does an item satisfy a type specifier, for the `is`, `ofType`, or `as` test? See `typeMatches`. */
+export function itemMatchesType(
+  context: EvaluationContext,
+  item: TypedValue,
+  parts: string[],
+  mode: 'is' | 'ofType' | 'as'
+): boolean {
+  return typeMatches(context.model, item.type, parts, mode)
 }
 
 /**
  * Does a value of `type` satisfy a type specifier? Resolution order per spec
- * "Models": the model's types first, then the System namespace.
+ * "Models": the model's types first, then the System namespace. `is` always
+ * walks subtypes; `ofType` and `as` do too, except when the requested name
+ * aliases a System primitive, where the official inheritance tests pin an exact
+ * match instead (see isSystemAmbiguousName).
  *
- * `is`, `as`, and `ofType` all ask this one question. The spec defines each as
- * matching the named type "or a subclass thereof", so a `code` matches
- * `string`, which it specializes. None of them treats a FHIR primitive as its
- * System twin: a FHIR string is not a System.String, so
+ * `ofType` and `as` match the same way, and none of the three treats a FHIR
+ * primitive as its System twin: a FHIR string is not a System.String, so
  * `Patient.name.given.as(System.String)` is empty (testTypeNames15).
  */
-export function typeMatches(model: ModelProvider | undefined, type: string, parts: string[]): boolean {
+export function typeMatches(
+  model: ModelProvider | undefined,
+  type: string,
+  parts: string[],
+  mode: 'is' | 'ofType' | 'as'
+): boolean {
+  const exact = mode !== 'is'
   if (parts.length === 2 && parts[0] === 'System') {
     // System type names are case-sensitive, so `System.STRING` is not `System.String`
     // (the lowercase fallback in matchesSystemType is only for unqualified names).
@@ -36,8 +70,12 @@ export function typeMatches(model: ModelProvider | undefined, type: string, part
   }
   if (parts.length === 2) {
     if (model && parts[0] === model.namespace) {
-      const canonical = model.resolveType(parts[1] as string)
-      return canonical !== undefined && model.isSubtypeOf(type, canonical)
+      const typeName = parts[1] as string
+      const canonical = model.resolveType(typeName)
+      if (canonical === undefined) {
+        return false
+      }
+      return exact && isSystemAmbiguousName(typeName) ? type === canonical : model.isSubtypeOf(type, canonical)
     }
     return type === parts.join('.')
   }
@@ -46,7 +84,7 @@ export function typeMatches(model: ModelProvider | undefined, type: string, part
   if (model && canonical !== undefined) {
     // The model's own names win, for System values too: `1 is integer` asks for
     // FHIR.integer, `1 is Integer` (a name the model does not define) for System.Integer.
-    return model.isSubtypeOf(type, canonical)
+    return exact && isSystemAmbiguousName(name) ? type === canonical : model.isSubtypeOf(type, canonical)
   }
   // A name the model does not define falls back to the System namespace.
   if (type.startsWith('System.')) {

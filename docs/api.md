@@ -1296,6 +1296,11 @@ always reads the engine's `env` and calls the engine's functions, projected or
 called, so a per-call value or function of the same name does not reach it: the
 columns' types came from the engine's own.
 
+A shared package can export these modules with `declaration: true` and no type
+annotations. The emitted declarations name the R4 interfaces, such as
+`HumanName` and `ObservationComponent`, from `fhirpath-ts/r4`, which exports them
+for this and for your own annotations.
+
 ### DTO environment and variables
 
 Use `env` for lookup values owned by a DTO:
@@ -1435,8 +1440,9 @@ A DTO or view on a resource type accepts a value whose `resourceType` is that
 type: `{ resourceType: 'Patient' }`, a generated or `@medplum/fhirtypes`
 `Patient`, an array of them, or a Bundle. Any other type is a compile error,
 including `unknown` and `{ resourceType: string }`. A datatype root such as
-`CodeableConcept` accepts any object. `DtoInput<typeof Dto>` names the accepted
-input.
+`CodeableConcept` accepts any object, and `from()` reads it as that type: in a
+view on `Observation.component`, `value.ofType(Quantity)` finds the component's
+`valueQuantity`. `DtoInput<typeof Dto>` names the accepted input.
 
 A Bundle is accepted as a whole by a DTO without required columns, so its
 entries are checked only at runtime: each entry resource must carry the DTO's

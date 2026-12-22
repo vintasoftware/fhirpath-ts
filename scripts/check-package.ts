@@ -140,7 +140,9 @@ function checkConsumer(typescriptPackage: string): string {
   }
   const emitted = join(consumerDirectory, 'emitted')
   rmSync(emitted, { recursive: true, force: true })
+  // One program each: a shared one loads both entry points, whichever a library imports.
   compileProject('tsconfig.declarations.json')
+  compileProject('tsconfig.declarations-root.json')
   copyFileSync(join(consumerDirectory, 'declarations.use.ts'), join(emitted, 'declarations.use.ts'))
   compileProject('tsconfig.json')
 
