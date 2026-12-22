@@ -190,6 +190,22 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   text. `evaluate()`, `toString()`, and DTO columns returned it with `Z`
   ([#161](https://github.com/vintasoftware/fhirpath-ts/issues/161)). The value
   compares as before.
+- Unary `-` and `+` convert a FHIR `Quantity`, and its subtypes such as `Age`,
+  as the binary operators do: `-Observation.value` gives `-185 'kg'`, where it
+  threw. The analyzer and the TypeScript inference type the result as a
+  `System.Quantity`. A signed calendar duration takes the calendar word for its
+  value, as other arithmetic results do
+  ([#178](https://github.com/vintasoftware/fhirpath-ts/issues/178)).
+- `SubstanceSpecification.code`, a backbone element, is no longer read as a
+  FHIR `code`. `=`, `~`, and `distinct()` compare it by its children, where `=`
+  was false and `~` threw a `TypeError`, and the analyzer reports string
+  functions on it
+  ([#170](https://github.com/vintasoftware/fhirpath-ts/issues/170)).
+- The analyzer and strict evaluation accept a resource type name that filters
+  an abstract focus, and check the rest of the path on that type:
+  `contained.where(Medication.code.exists())` and
+  `Bundle.entry.resource.select(Patient.name)` reported `unknown-element`
+  ([#152](https://github.com/vintasoftware/fhirpath-ts/issues/152)).
 
 ## 0.7.0 - 2026-12-18
 

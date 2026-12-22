@@ -386,7 +386,6 @@ class Compiler {
       if (matching.length === types.length) {
         return focus
       }
-      /* v8 ignore next 3 -- the checker reports a type name that is not the root's type */
       if (matching.length > 0 || model.resolveType(node.name) !== undefined || resolveSystemTypeName(node.name)) {
         throw new Unsupported(`the type name '${node.name}' on a focus that is not always that type`, node.span)
       }

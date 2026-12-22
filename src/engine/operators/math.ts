@@ -179,9 +179,10 @@ function unaryOperator(sign: 1 | -1) {
       // -(-2147483648) overflows Integer, which is empty (spec "Unary operators").
       return numericResult(numeric.value.negate(), numeric.kind)
     }
-    if (item.type === SYSTEM_QUANTITY) {
-      const quantity = item.value as QuantityValue
-      return sign === 1 ? [item] : [{ type: SYSTEM_QUANTITY, value: { ...quantity, value: quantity.value.negate() } }]
+    const quantity = coerceQuantity(item)
+    if (quantity) {
+      const value = sign === 1 ? quantity.value : quantity.value.negate()
+      return [{ type: SYSTEM_QUANTITY, value: withCalendarWord({ ...quantity, value }) }]
     }
     throw new FhirPathTypeError(`Unary '${sign === 1 ? '+' : '-'}' is not defined for ${item.type}`)
   }

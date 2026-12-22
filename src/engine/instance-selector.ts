@@ -8,7 +8,6 @@ import { Decimal } from '../values/decimal.ts'
 import { integerLiteral } from '../values/numeric.ts'
 import { isFhirQuantityType, toFhirQuantity } from '../values/quantity.ts'
 import {
-  FHIR_PRIMITIVE_TO_SYSTEM,
   OBJECT_TYPE,
   PRIMITIVE_FOR_SYSTEM,
   type QuantityValue,
@@ -103,7 +102,7 @@ function backboneElementType(
 }
 
 function isFhirPrimitive(type: string): boolean {
-  return type.startsWith('FHIR.') && FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(type)] !== undefined
+  return type.startsWith('FHIR.') && systemTypeOfName(type) !== undefined
 }
 
 /**
@@ -114,10 +113,7 @@ function isFhirPrimitive(type: string): boolean {
  */
 export function selectorElement(model: ModelProvider, type: string, name: string): ElementInfo | undefined {
   const info = model.getElement(type, name)
-  const system =
-    info !== undefined && name === 'value' && isFhirPrimitive(type)
-      ? FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(type)]
-      : undefined
+  const system = info !== undefined && name === 'value' && isFhirPrimitive(type) ? systemTypeOfName(type) : undefined
   return system === undefined || info === undefined ? info : { ...info, types: [system] }
 }
 
@@ -175,7 +171,7 @@ export function acceptingElementType(
  * type that took it, or the selector's own type for a primitive's `value`.
  */
 export function patternedType(selectorType: string, element: string, elementType: string): string | undefined {
-  if (isFhirPrimitive(`FHIR.${typeLocalName(elementType)}`) && !elementType.startsWith('System.')) {
+  if (systemTypeOfName(elementType) !== undefined && !elementType.startsWith('System.')) {
     return elementType
   }
   return element === 'value' && isFhirPrimitive(selectorType) ? selectorType : undefined

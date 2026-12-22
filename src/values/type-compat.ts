@@ -1,7 +1,7 @@
 /** Shared, conservative type compatibility for runtime dispatch and static checks. */
 import type { ModelProvider } from '../model/provider.ts'
 import { isFhirQuantityType } from './quantity.ts'
-import { FHIR_PRIMITIVE_TO_SYSTEM, OBJECT_TYPE, systemTypeOfName, typeLocalName } from './typed-value.ts'
+import { OBJECT_TYPE, systemTypeOfName, typeLocalName } from './typed-value.ts'
 
 /** System type names recognized by type specifiers and uppercase root selectors. */
 export const SYSTEM_TYPE_LOCAL_NAMES: ReadonlySet<string> = new Set([
@@ -120,7 +120,7 @@ function typeSatisfies(model: ModelProvider, type: string, base: string): boolea
   if (type === base || model.isSubtypeOf(type, base)) {
     return true
   }
-  return base.startsWith('System.') && FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(type)] === base
+  return base.startsWith('System.') && systemTypeOfName(type) === base
 }
 
 /**

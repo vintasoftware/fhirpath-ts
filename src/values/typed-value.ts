@@ -96,13 +96,19 @@ const MAX_CACHED_TYPES = 4096
 const systemTypes = new Map<string, string | null>()
 const localNames = new Map<string, string>()
 
-/** The System type a type name behaves as, by the same rule as systemTypeOf(). */
+/**
+ * The System type a type name behaves as, by the same rule as systemTypeOf().
+ * Only a primitive's own name (`FHIR.code`, `code`) has one. A backbone type is
+ * named by its path, so `FHIR.SubstanceSpecification.code` has none.
+ */
 export function systemTypeOfName(type: string): string | undefined {
   const known = systemTypes.get(type)
   if (known !== undefined) {
     return known ?? undefined
   }
-  const system = type.startsWith('System.') ? type : FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(type)]
+  const system = type.startsWith('System.')
+    ? type
+    : FHIR_PRIMITIVE_TO_SYSTEM[type.startsWith('FHIR.') ? type.slice(5) : type]
   if (systemTypes.size < MAX_CACHED_TYPES) {
     systemTypes.set(type, system ?? null)
   }

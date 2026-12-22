@@ -1487,11 +1487,21 @@ type ApplyUnary<Operand extends InferenceState> =
       ? CopyEnvironment<OpaqueState, Operand>
       : IsUnknownState<Operand> extends true
         ? CopyEnvironment<UnknownState, Operand>
-        : // The analyzer's `negatedTypes`, member by member: a System.Quantity stays, and every
-          // other member must be a number. Any other type throws or is unknown, as a FHIR Quantity is.
-          [KindOfType<Exclude<Operand[0], 'System.Quantity'>>] extends ['Numeric']
-          ? Operand
-          : CopyEnvironment<OpaqueState, Operand>
+        : CopyEnvironment<ArithmeticPairs<SignedType<Operand[0]>>, Operand>
+
+/**
+ * The analyzer's `signedTypes`, member by member: a Quantity is read as a
+ * System.Quantity, a number stays, and any other type throws or is unknown.
+ */
+type SignedType<Type extends string> = Type extends Type
+  ? KindOfType<Type> extends infer Kind
+    ? Kind extends 'Quantity'
+      ? 'System.Quantity'
+      : Kind extends 'Numeric'
+        ? Type
+        : 'unproven'
+    : never
+  : never
 
 type ApplyBinary<
   Name extends string,
