@@ -157,6 +157,12 @@ function convertValues(
   return converted ? [childValue(converted, parent, name)] : []
 }
 
+/** A JSON value as `type`, a canonical type name such as `FHIR.HumanName`. Undefined when the value is absent. */
+export function convertAs(value: unknown, type: string, model: ModelProvider): TypedValue | undefined {
+  const prefix = `${model.namespace}.`
+  return convertSingle(value, undefined, type.startsWith(prefix) ? type.slice(prefix.length) : type)
+}
+
 /**
  * One element from its JSON value and `_field` sibling, typed by its model type
  * name. Undefined when both are absent.

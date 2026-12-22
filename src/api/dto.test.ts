@@ -620,6 +620,16 @@ describe('DTO projection', () => {
     expect(fp.register(ConditionDtoOnFp).project(condition, ConditionRow).name).toBe('Hypertension')
   })
 
+  it('strict mode checks a datatype DTO against its root type', () => {
+    class Misspelled extends r4.defineDto('CodeableConcept') {
+      label = this.column('txt')
+    }
+    expect(Misspelled.from({ text: 'x' }).label).toBeUndefined()
+    expect(() => Misspelled.from({ text: 'x' }, { strict: true })).toThrow(
+      "Element 'txt' is not defined on FHIR.CodeableConcept"
+    )
+  })
+
   it('DTO env applies when projecting, over a per-call name of its own', () => {
     class Toned extends r4.defineDto('Observation', { env: { tones: [{ code: 'final', tone: 'success' }] } }) {
       tone = this.column('%tones.where(code = %context.status).tone', { type: 'string', default: 'neutral' })

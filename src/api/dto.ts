@@ -705,6 +705,13 @@ export interface DtoDefinition {
   readonly fhirType: string
   /** Whether `fhirType` is a resource type of the engine's model; false without a model. */
   readonly resource: boolean
+  /**
+   * The canonical type a projection gives each JSON subject, which says no type
+   * of its own: `fhirType` for a datatype or backbone root. Undefined for a
+   * resource, which states its type in `resourceType`, and for a type no model
+   * defines.
+   */
+  readonly subjectType: string | undefined
   /** A column always records an object form, so a consumer never has to handle the plain-string column. */
   readonly columns: Readonly<Record<string, ColumnSpec>>
   /**
@@ -873,12 +880,14 @@ function baseDefinition(
     )
   }
   const { model } = engine.defaults
+  const resource = model !== undefined && derivesFrom(model, fhirType, 'Resource')
   const mergedColumnEnv = compact({ ...engineEnv, ...snapshottedEnv })
   return {
     engine,
     kind,
     fhirType,
-    resource: model !== undefined && derivesFrom(model, fhirType, 'Resource'),
+    resource,
+    subjectType: model === undefined || resource ? undefined : canonicalFocusType(model, fhirType),
     env: snapshottedEnv,
     columnEnv: mergedColumnEnv === undefined ? undefined : snapshotEnv(mergedColumnEnv),
     vars: compact({ ...inherited?.vars, ...vars }),

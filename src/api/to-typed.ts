@@ -1,6 +1,6 @@
 import { FhirPathTypeError } from '../errors.ts'
 import { brandTyped } from '../fhir/element-origin.ts'
-import { convertSingle } from '../fhir/model-navigation.ts'
+import { convertAs } from '../fhir/model-navigation.ts'
 import { childrenOf } from '../functions/tree.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import { toTypedValue, type TypedValue } from '../values/typed-value.ts'
@@ -39,7 +39,7 @@ export function toTyped(
 function unattached(value: unknown, declared: string, model: ModelProvider): TypedValue | undefined {
   // A resource states its own type; the check against `declared` follows.
   if (typeof (value as { resourceType?: unknown } | null)?.resourceType === 'string') return toTypedValue(value)
-  return convertSingle(value, undefined, declared.slice(model.namespace.length + 1))
+  return convertAs(value, declared, model)
 }
 
 /** The one typed value in `resource` whose JSON value is `value`. */
