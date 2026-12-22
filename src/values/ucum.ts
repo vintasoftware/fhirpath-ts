@@ -394,16 +394,6 @@ export function toBase(value: Decimal, unit: CanonicalUnit): Decimal {
   return rationalToDecimal(reduce(raw.num, raw.den), value.scale)
 }
 
-/** Exact ratio `(a × unitA.factor) / (b × unitB.factor)` as a Decimal, or undefined when `b` is zero. */
-export function ratioInBase(a: Decimal, unitA: CanonicalUnit, b: Decimal, unitB: CanonicalUnit): Decimal | undefined {
-  if (b.isZero()) {
-    return undefined
-  }
-  const numA = toBaseUnreduced(a, unitA)
-  const numB = toBaseUnreduced(b, unitB)
-  return rationalToDecimal(reduce(numA.num * numB.den, numA.den * numB.num), Math.max(a.scale, b.scale))
-}
-
 /**
  * A UCUM special unit, prefixed or not. Its values are not ratio-scale, so
  * quantity arithmetic and sums give empty.

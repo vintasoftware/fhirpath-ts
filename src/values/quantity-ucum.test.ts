@@ -121,6 +121,16 @@ describe('cross-unit quantity semantics', () => {
     // Calendar week-and-below are exact UCUM twins, so mixed addition converts.
     expect(evaluate("1 day + 1 'd'")).toEqual([{ value: 2, unit: 'd' }])
     expect(evaluate("1 year + 1 'a'")).toEqual([])
+    expect(evaluate("1 year + 12 'mo'")).toEqual([])
+    // Spec "+ (addition)": UCUM 'a'/'mo' + or - a calendar duration requires explicit conversion.
+    expect(evaluate("1 'a' + 1 second")).toEqual([])
+    expect(evaluate("1 'a' - 1 second")).toEqual([])
+    expect(evaluate("1 second + 1 'a'")).toEqual([])
+    expect(evaluate("1 second - 1 'a'")).toEqual([])
+    expect(evaluate("1 'mo' + 1 day")).toEqual([])
+    expect(evaluate("1 day - 1 'mo'")).toEqual([])
+    // UCUM-to-UCUM year/month addition still converts through exact Julian factors.
+    expect(evaluate("1 'a' + 6 'mo'")).toEqual([{ value: 18, unit: 'mo' }])
   })
 
   it('a calendar result takes the word for its value, whichever operation made it', () => {
@@ -167,10 +177,45 @@ describe('cross-unit quantity semantics', () => {
       ["(60 '/min').toQuantity('Hz') = 1 'Hz'", [true]],
       ["(60 '/min').toQuantity('/s') = 1 '/s'", [true]],
       ["(3600 '/h').toQuantity('Hz') = 1 'Hz'", [true]],
-      ['1 year / (-2 years)', [{ value: -0.5, unit: '1' }]],
+      ["1 'a' / (-2 'a')", [{ value: -0.5, unit: '1' }]],
     ] as [string, unknown[]][]) {
       expect(evaluate(expression), expression).toEqual(expected)
     }
+  })
+
+  it('calendar division scales only by a dimensionless quantity and gives empty otherwise', () => {
+    // Scaling by a dimensionless number or dimensionless UCUM quantity keeps the calendar unit.
+    expect(evaluate('1 year / 2')).toEqual([{ value: 0.5, unit: 'years' }])
+    expect(evaluate("1 year / 2 '1'")).toEqual([{ value: 0.5, unit: 'years' }])
+    expect(evaluate("1 year / 2000 'g/kg'")).toEqual([{ value: 0.5, unit: 'years' }])
+    expect(evaluate('1 year / 0')).toEqual([])
+    expect(evaluate('1 year * 2')).toEqual([{ value: 2, unit: 'years' }])
+    expect(evaluate('2 * 1 year')).toEqual([{ value: 2, unit: 'years' }])
+    expect(evaluate("1 year * 1 'm'")).toEqual([])
+    // Dividing by a calendar duration or any dimensioned quantity gives empty (spec "/ (division)").
+    for (const expression of [
+      '1 year / 6 months',
+      '1 year / (-2 years)',
+      '3 years / 1.5 years',
+      "3 minutes / 1 's'",
+      "1 'kg' / 3 months",
+      '1 / 3 months',
+      "1 year / 1 'a'",
+      "1 'a' / 1 year",
+      "1 week / 1 'wk'",
+      "3 's' / 3 milliseconds",
+    ]) {
+      expect(evaluate(expression), expression).toEqual([])
+    }
+  })
+
+  it("keeps UCUM 'a'/'mo' comparable with calendar day and second units (Time-valued unit conversions)", () => {
+    expect(evaluate("1 'a' > 1 day")).toEqual([true])
+    expect(evaluate("1 'a'.comparable(1 second)")).toEqual([true])
+    expect(evaluate("1 'mo' = 30 days")).toEqual([false])
+    expect(evaluate("1 'a' = 365.25 days")).toEqual([true])
+    expect(evaluate("1 year = 1 'a'")).toEqual([])
+    expect(evaluate("1 year ~ 1 'a'")).toEqual([true])
   })
 
   it('an annotation or percent unit meets a plain number in its own unit', () => {
@@ -194,9 +239,25 @@ describe('cross-unit quantity semantics', () => {
     expect(evaluate("(4.0 'g' / 2.0 'm') = 2 'g/m'")).toEqual([true])
   })
 
-  it('toQuantity converts across comparable units', () => {
+  it('toQuantity converts across comparable units and between calendar year/month and day/time words', () => {
     expect(evaluate("1 '[in_i]'.toQuantity('cm')")).toEqual([{ value: 2.54, unit: 'cm' }])
     expect(evaluate("2 weeks.toQuantity('d')")).toEqual([{ value: 14, unit: 'd' }])
+    // Spec conversion table: 1 year = 365 days, 1 month = 30 days.
+    expect(evaluate("(1 year).toQuantity('seconds')")).toEqual([{ value: 31536000, unit: 'seconds' }])
+    expect(evaluate("(1 year).toQuantity('days')")).toEqual([{ value: 365, unit: 'days' }])
+    expect(evaluate("(1 month).toQuantity('days')")).toEqual([{ value: 30, unit: 'days' }])
+    expect(evaluate("(1 month).toQuantity('seconds')")).toEqual([{ value: 2592000, unit: 'seconds' }])
+    expect(evaluate("(365 days).toQuantity('year')")).toEqual([{ value: 1, unit: 'year' }])
+    expect(evaluate("(30 days).toQuantity('month')")).toEqual([{ value: 1, unit: 'month' }])
+    expect(evaluate("(31536000 seconds).toQuantity('years')")).toEqual([{ value: 1, unit: 'years' }])
+    expect(evaluate("(1 year).convertsToQuantity('seconds')")).toEqual([true])
+    expect(evaluate("(30 days).convertsToQuantity('months')")).toEqual([true])
+    // Same-family year/month conversion stays exact (12 months), not 365/30.
+    expect(evaluate("(1 year).toQuantity('months')")).toEqual([{ value: 12, unit: 'months' }])
+    expect(evaluate("(12 months).toQuantity('year')")).toEqual([{ value: 1, unit: 'year' }])
+    // Calendar year/month still does not cross directly to UCUM units; chain through seconds first.
+    expect(evaluate("(1 year).toQuantity('s')")).toEqual([])
+    expect(evaluate("(1 year).toQuantity('seconds').toQuantity('s')")).toEqual([{ value: 31536000, unit: 's' }])
   })
 
   it('converts blood pressure between millimeters of mercury and kilopascals exactly', () => {
