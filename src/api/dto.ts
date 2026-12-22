@@ -276,18 +276,23 @@ class ColumnMarker {
   }
 }
 
+// The aliases in `column()`'s signature are exported from this module (the
+// package does not export them) because declaration emit writes that signature
+// out for a function that returns a class extending `DtoBase`. An alias it
+// cannot name is expanded without end, until tsc runs out of memory.
+
 /** The options a column of this kind accepts. */
-type ColumnOptionsOf<Kind extends DtoKind> = Kind extends 'dto' ? DtoColumnOptions : ViewColumnOptions
+export type ColumnOptionsOf<Kind extends DtoKind> = Kind extends 'dto' ? DtoColumnOptions : ViewColumnOptions
 
 /** The `pick` check applies to view columns, the only ones with `choices`. */
-type KindConstraint<Kind extends DtoKind, Options> = Kind extends 'dto' ? unknown : PickConstraint<Options>
+export type KindConstraint<Kind extends DtoKind, Options> = Kind extends 'dto' ? unknown : PickConstraint<Options>
 
 /**
  * `required` is allowed only where the input type can name what it demands: a
  * path of singular element names from the root. Any other expression is
  * rejected at the option, and `default` covers it instead.
  */
-type RequiredConstraint<Root extends string, Expr extends string, Options> = Options extends { required: true }
+export type RequiredConstraint<Root extends string, Expr extends string, Options> = Options extends { required: true }
   ? [RequiredPathInput<Root, Expr>] extends [never]
     ? {
         readonly requiredPath: 'a required column reads a path of singular element names, such as id or meta.lastUpdated'
@@ -296,7 +301,7 @@ type RequiredConstraint<Root extends string, Expr extends string, Options> = Opt
   : unknown
 
 /** A required column's field type: the inferred value without `undefined`, marked with its path. */
-type RequiredColumnResult<Expr extends string, Root extends string, Context extends object> = Exclude<
+export type RequiredColumnResult<Expr extends string, Root extends string, Context extends object> = Exclude<
   ColumnResult<{ path: Expr }, Root, Context>,
   undefined
 > &
