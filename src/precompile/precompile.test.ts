@@ -921,6 +921,12 @@ describe('expressions the compiler refuses', () => {
     expect(refusal('Patient', expression)).toMatch(reason)
   })
 
+  it('ofType() of a resource on a focus that may hold an element with its own resourceType', () => {
+    expect(refusal('ExampleScenario', '(instance | contained).ofType(Patient).id')).toMatch(
+      /ofType\(Patient\) on a focus only the data can tell apart$/
+    )
+  })
+
   it.each(['(extension | component).value', '(extension | component).value.ofType(Attachment)'])(
     'an element whose choice types differ between the focus types: %s',
     expression => {

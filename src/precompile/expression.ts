@@ -840,14 +840,16 @@ class Compiler {
     if (matching.length === 0) {
       return { items: '[]' }
     }
-    // Only a resource has a `resourceType`, so that tells one from any other value.
+    // `resourceType` in JSON tells a resource from any other value, except from one
+    // with an element of that name: R4's `ExampleScenario.instance`.
     const target = model.resolveType(parts.at(-1) as string)
     const resource = model.resolveType('Resource')
     if (
       target !== undefined &&
       resource !== undefined &&
       model.isSubtypeOf(target, resource) &&
-      matching.every(type => type === target)
+      matching.every(type => type === target) &&
+      candidates.every(type => model.getElement(type, 'resourceType') === undefined)
     ) {
       const name = JSON.stringify(typeLocalName(target))
       return { items: `${this.unit.helper('ofResourceType')}(${this.items(focus, node)}, ${name})` }
