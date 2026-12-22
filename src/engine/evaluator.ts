@@ -59,22 +59,22 @@ function evaluateHostFunction(
     if (args.length > 0) {
       throw new FhirPathTypeError(`Function '${name}' expects ${describeArity(0, 0)}, got ${args.length} arguments`)
     }
-    if (context.activeExpressionFunctions.has(name)) {
+    if (context.activeExpressionFunctions.has(host.declaration)) {
       throw new FhirPathRuntimeError(
         `Expression-defined function '${name}' calls itself, directly or through another function`
       )
     }
-    context.activeExpressionFunctions.add(name)
+    context.activeExpressionFunctions.add(host.declaration)
     try {
       // The body sees the input as $this, its own environment and functions,
       // and a variable scope of its own, so its defineVariable() bindings stay
       // local to the body. A DTO column's scope starts empty (`ownVariables`).
       const result = evaluateNode(host.ast, bodyContext(context, input, host), input)
       // Inside the try, so a body that returns several items still removes its
-      // name from activeExpressionFunctions on the way out.
+      // declaration from activeExpressionFunctions on the way out.
       return host.criteria === true ? wrapBoolean(criteriaBoolean(result)) : result
     } finally {
-      context.activeExpressionFunctions.delete(name)
+      context.activeExpressionFunctions.delete(host.declaration)
     }
   }
   const minArity = host.minArity ?? 0

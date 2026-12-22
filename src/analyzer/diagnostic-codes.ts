@@ -11,6 +11,7 @@ export const ANALYZER_CHECK_CODES = [
   'missing-element',
   'operand-type',
   'order-dependent',
+  'recursive-call',
   'regex-backtracking',
   'singleton-required',
   'subtype-element',
@@ -33,8 +34,8 @@ export type AnalyzerCheckCode = (typeof ANALYZER_CHECK_CODES)[number]
  * they mark throws whenever it runs, or is always empty. The expression is not
  * valid FHIRPath, names an element, function, variable, or type that does not
  * exist, calls a function with the wrong number of arguments, defines a
- * variable whose name is taken, or builds an instance selector from a literal
- * its type refuses. Every other error depends on the data, such as a
+ * variable whose name is taken, calls a function that always calls itself, or
+ * builds an instance selector from a literal its type refuses. Every other error depends on the data, such as a
  * collection that may hold one item, an operand that may be empty, or a
  * datatype root that typed input matches.
  */
@@ -47,5 +48,6 @@ export const DATA_INDEPENDENT_ERROR_CODES: ReadonlySet<AnalyzerCheckCode> = new 
   'wrong-arity',
   'variable-override',
   'variable-redefined',
+  'recursive-call',
   'invalid-value',
 ])
