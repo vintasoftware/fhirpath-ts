@@ -272,6 +272,22 @@ describe('strict evaluation', () => {
     expect(possibleMessage).toContain("Custom function 'broken': Element 'nope' is not defined on FHIR.Observation")
   })
 
+  it('selects an overload by a type name that no item of the input has', () => {
+    const functions = {
+      label: {
+        overloads: [
+          { expression: 'name.family', signature: { input: { types: ['Patient'] } } },
+          { expression: 'status', signature: { input: { types: ['Observation'] } } },
+        ],
+      },
+    } as const
+    const expression = '%value.Patient.label() | %value.Observation.label()'
+    const envTypes = { value: { type: 'Resource' } } as const
+    expect(strict.evaluate(expression, undefined, { env: { value: patient }, envTypes, functions })).toEqual(['Ng'])
+    // One item without a FHIR type leaves the static type of the variable unknown.
+    expect(strict.evaluate(expression, undefined, { env: { value: [patient, { a: 1 }] }, functions })).toEqual(['Ng'])
+  })
+
   it('applies through compiled expressions, filters, projections, and constraints', () => {
     expect(() => compile('Patient.nope').evaluate(patient, { model: r4Model, strict: true })).toThrow(
       /\[unknown-element\]/

@@ -960,8 +960,13 @@ describe('quantity arithmetic', () => {
     expect(() => run('-Observation.value', { unit: 'kg' })).toThrow(FhirPathTypeError)
 
     const condition = { resourceType: 'Condition', onsetAge: { ...ucum, value: 30, code: 'a' } }
-    expect(evaluate('-Condition.onset', condition, { model: r4Model })).toEqual([{ value: -30, unit: 'years' }])
+    expect(evaluate('-Condition.onset', condition, { model: r4Model })).toEqual([{ value: -30, unit: 'year' }])
     expect(evaluate('-{}')).toEqual([])
+  })
+
+  it('a unary sign keeps the unit of a calendar duration (spec "Unary operators")', () => {
+    expect(evaluate('-(4 day)')).toEqual([{ value: -4, unit: 'day' }])
+    expect(evaluate('+(1 days)')).toEqual([{ value: 1, unit: 'days' }])
   })
 
   it('addition with a temporal commutes', () => {

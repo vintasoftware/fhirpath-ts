@@ -105,14 +105,16 @@ export function commonItemKind(types: readonly string[] | undefined): ValueKind 
 }
 
 /**
- * Resolves a focus type through its full name, then its local name. Unknown names
- * return undefined so callers can skip claims the model cannot support.
+ * Resolves a focus type by its name after the namespace, which for a backbone
+ * type is its whole path (`Patient.contact`). Unknown names return undefined so
+ * callers can skip claims the model cannot support.
  */
 export function canonicalFocusType(model: ModelProvider, raw: string): string | undefined {
   if (raw.startsWith('System.')) {
     return raw
   }
-  return model.resolveType(raw) ?? model.resolveType(typeLocalName(raw))
+  const prefix = `${model.namespace}.`
+  return model.resolveType(raw.startsWith(prefix) ? raw.slice(prefix.length) : raw)
 }
 
 /** True when every `type` value is a `base` value, including FHIR-primitive → System subtyping. */

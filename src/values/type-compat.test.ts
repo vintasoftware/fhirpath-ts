@@ -27,13 +27,14 @@ describe('commonItemKind', () => {
 describe('canonicalFocusType', () => {
   it.each([
     ['Patient', 'FHIR.Patient'],
-    // A runtime value's type already carries the prefix, and resolveType does
-    // not strip its own prefix, so the local-name fallback canonicalizes it.
+    // A runtime value's type already carries the prefix, which resolveType does not strip.
     ['FHIR.Patient', 'FHIR.Patient'],
     ['CodeableConcept', 'FHIR.CodeableConcept'],
     ['FHIR.code', 'FHIR.code'],
     // A backbone element resolves under its full path, not its local name.
     ['Patient.contact', 'FHIR.Patient.contact'],
+    ['FHIR.Patient.contact', 'FHIR.Patient.contact'],
+    ['FHIR.SubstanceSpecification.code', 'FHIR.SubstanceSpecification.code'],
     ['System.String', 'System.String'],
     ['System.Quantity', 'System.Quantity'],
   ])('canonicalizes %s', (raw, expected) => {

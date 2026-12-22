@@ -268,6 +268,27 @@ describe('DTO projection', () => {
     expect(analyzeDto(ConceptDto)).toEqual([])
   })
 
+  it('matches a backbone element by its full type name', () => {
+    class NameDto extends r4.defineDto('HumanName') {
+      label = this.column('family')
+    }
+    class ContactDto extends r4.defineDto('Patient.contact') {
+      label = this.column('name.family')
+    }
+    const subject = { resourceType: 'Patient', name: [{ family: 'Doe' }], contact: [{ name: { family: 'Kin' } }] }
+    expect(r4.register(NameDto, ContactDto).evaluate('contact.label()', subject)).toEqual(['Kin'])
+    expect(() => r4.register(NameDto).evaluate('contact.label()', subject)).toThrow(
+      "Function 'label' expects FHIR.HumanName as input, but the focus is FHIR.Patient.contact"
+    )
+
+    // `code` is also a primitive type.
+    class CodeDto extends r4.defineDto('SubstanceSpecification.code') {
+      remark = this.column('comment')
+    }
+    const specification = { resourceType: 'SubstanceSpecification', code: [{ comment: 'c' }] }
+    expect(r4.register(CodeDto).evaluate('code.remark()', specification, { strict: true })).toEqual(['c'])
+  })
+
   it('collects every column when a field initializer collects another DTO', () => {
     // A plain field can run arbitrary code, including code that asks for another
     // DTO's definition — registering one on an engine is enough. The inner

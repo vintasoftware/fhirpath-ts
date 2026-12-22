@@ -193,14 +193,18 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - Unary `-` and `+` convert a FHIR `Quantity`, and its subtypes such as `Age`,
   as the binary operators do: `-Observation.value` gives `-185 'kg'`, where it
   threw. The analyzer and the TypeScript inference type the result as a
-  `System.Quantity`. A signed calendar duration takes the calendar word for its
-  value, as other arithmetic results do
+  `System.Quantity`
   ([#178](https://github.com/vintasoftware/fhirpath-ts/issues/178)).
 - `SubstanceSpecification.code`, a backbone element, is no longer read as a
   FHIR `code`. `=`, `~`, and `distinct()` compare it by its children, where `=`
   was false and `~` threw a `TypeError`, and the analyzer reports string
   functions on it
   ([#170](https://github.com/vintasoftware/fhirpath-ts/issues/170)).
+- A function with a declared input type checks a backbone element by the
+  element's full type name, such as `Patient.contact`. It accepted any backbone
+  element, so of two same-name columns for `HumanName` and `Patient.contact`,
+  `contact.label()` ran the one registered first. A call that no declaration
+  accepts now throws, as on other types.
 - The analyzer and strict evaluation accept a resource type name that filters
   an abstract focus, and check the rest of the path on that type:
   `contained.where(Medication.code.exists())` and

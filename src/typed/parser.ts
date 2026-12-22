@@ -1480,28 +1480,11 @@ type ReduceOne<Stack extends Values, Operator extends OperatorFrame> = Operator 
       : OpaqueState
     : OpaqueState
 
-type ApplyUnary<Operand extends InferenceState> =
-  StateKind<Operand> extends 'empty'
-    ? Operand
-    : IsOpaqueState<Operand> extends true
-      ? CopyEnvironment<OpaqueState, Operand>
-      : IsUnknownState<Operand> extends true
-        ? CopyEnvironment<UnknownState, Operand>
-        : CopyEnvironment<ArithmeticPairs<SignedType<Operand[0]>>, Operand>
-
-/**
- * The analyzer's `signedTypes`, member by member: a Quantity is read as a
- * System.Quantity, a number stays, and any other type throws or is unknown.
- */
-type SignedType<Type extends string> = Type extends Type
-  ? KindOfType<Type> extends infer Kind
-    ? Kind extends 'Quantity'
-      ? 'System.Quantity'
-      : Kind extends 'Numeric'
-        ? Type
-        : 'unproven'
-    : never
-  : never
+/** A sign gives the types that `*` by an Integer gives: a Quantity or the number's own kind. */
+type ApplyUnary<Operand extends InferenceState> = CopyEnvironment<
+  IsOpaqueState<Operand> extends true ? OpaqueState : ArithmeticState<'*', Operand, ['System.Integer', never]>,
+  Operand
+>
 
 type ApplyBinary<
   Name extends string,

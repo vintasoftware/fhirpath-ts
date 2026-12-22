@@ -2,7 +2,8 @@ import type { AnyExpression } from '../api/compile.ts'
 import { envCollection, normalizeEnvKeys } from '../engine/context.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { FhirpathTypeDeclaration, FhirpathTypeDeclarations } from '../typed/infer.ts'
-import { OBJECT_TYPE, type TypedValue, typeLocalName } from '../values/typed-value.ts'
+import { canonicalFocusType } from '../values/type-compat.ts'
+import { OBJECT_TYPE, type TypedValue } from '../values/typed-value.ts'
 
 /**
  * Marks a var's declaration: a DTO's, the engine's, or a call's `vars` or
@@ -103,9 +104,7 @@ function inferAnalyzerType(type: string, model: ModelProvider | undefined): stri
   if (model === undefined) {
     return undefined
   }
-  // Keep the whole name after the namespace: a backbone type is `QuestionnaireResponse.item`.
-  const prefix = `${model.namespace}.`
-  return model.resolveType(type.startsWith(prefix) ? type.slice(prefix.length) : typeLocalName(type))
+  return canonicalFocusType(model, type)
 }
 
 /** Declare every runtime value name and add explicit type information. */

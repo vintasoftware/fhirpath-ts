@@ -788,12 +788,7 @@ class Analyzer {
         ? (this.model?.resolveType(node.name) ?? resolveSystemTypeName(node.name))
         : undefined
       if (asType !== undefined) {
-        return {
-          ...singleState([asType]),
-          ...(input.exactTypes !== undefined && {
-            exactTypes: input.exactTypes.filter(type => this.model?.isSubtypeOf(type, asType) === true),
-          }),
-        }
+        return singleState([asType])
       }
       if (input.opaqueVariable !== undefined && this.reportUnchecked) {
         this.report(
@@ -829,12 +824,9 @@ class Analyzer {
             node.span
           )
         }
-        return {
-          ...input,
-          types: matchingTypes,
-          // An exact type that the name matches has returned above.
-          ...(input.exactTypes !== undefined && { exactTypes: [] }),
-        }
+        // No exact type matches the name, so the static types answer, as after ofType().
+        const { exactTypes: _, ...rest } = input
+        return { ...rest, types: matchingTypes }
       }
     }
     const found: string[] = []

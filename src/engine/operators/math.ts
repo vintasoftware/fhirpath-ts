@@ -181,8 +181,8 @@ function unaryOperator(sign: 1 | -1) {
     }
     const quantity = coerceQuantity(item)
     if (quantity) {
-      const value = sign === 1 ? quantity.value : quantity.value.negate()
-      return [{ type: SYSTEM_QUANTITY, value: withCalendarWord({ ...quantity, value }) }]
+      const value = sign === 1 ? quantity : { ...quantity, value: quantity.value.negate() }
+      return [{ type: SYSTEM_QUANTITY, value }]
     }
     throw new FhirPathTypeError(`Unary '${sign === 1 ? '+' : '-'}' is not defined for ${item.type}`)
   }
