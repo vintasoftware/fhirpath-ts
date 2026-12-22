@@ -847,21 +847,6 @@ class Compiler {
     if (matching.length === 0) {
       return { items: '[]' }
     }
-    const target = model.resolveType(parts.at(-1) as string)
-    const resource = model.resolveType('Resource')
-    if (
-      target !== undefined &&
-      resource !== undefined &&
-      model.isSubtypeOf(target, resource) &&
-      matching.every(type => type === target) &&
-      // `ExampleScenario.instance` has an element of that name.
-      candidates.every(
-        type => model.isSubtypeOf(type, resource) || model.getElement(type, 'resourceType') === undefined
-      )
-    ) {
-      const name = JSON.stringify(typeLocalName(target))
-      return { items: `${this.unit.helper('ofResourceType')}(${this.items(focus, node)}, ${name})` }
-    }
     // A static type that only some of its values match: `Resource` for
     // `ofType(Patient)`, or `string` for `ofType(string)`, which a `code` is not.
     const partial = types.filter(type => {
@@ -869,10 +854,24 @@ class Compiler {
       const count = own.filter(matches).length
       return count > 0 && count < own.length
     })
-    if (partial.length === 0) {
-      throw new Unsupported(`ofType(${parts.join('.')}) after a step that mixes its types`, node.span)
+    const target = model.resolveType(parts.at(-1) as string)
+    const resource = model.resolveType('Resource')
+    if (
+      (partial.length === types.length || onOnePath(types)) &&
+      target !== undefined &&
+      resource !== undefined &&
+      model.isSubtypeOf(target, resource) &&
+      matching.every(type => type === target) &&
+      // `ExampleScenario.instance` has an element of that name.
+      types.every(type => type === target || model.getElement(type, 'resourceType') === undefined)
+    ) {
+      const name = JSON.stringify(typeLocalName(target))
+      return { items: `${this.unit.helper('ofResourceType')}(${this.items(focus, node)}, ${name})` }
     }
-    throw new Unsupported(`ofType(${parts.join('.')}) on a focus only the data can tell apart`, node.span)
+    throw new Unsupported(
+      `ofType(${parts.join('.')}) ${partial.length === 0 ? 'after a step that mixes its types' : 'on a focus only the data can tell apart'}`,
+      node.span
+    )
   }
 
   /** `X.ofType(T)` where `X` is a choice element: the JSON keys of the matching types. */
@@ -889,13 +888,12 @@ class Compiler {
     }
     let keys: string[] | undefined
     let decimal: string | undefined
-    // A type without the element may have subtypes with it: `Resource` stands for each resource.
-    for (const type of this.unit.possible(types)) {
+    for (const type of types) {
       const element = model.getElement(type, left.name)
-      if (element === undefined) {
+      if (element === undefined && onOnePath(types)) {
         continue
       }
-      if (!element.isChoice) {
+      if (element === undefined || !element.isChoice) {
         return undefined
       }
       const matching = element.types.filter(choice =>
@@ -925,6 +923,18 @@ class Compiler {
       type => model.getElement(type, name) === undefined && keys.some(key => model.getElement(type, key) !== undefined)
     )
   }
+}
+
+/**
+ * Whether the types are an element and what is around it, as a DTO column's
+ * `%resource` holds (`dtoResource`): `A`, `A.b`, and `A.b.c`. Each is one
+ * concrete type, so `ofType()` can read what only some of them have. In any
+ * other mix, a type may be one that only the data names, as `contained` holds,
+ * or have elements the model does not give, as a `System.Quantity` does.
+ */
+function onOnePath(types: readonly string[]): boolean {
+  const inner = types.reduce((longest, type) => (type.length > longest.length ? type : longest))
+  return types.every(type => type === inner || inner.startsWith(`${type}.`))
 }
 
 /** A System type or a FHIR primitive: a value with no elements to navigate in JSON. */

@@ -957,6 +957,12 @@ describe('expressions the compiler refuses', () => {
     expect(refusal(type, expression)).toMatch(reason)
   })
 
+  // The model has no elements for a System.Quantity, whose `value` the engine reads.
+  it('an element of a computed quantity joined with another type', () => {
+    const expression = 'value.ofType(Quantity).toQuantity().combine(extension).value.ofType(Decimal)'
+    expect(refusal('Observation', expression)).toMatch(/'value' read from a primitive/)
+  })
+
   // The engine compares Quantity and its specializations as quantities: units
   // convert, and a comparator throws. Compared as JSON they would differ.
   it.each([
