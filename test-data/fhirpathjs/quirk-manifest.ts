@@ -21,7 +21,7 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
   {
     name: 'model-free-field-convention',
     evidence:
-      'fhirpath.js pairs value/_value arrays and keeps null slots as items without a model. The FHIR JSON _property form is defined for FHIR data; knowing an element is a primitive requires the model, and the equivalent expressions pass here with { model: r4Model }.',
+      'fhirpath.js pairs value/_value arrays, keeps null array slots as items, and reads _field siblings even without a model or on invented non-FHIR types (Functions, Math). In FHIR R4 JSON (https://hl7.org/fhir/R4/json.html), the _property sibling form is defined only for modeled FHIR primitives; this engine applies it only when the model defines the element as a FHIR primitive, and drops bare JSON null slots otherwise.',
     keys: [
       '5.1_existence.yaml||Functions.collWith2NullAndTrue.subsetOf(Functions.collWithNullAndTrue)',
       '5.1_existence.yaml||Functions.collWithNullAndTrue.allFalse()',
@@ -32,9 +32,7 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
       '5.1_existence.yaml||Functions.collWithNullAndTrue.supersetOf(Functions.collWith2NullAndTrue)',
       '5.1_existence.yaml||Patient.name.given.distinct().count()',
       "5.1_existence.yaml||Patient.name.given[0].all(id = 'Jacomus1Id')",
-      '5.2_filtering_and_projection.yaml||Patient.name.given.ofType(FHIR.string) = Patient.name.given.ofType(System.String)',
       "5.2_filtering_and_projection.yaml||Patient.name.given.where(id = 'Jacomus1Id').count()",
-      '5.2_filtering_and_projection.yaml||heteroattr.ofType(Object)',
       '5.3_subsetting.yaml||(Functions.collWithNullsAndTrue[0] | Functions.collWithNullsAndTrue[1]).exclude(Functions.collWithNullsAndTrue[1]).id',
       '5.3_subsetting.yaml||Functions.collWithNullsAndTrue.first().id',
       '5.3_subsetting.yaml||Functions.collWithNullsAndTrue.last().id',
@@ -65,11 +63,6 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
       '5.7_math.yaml||Math.arrWithNullsAndVals[0].truncate()',
       '5.7_math.yaml||Math.d2.round(%context.arrWithNullsAndVals[0])',
       '5.7_math.yaml||Math.n4.power(%context.arrWithNullsAndVals[0])',
-      '5.8_tree_navigation.yaml||Patient.children() = (Patient.birthDate | Patient.address | Patient.name | Patient.communication)',
-      '5.8_tree_navigation.yaml||communication.children()[1] = communication.preferred',
-      '6.1_equality.yaml||Bundle.entry[1].resource.name.given[0] = Bundle.entry[2].resource.name.given[0]',
-      '6.4_collection.yaml||Patient.name.given contains Patient.name.given[3]',
-      '6.4_collection.yaml||Patient.name.given[3] in Patient.name.given',
       '7_aggregate.yaml||Functions.collWithNull1.avg()',
       '7_aggregate.yaml||Functions.collWithNull1.max()',
       '7_aggregate.yaml||Functions.collWithNull1.min()',
@@ -81,60 +74,64 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
       "extensions.yaml||Functions.attrtrue.extension('url1').extension('url2').id = 'someid2'",
       "extensions.yaml||Functions.attrtrue.extension('url1').extension('url2').value = 'someuri'",
       "extensions.yaml||Functions.attrtrue.id = 'someid'",
-      "extensions.yaml||Patient.address[1].id = 'someId'",
       "extensions.yaml||Patient.birthDate.extension .where(url = 'http://hl7.org/fhir/StructureDefinition/patient-birthTime') .valueDateTime.toDateTime() = @1974-12-25T14:35:45-05:00",
       "extensions.yaml||Patient.birthDate.extension('http://hl7.org/fhir/StructureDefinition/patient-birthTime') .valueDateTime.toDateTime() = @1974-12-25T14:35:45-05:00",
       "extensions.yaml||Patient.communication.preferred.extension('test').exists()",
-      'extensions.yaml||Patient.name.given',
       'hasValue.yaml@none||Patient.birthDate.hasValue()',
-      'simple.yaml||Patient.name.exists(given)',
-      'simple.yaml||Patient.name.given.ofType(System.String)',
-      'simple.yaml||Patient.name.given.ofType(string)',
-      'simple.yaml||Patient.name.given.ofType(string)[0]',
-      'simple.yaml||Patient.name.given.select($this.length) = Patient.name.given.select(length)',
     ],
   },
   {
-    name: 'year-month-definite-conversions',
+    name: 'complex-element-underscore-sibling',
     evidence:
-      "fhirpath.js refuses UCUM a/mo conversions and duration ratios, and treats calendar month as 30 days. UCUM defines 'a' and 'mo' as definite Julian units, so this engine converts them exactly; the spec keeps calendar year/month indefinite (\"Time-valued Quantities\") and the official suite pins 1 year = 1 'a' as false.",
+      'fhirpath.js reads _address as a sibling array for Patient.address when no address array is present. FHIR R4 JSON (https://hl7.org/fhir/R4/json.html) defines _property siblings for primitive elements only, not complex elements such as Address.',
+    keys: ["extensions.yaml||Patient.address[1].id = 'someId'"],
+  },
+  {
+    name: 'children-undefined-order',
+    evidence:
+      'FHIRPath 3.0.0 "children()" specifies that the ordering of the returned collection is undefined, so order-sensitive = against a union depends on property iteration order. The fixture also uses _address on the complex element Patient.address.',
+    keys: ['5.8_tree_navigation.yaml||Patient.children() = (Patient.birthDate | Patient.address | Patient.name | Patient.communication)'],
+  },
+  {
+    name: 'fhir-primitive-system-twin',
+    evidence:
+      'fhirpath.js matches FHIR primitives to their System.* twins in ofType(). This engine follows the official R4 and R5 suites (testTypeNames11, 15, 16, 19, 20), where ofType(System.String) on FHIR.string is empty; documented in docs/conformance.md.',
     keys: [
-      "5.5_conversion.yaml||'1 \\'mo\\''.toQuantity('days')",
-      "6.1_equality.yaml||1 'mo' = 30 days",
-      '6.1_equality.yaml||1 month = 30 days',
-      "6.2_comparision.yaml||1 'a' > 1 day",
-      "6.2_comparision.yaml||1 'a'.comparable(1 seconds)",
-      "6.6_math.yaml||(1 'a') / (1 year).toQuantity('seconds').toQuantity('s') = 1.0006849315068493",
-      "6.6_math.yaml||(1 'a').toQuantity('s') + (1 year).toQuantity('seconds') = 63093600 's'",
-      "6.6_math.yaml||(1 'a').toQuantity('s') - (1 year).toQuantity('seconds') = 21600 's'",
-      "6.6_math.yaml||(1 'mo') / (1 year).toQuantity('seconds').toQuantity('s') = 0.08339041095890411",
-      "6.6_math.yaml||(1 year + 6 months).toQuantity('seconds') + (1 'a').toQuantity('s') + (5 days).toQuantity('seconds') = (1 'a').toQuantity('s') + (6 months).toQuantity('seconds') + (1 year).toQuantity('seconds')",
-      "6.6_math.yaml||(1 year).toQuantity('seconds') + (1 'a').toQuantity('s') = 63093600 seconds",
-      "6.6_math.yaml||(1 year).toQuantity('seconds') + (6 'mo').toQuantity('s') + (1 'a').toQuantity('s') = (1 'a').toQuantity('s') + (6 'mo').toQuantity('s') + (1 year).toQuantity('seconds')",
-      "6.6_math.yaml||(1 year).toQuantity('seconds') - (1 'a').toQuantity('s') = -21600 seconds",
-      "6.6_math.yaml||(1 year).toQuantity('seconds').toQuantity('s') / (1 'a') = 0.999315537303217",
-      "6.6_math.yaml||(1 year).toQuantity('seconds').toQuantity('s') / (1 'mo') = 11.991786447638603",
-      "6.6_math.yaml||1 'a' + 1 second",
-      "6.6_math.yaml||1 'a' - 1 second",
-      "6.6_math.yaml||1 'a' / 1 second",
-      "6.6_math.yaml||1 'a' / 1 year",
-      "6.6_math.yaml||1 'kg' / 3 months",
-      "6.6_math.yaml||1 'm' * (1 year).toQuantity('seconds').toQuantity('s') = 31536000 'm.s'",
-      "6.6_math.yaml||1 'mo' / 1 year",
-      '6.6_math.yaml||1 / 3 months',
-      "6.6_math.yaml||1 month / 1 'mo'",
-      "6.6_math.yaml||1 second - 1 'a'",
-      "6.6_math.yaml||1 second / 1 'a'",
-      "6.6_math.yaml||1 seconds + 1 'a'",
-      "6.6_math.yaml||1 week / 1 'wk'",
-      "6.6_math.yaml||1 year / 1 'a'",
-      "6.6_math.yaml||1 year / 1 'mo'",
-      '6.6_math.yaml||1 year / 6 months',
-      "6.6_math.yaml||3 's' / 3 milliseconds",
-      "6.6_math.yaml||3 minutes / 1 's'",
-      '6.6_math.yaml||3 month / 2 year',
-      '6.6_math.yaml||3 years / 1.5 years',
-      "fhir-quantity.yaml||(30 days).toQuantity('mo').empty()",
+      '5.2_filtering_and_projection.yaml||Patient.name.given.ofType(FHIR.string) = Patient.name.given.ofType(System.String)',
+      'simple.yaml||Patient.name.given.ofType(System.String)',
+    ],
+  },
+  {
+    name: 'primitive-equality-ignores-extensions',
+    evidence:
+      'fhirpath.js returns false when two valued bare FHIR primitives have the same value but different _field extensions. FHIRPath 3.0.0 compares valued primitives by their value alone (complex-value equality and valueless-primitive equality still compare _field children); documented in docs/conformance.md.',
+    keys: ['6.1_equality.yaml||Bundle.entry[1].resource.name.given[0] = Bundle.entry[2].resource.name.given[0]'],
+  },
+  {
+    name: 'exists-non-singleton-criteria',
+    evidence:
+      'fhirpath.js treats a multi-item collection returned by exists(criteria) as truthy. FHIRPath 3.0.0 "Singleton Evaluation of Collections" requires a single item (or empty) for boolean criteria and raises an execution error when a criteria evaluates to multiple items (Patient.name.given has two items).',
+    keys: ['simple.yaml||Patient.name.exists(given)'],
+  },
+  {
+    name: 'js-string-length-property',
+    evidence:
+      "fhirpath.js resolves .length on a string through JavaScript's String.prototype.length property. In FHIRPath 3.0.0, length() is a function, not a property of String, so .length navigates to an empty collection.",
+    keys: ['simple.yaml||Patient.name.given.select($this.length) = Patient.name.given.select(length)'],
+  },
+  {
+    name: 'model-free-unknown-type-ofType',
+    evidence:
+      'fhirpath.js throws an error for ofType(Object) even without a model. Without a ModelProvider, this engine cannot know which non-System type names exist and returns empty; with a model, unknown type names throw.',
+    keys: ['5.2_filtering_and_projection.yaml||heteroattr.ofType(Object)'],
+  },
+  {
+    name: 'fhir-quantity-year-month-mapping',
+    evidence:
+      'FHIR R4 "Use of FHIR Quantity" (https://hl7.org/fhir/R4/fhirpath.html) maps a FHIR Quantity with UCUM code \'a\' or \'mo\' to the calendar duration keyword year or month. Once mapped to a calendar duration, FHIRPath 3.0.0 makes equality/addition with UCUM \'a\'/\'mo\', division of or by a calendar duration ("/ (division)"), and direct toQuantity(\'a\')/\'mo\' empty (and date arithmetic with an empty duration returns empty rather than throwing). fhirpath.js also retains the original UCUM code on FHIR-origin quantities in those operations.',
+    keys: [
+      "6.6_math.yaml||Observation.value / 185 'mo'",
+      "fhir-quantity.yaml||1 'km'/Observation.value = 1 'km'/1 'a'",
       "fhir-quantity.yaml||@2025 + (Observation.value + 1 'a') = @2027",
       "fhir-quantity.yaml||@2025 + (Observation.value - 0 'a') = @2026",
       "fhir-quantity.yaml||Observation.value + 1 'a' = 2 'a'",
@@ -145,6 +142,24 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
       "fhir-quantity.yaml||QuestionnaireResponse.item[0].answer.value = 2 'a'",
       "fhir-quantity.yaml||QuestionnaireResponse.item[0].answer.value.toQuantity('a') = 2 'a'",
     ],
+  },
+  {
+    name: 'ucum-year-month-vs-calendar-time',
+    evidence:
+      'FHIRPath 3.0.0 "Time-valued unit conversions" states that when converting across UCUM definite duration and calendar units, the UCUM value converts to the UCUM unit matching the calendar unit. Calendar day and second match UCUM \'d\' and \'s\', so definite UCUM \'a\' (365.25 \'d\') and \'mo\' (30.4375 \'d\') remain comparable and convertible with calendar day/second units here (1 \'a\' > 1 day is true, 1 \'mo\' = 30 days is false, 1 \'a\'.comparable(1 seconds) is true, and toQuantity() converts between \'mo\' and days). fhirpath.js treats any crossing of UCUM \'a\'/\'mo\' with calendar day/time units as incomparable or empty.',
+    keys: [
+      "5.5_conversion.yaml||'1 \\'mo\\''.toQuantity('days')",
+      "6.1_equality.yaml||1 'mo' = 30 days",
+      "6.2_comparision.yaml||1 'a' > 1 day",
+      "6.2_comparision.yaml||1 'a'.comparable(1 seconds)",
+      "fhir-quantity.yaml||(30 days).toQuantity('mo').empty()",
+    ],
+  },
+  {
+    name: 'calendar-month-day-equality',
+    evidence:
+      'FHIRPath 3.0.0 "Time-valued Quantities" defines 1 month = 30 days (and 1 year = 365 days), which makes = non-transitive against 1 year = 12 months (360 days != 365 days) and conflicts with transitive deduplication keys (quantityEqualityKey). This engine keeps calendar year/month incomparable with calendar day/time in = (empty) while supporting explicit conversion via toQuantity().',
+    keys: ['6.1_equality.yaml||1 month = 30 days'],
   },
   {
     name: 'collection-equality-unknown-pair',
@@ -163,7 +178,7 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
   {
     name: 'decimal-8-place-cap',
     evidence:
-      'fhirpath.js caps Decimal equality and equivalence at 8 decimal places (or IEEE-754 float precision for 2/60 Hz). FHIRPath 3.0.0 "Decimal" sets 10^-8 as the minimum step size and explicitly permits higher precision; this engine uses exact arbitrary-precision Decimals.',
+      'fhirpath.js caps Decimal equivalence at 8 decimal places and uses IEEE-754 float precision for non-terminating quotients (such as 2/60 Hz and Julian/365-day year ratios), so its expected values are 16-digit float-rounded literals. FHIRPath 3.0.0 "Decimal" sets 10^-8 as the minimum step size and explicitly permits higher precision; this engine uses exact arbitrary-precision Decimals.',
     keys: [
       '6.1_equality.yaml||0.123456789 ~ 0.123456788',
       '6.1_equality.yaml||0.123456789 !~ 0.123456788',
@@ -174,12 +189,16 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
       "6.1_equality.yaml||2 '/min' ~ 0.0333333333333334 'Hz'",
       "6.1_equality.yaml||3 'nm' ~ 0.000000001 'm'",
       "6.1_equality.yaml||2 '/min' = 0.03333333333333333 'Hz'",
+      "6.6_math.yaml||(1 'a') / (1 year).toQuantity('seconds').toQuantity('s') = 1.0006849315068493",
+      "6.6_math.yaml||(1 'mo') / (1 year).toQuantity('seconds').toQuantity('s') = 0.08339041095890411",
+      "6.6_math.yaml||(1 year).toQuantity('seconds').toQuantity('s') / (1 'a') = 0.999315537303217",
+      "6.6_math.yaml||(1 year).toQuantity('seconds').toQuantity('s') / (1 'mo') = 11.991786447638603",
     ],
   },
   {
     name: 'ucum-non-ratio-and-extended-units',
     evidence:
-      'fhirpath.js bundles @lhncbc/ucum-lhc to convert logarithmic UCUM special units (B, dB, B[W], Np, cNp) and [car_Au]. FHIRPath 3.0.0 "Quantity Equality" / "Quantity Equivalence" states that implementations are not required to fully support operations on units, as long as they respect units; this engine ships a minimal exact-Decimal UCUM table where non-ratio special units compare only with the same unit.',
+      'fhirpath.js bundles @lhncbc/ucum-lhc to convert logarithmic UCUM special units (B, dB, B[W], Np, cNp) and extended UCUM units such as [car_Au] (gold karat, 1/24). FHIRPath 3.0.0 "Quantity Equality" / "Quantity Equivalence" states that implementations are not required to fully support operations on units, as long as they respect units; this engine ships a minimal exact-Decimal UCUM table where logarithmic special units and unmodeled extended units compare only with the same unit.',
     keys: [
       "6.1_equality.yaml||0.001 '1' = -690.776 'cNp'",
       "6.1_equality.yaml||-690.776 'cNp' = 0.001 '1'",
@@ -227,14 +246,16 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
     ],
   },
   {
-    name: 'long-conversion-quirks',
+    name: 'long-to-quantity',
     evidence:
-      'fhirpath.js cannot convert Longs to quantities and unwraps dimensionless quantities for div/mod; this engine accepts Longs everywhere numbers go and keeps div/mod Integer/Decimal-only.',
-    keys: [
-      "5.5_conversion.yaml||1L.toQuantity() = 1 '1'",
-      "6.6_math.yaml||4 '1' div 2L = 2",
-      "6.6_math.yaml||5 '1' mod 2L = 1",
-    ],
+      'fhirpath.js returns empty for Long.toQuantity(); FHIRPath 3.0.0 "toQuantity()" converts Integer, Long, and Decimal inputs to unit \'1\'.',
+    keys: ["5.5_conversion.yaml||1L.toQuantity() = 1 '1'"],
+  },
+  {
+    name: 'quantity-div-mod',
+    evidence:
+      'fhirpath.js unwraps dimensionless quantities for div and mod. FHIRPath 3.0.0 "div" / "mod" define these operators only for Integer, Long, and Decimal operands, not Quantity.',
+    keys: ["6.6_math.yaml||4 '1' div 2L = 2", "6.6_math.yaml||5 '1' mod 2L = 1"],
   },
   {
     name: 'comparable-edge-behaviors',

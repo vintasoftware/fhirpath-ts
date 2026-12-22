@@ -101,7 +101,7 @@ The package also runs tests from
 
 | Corpus | Passing | Skipped with a reason |
 | --- | ---: | ---: |
-| fhirpath.js cases plus fhirpath-py additions | 1,710 | 301 |
+| fhirpath.js cases plus fhirpath-py additions | 1,740 | 271 |
 
 The corpus's copies of the official suites (`fhir-r4.yaml` and `fhir-r5.yaml`)
 are left out: `official.test.ts` runs those suites directly, with their modes
@@ -113,7 +113,7 @@ Other cases disabled upstream run here. The skips, by category:
   alias. `%factory` is not in
   [FHIR R4's FHIRPath page](https://hl7.org/fhir/R4/fhirpath.html); FHIR R5 adds
   it in section 2.1.9.3, "Type Factory", as a draft (maturity 0).
-- 196 are intentional differences, including four disabled upstream whose
+- 166 are intentional differences, including four disabled upstream whose
   expected result is wrong.
 
 fhirpath.js's `{ base, expression }` cases run with the input typed by
@@ -154,9 +154,14 @@ Two names that differ only by an extension on `family` are different names, and
 them apart (the official `testComplexEquality19` and `20`). Two differences from
 fhirpath.js remain:
 
-- A bare primitive compares by its value, as FHIRPath 3.0.0 says for each
+- A valued bare primitive compares by its value, as FHIRPath 3.0.0 says for each
   primitive type: `name[0].family = name[1].family` is true when only an
-  extension differs. fhirpath.js returns false.
+  extension differs. fhirpath.js returns false. When both sides are value-less
+  primitives (only `_field` children such as `id` or `extension`), `=` and `!=`
+  compare those children recursively (`birthDate = birthDate` is true, and
+  `distinct()`, `|`, and `isDistinct()` agree with `=`), while a value-less
+  primitive never equals a valued item (`gender = 'male'` is false). `~` treats
+  any two value-less primitives as equivalent.
 - `~` ignores element ids. fhirpath.js compares them in both `=` and `~`.
 
 ## Deviations from the specification

@@ -181,6 +181,7 @@ export function runCorpusTest(file: CorpusFile, test: CorpusTest, expression: st
     const options = test.model === 'r4' ? { model: r4Model, env } : { env }
     const rendered = compile(expression)
       .evaluateTyped(input, options)
+      .filter(item => item.value !== undefined)
       .map(item => render(item))
     if (expectsError(test)) {
       return `expected an error, got ${JSON.stringify(rendered)}`

@@ -102,6 +102,27 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   `|`, `union()`, `intersect()`, `exclude()`, `in`, `contains`, `subsetOf()`,
   `supersetOf()`, `repeat()`, `descendants()`, and precompiled DTO columns keep
   them apart. A bare primitive still compares by its value.
+- **Breaking:** dividing a calendar duration by another calendar duration or by
+  any quantity with a dimension, or dividing any value by a calendar duration,
+  now returns empty per FHIRPath 3.0.0 ("/ (division)"). Expressions such as
+  `1 year / 6 months`, `3 minutes / 1 's'`, and `1 'kg' / 3 months` returned a
+  ratio or composed quantity and now return `[]`. Scaling a calendar duration by
+  a dimensionless quantity (`1 year / 2` → `0.5 years`) is unchanged.
+- **Breaking:** adding or subtracting UCUM `'a'` or `'mo'` with a calendar
+  duration (`1 'a' + 1 second`, `1 'a' - 1 second`, `1 'mo' + 1 day`) now
+  returns empty per FHIRPath 3.0.0 ("+ (addition)"), which requires explicit
+  conversion for quantity addition with month or year units. UCUM-to-UCUM
+  addition (`1 'a' + 6 'mo'`) and calendar-to-UCUM day/time addition
+  (`1 day + 1 'd'`) are unchanged.
+- **Breaking:** `=` and `!=` on two value-less FHIR primitives (elements with
+  only `_field` children such as `id` or `extension`, e.g. a data-absent-reason
+  on `_birthDate`) now compare their child elements recursively, so
+  `birthDate = birthDate` is `true` and `birthDate != birthDate` is `false`.
+  Deduplication and membership (`distinct()`, `isDistinct()`, `|`, `union()`,
+  `intersect()`, `exclude()`, `in`, `contains`, `subsetOf()`, `supersetOf()`,
+  `repeat()`, `descendants()`) agree with `=`, so `(birthDate | birthDate).count()`
+  is `1`. A value-less primitive still never equals a valued item
+  (`gender = 'male'` is `false`), and `~` is unchanged.
 - **Breaking:** `as()` and the `as` operator no longer match a FHIR primitive
   to its System twin, as the official suites and fhirpath.js have it, and as
   `ofType()` and `is` already did. `Observation.value.as(System.String)`,
@@ -114,6 +135,12 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ### Fixed
 
+- `toQuantity()` and `convertsToQuantity()` convert between calendar
+  year/month units and day/time calendar words using the FHIRPath 3.0.0
+  conversion table (`1 year = 365 days`, `1 month = 30 days`):
+  `(1 year).toQuantity('seconds')` returns `31536000 seconds` and
+  `(30 days).toQuantity('month')` returns `1 month`, where they returned empty.
+  Same-family `year`/`month` conversions still use `1 year = 12 months`.
 - The analyzer reads `Age`, `Duration`, `Count`, `Distance`, `SimpleQuantity`,
   and `MoneyQuantity` as Quantities in operators and in `min()`, `max()`, and
   the number-or-Quantity functions, as the evaluator does.
