@@ -73,19 +73,141 @@ export function sameSidecars(
 }
 
 function sameSidecar(a: unknown, b: unknown, same: (left: unknown, right: unknown) => boolean): boolean {
-  if (Array.isArray(a) || Array.isArray(b)) {
-    // An item with no `id` or `extension` is `null` in the array, and a missing array has none at all.
-    const left = a === undefined || a === null ? [] : a
-    const right = b === undefined || b === null ? [] : b
-    if (!Array.isArray(left) || !Array.isArray(right)) {
-      return false
-    }
-    for (let index = 0; index < Math.max(left.length, right.length); index++) {
-      if (!same(left[index] ?? NO_CHILDREN, right[index] ?? NO_CHILDREN)) {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    for (let index = 0; index < Math.max(a.length, b.length); index++) {
+      if (!same(a[index] ?? NO_CHILDREN, b[index] ?? NO_CHILDREN)) {
         return false
       }
     }
     return true
   }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    // An item with no `id` or `extension` is `null` in the array, and a missing or empty sibling has none at all.
+    const [array, other] = Array.isArray(a) ? [a, b] : [b as unknown[], a]
+    return array.every(item => same(item ?? NO_CHILDREN, NO_CHILDREN)) && same(NO_CHILDREN, other ?? NO_CHILDREN)
+  }
   return same(a ?? NO_CHILDREN, b ?? NO_CHILDREN)
+}
+
+const EMPTY_OBJECT_KEY = '{}'
+
+function isPlainObject(value: object): boolean {
+  const prototype: unknown = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+/**
+ * Canonical string key for `jsonEquals`: when both `a` and `b` produce a key,
+ * their keys match if and only if `jsonEquals(a, b)` is true. Returns undefined
+ * for non-JSON values (`NaN`, `undefined`, non-plain objects, sparse arrays,
+ * cycles) so callers can fall back to `jsonEquals`.
+ */
+export function jsonEqualityKey(value: unknown): string | undefined {
+  return encodeJsonKey(value, new Set())
+}
+
+function encodeJsonKey(value: unknown, seen: Set<object>): string | undefined {
+  if (value === null) {
+    return 'null'
+  }
+  const kind = typeof value
+  if (kind === 'boolean') {
+    return value ? 'true' : 'false'
+  }
+  if (kind === 'number') {
+    return Number.isNaN(value) ? undefined : `N${String(value)}`
+  }
+  if (kind === 'string') {
+    return JSON.stringify(value)
+  }
+  if (kind !== 'object') {
+    return undefined
+  }
+  const object = value as object
+  if (seen.has(object)) {
+    return undefined
+  }
+  if (Array.isArray(object)) {
+    seen.add(object)
+    const parts: string[] = []
+    for (let index = 0; index < object.length; index++) {
+      if (!(index in object)) {
+        seen.delete(object)
+        return undefined
+      }
+      const part = encodeJsonKey(object[index], seen)
+      if (part === undefined) {
+        seen.delete(object)
+        return undefined
+      }
+      parts.push(part)
+    }
+    seen.delete(object)
+    return `[${parts.join(',')}]`
+  }
+  if (!isPlainObject(object)) {
+    return undefined
+  }
+  seen.add(object)
+  const record = object as Record<string, unknown>
+  const keys = Object.keys(record).sort()
+  const entries: string[] = []
+  for (const key of keys) {
+    const child = record[key]
+    if (isElementKey(key)) {
+      if (child === undefined) {
+        seen.delete(object)
+        return undefined
+      }
+      const encoded = encodeJsonKey(child, seen)
+      if (encoded === undefined) {
+        seen.delete(object)
+        return undefined
+      }
+      entries.push(`${JSON.stringify(key)}:${encoded}`)
+    } else {
+      const encoded = encodeSidecarKey(child, seen)
+      if (encoded === undefined) {
+        seen.delete(object)
+        return undefined
+      }
+      if (encoded !== EMPTY_OBJECT_KEY) {
+        entries.push(`${JSON.stringify(key)}:${encoded}`)
+      }
+    }
+  }
+  seen.delete(object)
+  return `{${entries.join(',')}}`
+}
+
+function encodeSidecarKey(sidecar: unknown, seen: Set<object>): string | undefined {
+  if (sidecar === undefined || sidecar === null) {
+    return EMPTY_OBJECT_KEY
+  }
+  if (!Array.isArray(sidecar)) {
+    return encodeJsonKey(sidecar, seen)
+  }
+  if (seen.has(sidecar)) {
+    return undefined
+  }
+  seen.add(sidecar)
+  const slots: string[] = []
+  for (let index = 0; index < sidecar.length; index++) {
+    const slot = sidecar[index]
+    if (slot === undefined || slot === null) {
+      slots.push(EMPTY_OBJECT_KEY)
+      continue
+    }
+    const encoded = encodeJsonKey(slot, seen)
+    if (encoded === undefined) {
+      seen.delete(sidecar)
+      return undefined
+    }
+    slots.push(encoded)
+  }
+  seen.delete(sidecar)
+  while (slots.length > 0 && slots[slots.length - 1] === EMPTY_OBJECT_KEY) {
+    slots.pop()
+  }
+  return slots.length === 0 ? EMPTY_OBJECT_KEY : `[${slots.join(',')}]`
 }

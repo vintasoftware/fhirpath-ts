@@ -122,15 +122,33 @@ describe('cross-unit quantity semantics', () => {
     expect(evaluate("1 day + 1 'd'")).toEqual([{ value: 2, unit: 'd' }])
     expect(evaluate("1 year + 1 'a'")).toEqual([])
     expect(evaluate("1 year + 12 'mo'")).toEqual([])
-    // Spec "+ (addition)": UCUM 'a'/'mo' + or - a calendar duration requires explicit conversion.
-    expect(evaluate("1 'a' + 1 second")).toEqual([])
-    expect(evaluate("1 'a' - 1 second")).toEqual([])
-    expect(evaluate("1 second + 1 'a'")).toEqual([])
-    expect(evaluate("1 second - 1 'a'")).toEqual([])
-    expect(evaluate("1 'mo' + 1 day")).toEqual([])
-    expect(evaluate("1 day - 1 'mo'")).toEqual([])
+    // Spec "+ (addition)": UCUM 'a'/'mo' + or - a calendar duration requires explicit conversion,
+    // including annotated and compound UCUM spellings that reference 'a' or 'mo'.
+    for (const expression of [
+      "1 'a' + 1 second",
+      "1 'a' - 1 second",
+      "1 second + 1 'a'",
+      "1 second - 1 'a'",
+      "1 'mo' + 1 day",
+      "1 day - 1 'mo'",
+      "1 'a{mean}' + 1 second",
+      "1 second + 1 'a{mean}'",
+      "1 'mo{synodic}' + 1 day",
+      "1 day - 1 'mo{synodic}'",
+      "1 'a.1' + 1 second",
+      "1 'a/1' - 1 second",
+      "1 'a2/a' + 1 second",
+      "1 'a.g/g' + 1 second",
+      "(1 'a{mean}' | 1 second).sum()",
+      "(1 'mo{synodic}' | 1 day).avg()",
+    ]) {
+      expect(evaluate(expression), expression).toEqual([])
+    }
+    // Annotated definite UCUM time units still add with calendar durations.
+    expect(evaluate("1 'd{mean}' + 1 second")).toEqual([{ value: 86401, unit: 's' }])
     // UCUM-to-UCUM year/month addition still converts through exact Julian factors.
     expect(evaluate("1 'a' + 6 'mo'")).toEqual([{ value: 18, unit: 'mo' }])
+    expect(evaluate("1 'a{mean}' + 6 'mo'")).toEqual([{ value: 18, unit: 'mo' }])
   })
 
   it('a calendar result takes the word for its value, whichever operation made it', () => {
