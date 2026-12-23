@@ -1,0 +1,263 @@
+import fc from 'fast-check'
+
+import type { Root } from './programs.ts'
+
+/**
+ * Generated resources for the precompiler's differential test. They hold the
+ * shapes that a compiled column could read differently from the engine:
+ * decimals with trailing zeros, Quantities that are equal in different units,
+ * primitives with a `_name` sibling, and extensions with every kind of value.
+ * The values come from small sets, so that equal ones meet.
+ */
+
+export const EXTENSION_URLS = ['http://example.org/a', 'http://example.org/b']
+
+/** Marks a number that the text of a resource holds exactly as written; `resourceText` writes it. */
+const decimalText = (text: string): string => `#${text}#`
+
+/** Resources as JSON text, which both `JSON.parse` and `parseFhirJson` can read. */
+export function resourceText(value: unknown): string {
+  return JSON.stringify(value).replace(/"#([^"#]*)#"/g, '$1')
+}
+
+function optional<T extends object>(fields: { [Key in keyof T]: fc.Arbitrary<T[Key]> }): fc.Arbitrary<Partial<T>> {
+  return fc.record(fields, { requiredKeys: [] }) as unknown as fc.Arbitrary<Partial<T>>
+}
+
+/** An object with one of the keys, or none: a choice element. */
+function oneKeyOf(choices: Record<string, fc.Arbitrary<unknown>>): fc.Arbitrary<object> {
+  return fc.oneof(
+    fc.constant({}),
+    ...Object.entries(choices).map(([key, value]) => value.map(value => ({ [key]: value })))
+  )
+}
+
+const decimalArb = fc
+  .constantFrom('1.5', '1.50', '2', '2.0', '0.10', '0', '-0.0', '1e2', '10.0', '0.1000000000000000000001')
+  .map(decimalText)
+const integerArb = fc.constantFrom(2, 1, 0, 3)
+const stringArb = fc.constantFrom('a', 'b', 'official', 'Ab', ' a', '\u{1F600}b')
+const codeArb = fc.constantFrom('official', 'usual', 'a')
+const dateTimeArb = fc.constantFrom('2026-01-05', '2026', '2026-01-05T08:30:00Z', '2026-01-05T08:30:00+00:00')
+
+const UCUM = { system: 'http://unitsofmeasure.org' }
+const quantityArb: fc.Arbitrary<object> = fc.oneof(
+  // Equal amounts, one of them in another unit.
+  fc.constantFrom<object>(
+    { value: decimalText('2'), unit: 'kg', ...UCUM, code: 'kg' },
+    { value: decimalText('2.0'), unit: 'kg', ...UCUM, code: 'kg' },
+    { value: decimalText('2000'), unit: 'g', ...UCUM, code: 'g' }
+  ),
+  optional({ value: decimalArb, unit: stringArb, system: fc.constant(UCUM.system), code: fc.constantFrom('kg', 'g') })
+)
+const conceptArb = optional({
+  text: stringArb,
+  coding: fc.array(optional({ code: codeArb, system: fc.constant('http://loinc.org'), display: stringArb }), {
+    maxLength: 2,
+  }),
+})
+
+/** What the `_name` sibling of a primitive holds: its `id` and `extension`. */
+function sibling(extension: fc.Arbitrary<unknown>): fc.Arbitrary<object> {
+  return fc.oneof(fc.record({ id: fc.constant('a') }), fc.record({ extension }))
+}
+
+/** Adds a primitive element that repeats, with a sibling for some of its items. */
+function withRepeating(
+  objects: fc.Arbitrary<object>,
+  name: string,
+  extension: fc.Arbitrary<unknown>
+): fc.Arbitrary<object> {
+  const itemArb = fc.record({ value: stringArb, beside: fc.option(sibling(extension)) })
+  return fc.tuple(objects, fc.array(itemArb, { maxLength: 3 })).map(([object, items]) => ({
+    ...object,
+    ...(items.length > 0 && { [name]: items.map(({ value }) => value) }),
+    ...(items.some(({ beside }) => beside !== null) && { [`_${name}`]: items.map(({ beside }) => beside) }),
+  }))
+}
+
+/**
+ * Drops the sibling of a primitive that has no value: a compiled column reads
+ * such an element as absent and the engine as a primitive with extensions, as
+ * `docs/precompiled-dtos.md` says. `_state` stays, because no expression reads
+ * `state`: only a comparison of whole addresses sees it.
+ */
+function withoutValueless(value: object): object {
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      ([name]) => !name.startsWith('_') || name === '_state' || Object.hasOwn(value, name.slice(1))
+    )
+  )
+}
+
+const {
+  extension: extensionArb,
+  extensions: extensionsArb,
+  name: nameArb,
+} = fc.letrec<{ extension: object; extensions: object[]; name: object }>(tie => ({
+  extensions: fc.array(tie('extension'), { maxLength: 3, depthIdentifier: 'extension' }),
+  extension: fc
+    .tuple(
+      fc.constantFrom(...EXTENSION_URLS),
+      fc.oneof(
+        { depthIdentifier: 'extension', maxDepth: 1 },
+        fc.record({ valueString: stringArb }),
+        fc.record({ valueCode: codeArb }),
+        fc.record({ valueInteger: integerArb }),
+        fc.record({ valuePositiveInt: fc.constantFrom(1, 2) }),
+        fc.record({ valueDecimal: decimalArb }),
+        fc.record({ valueBoolean: fc.boolean() }),
+        fc.record({ valueQuantity: quantityArb }),
+        fc.record({ valueAge: quantityArb }),
+        fc.record({ valueDuration: quantityArb }),
+        fc.record({ valueDateTime: dateTimeArb }),
+        fc.record({ valueUri: fc.constantFrom('http://example.org/a', 'a') }),
+        fc.record({ valueCodeableConcept: conceptArb }),
+        fc.record({ valueHumanName: tie('name') })
+      )
+    )
+    .map(([url, value]) => ({ url, ...value })),
+  name: withRepeating(
+    optional({
+      family: stringArb,
+      _family: sibling(tie('extensions')),
+      use: codeArb,
+      text: stringArb,
+      extension: tie('extensions'),
+    }).map(withoutValueless),
+    'given',
+    tie('extensions')
+  ),
+}))
+
+const addressArb = withRepeating(
+  optional({ city: stringArb, use: codeArb, _state: sibling(extensionsArb) }),
+  'line',
+  extensionsArb
+)
+
+const flatPatientArb = fc
+  .tuple(
+    optional({
+      id: fc.constantFrom('a', 'p1'),
+      active: fc.boolean(),
+      gender: codeArb,
+      _gender: sibling(extensionsArb),
+      birthDate: fc.constantFrom('2020-01-01', '2020'),
+      _birthDate: sibling(extensionsArb),
+      name: fc.array(nameArb, { maxLength: 3 }),
+      address: fc.array(addressArb, { maxLength: 3 }),
+      telecom: fc.array(
+        optional({ rank: fc.constantFrom(1, 2), value: stringArb, system: fc.constantFrom('phone', 'url') }),
+        { maxLength: 2 }
+      ),
+      extension: extensionsArb,
+    }).map(withoutValueless),
+    oneKeyOf({ multipleBirthInteger: integerArb, multipleBirthBoolean: fc.boolean() }),
+    oneKeyOf({ deceasedBoolean: fc.boolean(), deceasedDateTime: dateTimeArb })
+  )
+  .map(([fields, ...choices]): object => Object.assign({ resourceType: 'Patient' }, fields, ...choices) as object)
+
+const containedArb = fc.array(
+  fc.oneof(flatPatientArb, fc.constant({ resourceType: 'Organization', id: 'org', name: 'a' })),
+  { maxLength: 2 }
+)
+
+const patientArb: fc.Arbitrary<object> = fc
+  .tuple(flatPatientArb, optional({ contained: containedArb }))
+  .map(([patient, contained]) => ({ ...patient, ...contained }))
+
+const valueArb = oneKeyOf({
+  valueQuantity: fc
+    .tuple(quantityArb, optional({ extension: extensionsArb }))
+    .map(([quantity, extension]) => ({ ...quantity, ...extension })),
+  valueString: stringArb,
+  valueInteger: integerArb,
+  valueBoolean: fc.boolean(),
+  valueDateTime: dateTimeArb,
+  valueCodeableConcept: conceptArb,
+})
+
+const observationArb: fc.Arbitrary<object> = fc
+  .tuple(
+    fc.record({ resourceType: fc.constant('Observation'), status: fc.constantFrom('final', 'a'), code: conceptArb }),
+    optional({
+      id: fc.constantFrom('a', 'o1'),
+      extension: extensionsArb,
+      contained: containedArb,
+      component: fc.array(
+        fc.tuple(fc.record({ code: conceptArb }), valueArb).map(([code, value]) => ({ ...code, ...value })),
+        { maxLength: 3 }
+      ),
+      referenceRange: fc.array(optional({ low: quantityArb, high: quantityArb, text: stringArb }), { maxLength: 2 }),
+    }),
+    valueArb,
+    oneKeyOf({ effectiveDateTime: dateTimeArb, effectivePeriod: fc.constant({ start: '2026' }) })
+  )
+  .map(([required, ...others]) => Object.assign({}, required, ...others) as object)
+
+/** Two elements that both hold an Age, a type FHIR derives from Quantity. */
+const conditionArb: fc.Arbitrary<object> = fc
+  .tuple(
+    fc.record({ resourceType: fc.constant('Condition'), subject: fc.constant({}) }),
+    oneKeyOf({ onsetAge: quantityArb, onsetDateTime: dateTimeArb }),
+    oneKeyOf({ abatementAge: quantityArb, abatementString: stringArb })
+  )
+  .map(([required, ...others]) => Object.assign({}, required, ...others) as object)
+
+const some = <T>(subject: fc.Arbitrary<T>): fc.Arbitrary<T[]> => fc.array(subject, { minLength: 1, maxLength: 3 })
+
+const resourceSubjectsArb = fc.record({
+  Patient: some(patientArb),
+  Observation: some(observationArb),
+  Condition: some(conditionArb),
+})
+const datatypeSubjectsArb = fc.record({
+  HumanName: some(nameArb),
+  Address: some(addressArb),
+  Quantity: some(quantityArb),
+  Age: some(quantityArb),
+  CodeableConcept: some(conceptArb),
+  Extension: some(extensionArb),
+  string: some(stringArb),
+  code: some(codeArb),
+  integer: some(integerArb),
+  decimal: some(decimalArb),
+})
+
+/**
+ * Subjects to project, by the root type of the class that projects them. A
+ * class on `Resource` takes every resource, and one on `Element` every
+ * datatype value.
+ */
+export const subjectsArb: fc.Arbitrary<Readonly<Record<Root, unknown[]>>> = fc
+  .tuple(resourceSubjectsArb, datatypeSubjectsArb)
+  .map(([resources, datatypes]) => ({
+    ...resources,
+    ...datatypes,
+    Resource: Object.values(resources).flat(),
+    Element: Object.values<unknown[]>(datatypes).flat(),
+  }))
+
+/** A value for each type that a class may declare for a caller env name. */
+export interface CallerValues {
+  Patient: object
+  Observation: object
+  string: string
+  integer: number
+  decimal: number
+  /** A name that the call's env also holds, which a var or a `defineVariable()` may bind. */
+  extra: string | undefined
+}
+
+export const callerValuesArb: fc.Arbitrary<CallerValues> = fc.record({
+  Patient: patientArb,
+  Observation: observationArb,
+  string: stringArb,
+  integer: integerArb,
+  decimal: fc.constantFrom(1.5, 2),
+  extra: fc.oneof(
+    { weight: 5, arbitrary: fc.constant(undefined) },
+    { weight: 1, arbitrary: fc.constantFrom('bound', 'var0') }
+  ),
+})
