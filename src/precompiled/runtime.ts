@@ -8,6 +8,7 @@
  */
 import { isBundle, toSubjects } from '../api/bundle.ts'
 import { columnShaper, type PathColumn, type RowPosition } from '../api/column-shape.ts'
+import { builtInConstant } from '../engine/built-in-constants.ts'
 import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
 import { isTypedValue } from '../fhir/element-origin.ts'
 import { copyEnv } from '../values/json-numbers.ts'
@@ -115,9 +116,10 @@ function asCollection(value: unknown): unknown[] {
 }
 
 /**
- * Environment variables a precompiled projection cannot replace per call: the
- * columns were compiled for the projected JSON. A class that declares one in
- * `callerEnv` was compiled for the declared value.
+ * Environment variables a precompiled projection cannot replace per call,
+ * besides the built-in constants: the columns were compiled for the projected
+ * JSON. A class that declares one in `callerEnv` was compiled for the declared
+ * value.
  */
 const RESERVED_CALL_ENV: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
 
@@ -130,7 +132,7 @@ function collections(env: Record<string, unknown>, callerEnv?: readonly string[]
   const out: Record<string, unknown[]> = {}
   for (const [name, value] of Object.entries(env)) {
     const bare = bareName(name)
-    if (callerEnv !== undefined && RESERVED_CALL_ENV.has(bare) && !callerEnv.includes(bare)) {
+    if (callerEnv?.includes(bare) === false && (RESERVED_CALL_ENV.has(bare) || builtInConstant(bare) !== undefined)) {
       throw new FhirPathTypeError(`The env value %${bare} cannot be overridden on a precompiled class`)
     }
     const items = asCollection(value)

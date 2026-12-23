@@ -50,7 +50,7 @@ or not it declares a class. That runtime throws on code that needs the engine:
   ([What a compiled module can use](#what-a-compiled-module-can-use));
 - `from()` and `project()` throw on an option other than `env` and `onRowError`,
   and on an `env` key `%context`, `%resource`, or `%rootResource` that the class
-  does not declare in `callerEnv`;
+  does not declare in `callerEnv`, or a built-in constant such as `%loinc`;
 - a matched module throws when it loads if the engine of one of its classes is
   constructed outside `dtos`.
 
@@ -200,36 +200,37 @@ refuses `callerEnv` declared as a FHIR datatype (such as `HumanName`), which
 carries no model type in plain JSON, and refuses an owned `env` value whose
 `envTypes` declaration does not match its value.
 
-When two registered DTOs have a column of the same name, the focus type picks
-the one a call runs, and an empty focus runs the first one registered. A build
-refuses the call when that first column yields, on an empty focus, a type the
-picked one does not, as a column of a literal can.
-
 The engine runs a called column with the caller's `%context`, `%resource`,
-`%rootResource`, and env, and a compiled column is built for its own class's.
-So a build refuses a call to another class's column, directly or through the
-columns it calls, that:
+`%rootResource`, and env, and a compiled column is built for its own class. So a
+build refuses a call to:
 
-- reads `%context`, `%resource`, or `%rootResource`, or a `callerEnv` name,
-  where the caller may give it a type outside the column's, such as a
-  `Patient` DTO's `%resource.id` called from an `Observation` view;
-- reads a `callerEnv` name that the calling class does not also take from its
-  caller;
-- reads `%context`, `%resource`, or `%rootResource` where the calling class's
-  `env` binds it, or binds a name with `defineVariable()` that this `env` binds,
-  which the engine refuses.
+- a column of another DTO that reads `%context`, `%resource`, `%rootResource`, or
+  a `callerEnv` name, or that calls `defineVariable()`, in its own expression or
+  in a column it calls;
+- a name that a column shares with another function of the engine, such as a
+  `label` on both `CodeableConcept` and `Coding`. Give each column a name of its
+  own.
 
-A call from a class with the column's root, or a root FHIR derives from it,
-compiles: a `Resource` DTO's `%resource.id` runs on a `Patient` view.
+A column may read its DTO's own `env`, and a class may call its own columns
+that read the context. A view's columns are not functions, so a view may give a
+column the name of a function it calls. To pass a value of the caller to a
+column, call the column on that value, or read it in the calling class's own
+expression.
+
+A build does not override a built-in name. It refuses a class whose own `env` or
+`callerEnv` binds a constant (`ucum`, `sct`, `loinc`, or a `vs-` or `ext-` name),
+and one whose `env`, or its engine's, binds `rowIndex` or `rowTotal`. The engine
+reads such a value in a called column. Give it another name. A constant may be
+set in the engine's `env`, which every class of that engine reads.
 
 The engine throws at a call to a column that is already running. So a build
 refuses a call to a column that calls itself, directly or through other columns,
-even where a base case would end the recursion. A `Patient` DTO's `label` that
-calls a `HumanName` DTO's `label` is not recursion, and it compiles.
+even where a base case would end the recursion.
 
 A called column starts with no variables, so a build refuses a call to a column
-that reads its DTO's `vars`, also from the DTO's own columns and vars: the
-engine reports the variable as undefined there.
+that reads its DTO's `vars`, also from the DTO's own columns and vars. The
+engine reports the variable as undefined there, or reads a value of that name
+from the caller's env.
 
 A refused column fails the build with its class, field, and the reason:
 
@@ -272,7 +273,8 @@ types. These cases differ:
   option (such as `strict`, `now`, `trace`, `vars`, or `functions`) throws a
   `FhirPathTypeError` naming the option.
 - Passing `%context`, `%resource`, or `%rootResource` in per-call `env` throws a
-  `FhirPathTypeError`, unless the class declares it in `callerEnv`.
+  `FhirPathTypeError`, unless the class declares it in `callerEnv`. So does a
+  built-in constant (`%ucum`, `%sct`, `%loinc`, a `vs-` or `ext-` name).
 
 ## How it works
 

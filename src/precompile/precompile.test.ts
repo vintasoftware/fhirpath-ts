@@ -340,6 +340,14 @@ function single(
             },
           ],
         },
+        whisper: {
+          overloads: [
+            {
+              signature: { input: { types: ['System.String'] }, result: { types: ['System.String'] } },
+              fn: (input: unknown[]) => input.map(value => String(value).toLowerCase()),
+            },
+          ],
+        },
         size: { signature: { result: { types: ['System.Integer'] } }, fn: (input: unknown[]) => [input.length] },
         long: { signature: { result: { types: ['System.Long'] } }, fn: () => [1n] },
         mixed: { signature: { result: { types: ['System.String', 'System.Integer'] } }, fn: () => ['a', 1] },
@@ -586,6 +594,8 @@ const PATIENT_EXPRESSIONS = [
   // A host function with two declarations: the focus type selects one, and an empty focus the first.
   'gender.describe()',
   'multipleBirth.ofType(integer).describe()',
+  // A list of one overload
+  'name.first().family.whisper()',
   // An empty focus
   '{}.given',
   '{}.ofType(string)',
@@ -969,6 +979,7 @@ describe('expressions the compiler refuses', () => {
       'extension.first().value.shout()',
       /'shout\(\)' on a focus that may hold a type other than System\.String; narrow it with ofType\(\)/,
     ],
+    ['anything().describe()', /'describe\(\)' on a focus that does not select one of its declarations/],
     ['anything().shout()', /'shout\(\)' on a focus that may hold a type other than System\.String/],
     ['contained.patientId()', /'patientId\(\)' on a focus that may hold a type other than Patient/],
     ["defineVariable(gender, 'x')", /defineVariable\(\) with a name that is not a string literal/],
@@ -1244,7 +1255,7 @@ function library(lib: Lib) {
     hasLabel = this.criteria('label().exists()')
   }
   class CodingDto extends engine.defineDto('Coding') {
-    label = this.column('(display | code).first()')
+    codingLabel = this.column('(display | code).first()')
   }
   class QuantityDto extends engine.defineDto('Quantity') {
     amount = this.column('value.toString()')
@@ -1262,8 +1273,8 @@ function library(lib: Lib) {
     callerEnv: { patient: { type: 'Patient' } },
   }) {
     name = this.column('code.label()')
-    codingName = this.column('code.coding.label()', { collection: true })
-    firstInterpretation = this.column('interpretation.coding.first().label()', { default: 'none' })
+    codingName = this.column('code.coding.codingLabel()', { collection: true })
+    firstInterpretation = this.column('interpretation.coding.first().codingLabel()', { default: 'none' })
     named = this.criteria('code.hasLabel()')
     isWeight = this.criteria('%loincCode = %weightCode')
     reading = this.column('%quantity.text()')
@@ -1585,50 +1596,75 @@ describe('precompiled classes', () => {
     })
   })
 
-  it("calls another class's column where the caller's context has the types the column was compiled for", () => {
+  it("calls its own class's columns that read its context or define a variable", () => {
     const pair = both(lib => {
       const fp = new lib.FhirPathEngine({ model: lib.r4Model })
-      // A Resource column runs on a Patient, a subtype.
-      class ResourceDto extends fp.defineDto('Resource', { callerEnv: { who: { type: 'Resource' } } }) {
-        owner = this.column('%resource.ofType(Patient).id')
+      class PatientDto extends fp.defineDto('Patient', { callerEnv: { who: { type: 'Patient' } } }) {
+        owner = this.column('%resource.id')
         root = this.column('%rootResource.id')
-        whose = this.column('%who.ofType(Patient).id')
+        whose = this.column('%who.id')
+        tagged = this.column("defineVariable('tag', id).select(%tag)")
+        every = this.column("owner() & '|' & root() & '|' & whose() & '|' & tagged()")
       }
-      class Row extends fp.register(ResourceDto).defineView('Patient', { callerEnv: { who: { type: 'Patient' } } }) {
-        ownerId = this.column('owner()')
-        rootId = this.column('root()')
-        whoId = this.column('whose()')
-      }
-      return { ResourceDto, Row }
+      return { PatientDto }
     })
     for (const patient of patients) {
-      expect(outcome(pair.precompiled.Row, patient, { env: { who: sparse } })).toEqual(
-        outcome(pair.engine.Row, patient, { env: { who: sparse } })
+      expect(outcome(pair.precompiled.PatientDto, patient, { env: { who: sparse } })).toEqual(
+        outcome(pair.engine.PatientDto, patient, { env: { who: sparse } })
       )
     }
-    expect(outcome(pair.precompiled.Row, amy, { env: { who: sparse } })).toEqual({
-      ownerId: amy.id,
-      rootId: amy.id,
-      whoId: 'sparse',
+    expect(outcome(pair.precompiled.PatientDto, amy, { env: { who: sparse } })).toMatchObject({
+      every: `${amy.id}|${amy.id}|sparse|${amy.id}`,
     })
   })
 
-  it('calls a column that calls a column of the same name on another type', () => {
+  it.each([{}, { loinc: 'mine', 'vs-x': 'mine too' }])(
+    'reads a built-in name in a column and in a call to it, with the engine env %o',
+    env => {
+      const names = ['loinc', 'ucum', 'sct', 'vs-x', 'ext-x', 'rowIndex', 'rowTotal']
+      const path = names.map(name => `%\`${name}\`.toString()`).join(" & '|' & ")
+      const pair = both(lib => {
+        const fp = new lib.FhirPathEngine({ model: lib.r4Model, env: env as Record<string, unknown> })
+        class NameDto extends fp.defineDto('HumanName') {
+          read = this.column(path)
+        }
+        class Row extends fp.register(NameDto).defineView('Patient') {
+          own = this.column(path)
+          called = this.column('name.first().read()')
+        }
+        return { NameDto, Row }
+      })
+      const [loinc, valueSet] =
+        'loinc' in env ? ['mine', 'mine too'] : ['http://loinc.org', 'http://hl7.org/fhir/ValueSet/x']
+      const read = (index: number) =>
+        `${loinc}|http://unitsofmeasure.org|http://snomed.info/sct|${valueSet}|http://hl7.org/fhir/StructureDefinition/x|${index}|2`
+      // A row's numbers replace per-call values on both sides.
+      for (const options of [undefined, { env: { rowIndex: 7, rowTotal: 7 } }]) {
+        for (const { Row } of [pair.engine, pair.precompiled]) {
+          expect(outcome(Row, [amy, amy], options)).toEqual(
+            [0, 1].map(index => ({ own: read(index), called: read(index) }))
+          )
+        }
+      }
+    }
+  )
+
+  it("calls a column that calls another class's column, which calls one of its own", () => {
     const pair = both(lib => {
       const fp = new lib.FhirPathEngine({ model: lib.r4Model })
       class NameDto extends fp.defineDto('HumanName') {
         label = this.column('family')
-        // A column of the same class between the two.
         surname = this.column('label()')
       }
       const named = fp.register(NameDto)
       class PatientDto extends named.defineDto('Patient') {
-        label = this.column('name.first().surname()')
-        labels = this.column('name.label()', { collection: true })
+        title = this.column('name.first().surname()')
+        titles = this.column('name.label()', { collection: true })
       }
       class Row extends named.register(PatientDto).defineView('Observation') {
-        label = this.column('contained.ofType(Patient).first().label()')
-        labels = this.column('contained.ofType(Patient).labels()', { collection: true })
+        // A view's column is not a function, so it may share the name of one.
+        title = this.column('contained.ofType(Patient).first().title()')
+        titles = this.column('contained.ofType(Patient).titles()', { collection: true })
       }
       return { NameDto, PatientDto, Row }
     })
@@ -1637,8 +1673,8 @@ describe('precompiled classes', () => {
       expect(outcome(pair.precompiled.Row, input)).toEqual(outcome(pair.engine.Row, input))
     }
     expect(outcome(pair.precompiled.Row, { ...weight, contained: [amy] })).toEqual({
-      label: 'Shaw',
-      labels: ['Shaw', 'Stone'],
+      title: 'Shaw',
+      titles: ['Shaw', 'Stone'],
     })
   })
 
@@ -1828,9 +1864,12 @@ describe('a from() subject takes the type of a root other than a resource', () =
   })
 })
 
+/** The refusal of a call to a column that depends on its caller. */
+const dependent = (name: string, cause: string): string =>
+  `the compiler does not translate '${name}()': a build compiles a call only to a column that does not depend on its caller, but ${cause}`
+
 describe('%resource in a class on an element', () => {
   const component = { code: { text: 'Systolic' } }
-  const observation = { ...weight, component: [component] }
   const { engine, precompiled } = both(lib => {
     const base = new lib.FhirPathEngine({ model: lib.r4Model })
     class ComponentDto extends base.defineDto('Observation.component', {
@@ -1839,33 +1878,24 @@ describe('%resource in a class on an element', () => {
       reportStatus = this.column('%resource.status')
       when = this.column('%rootResource.effective.ofType(dateTime)')
     }
-    const registered = base.register(ComponentDto)
-    class Row extends registered.defineView('Observation') {
-      status = this.column('component.first().reportStatus()')
-      when = this.column('component.first().when()')
-    }
-    class ComponentRow extends registered.defineView('Observation.component', {
+    class ComponentRow extends base.defineView('Observation.component', {
       callerEnv: { resource: { type: 'Observation' } },
     }) {
-      status = this.column('reportStatus()')
+      status = this.column('%resource.status')
     }
-    class SubRow extends registered.defineView('Observation.component', { base: ComponentRow }) {
+    class SubRow extends base.defineView('Observation.component', { base: ComponentRow }) {
       text = this.column('code.text')
     }
-    return { ComponentDto, Row, ComponentRow, SubRow }
+    return { ComponentDto, ComponentRow, SubRow }
   })
   const env = { resource: weight, rootResource: weight }
 
-  it('is the value the projecting call gives, or the resource of a calling class', () => {
-    for (const { ComponentDto, Row, ComponentRow, SubRow } of [engine, precompiled]) {
-      const read = { status: weight.status, when: weight.effectiveDateTime }
-      expect(outcome(Row, observation)).toEqual(read)
-      expect(outcome(ComponentDto, component, { env })).toEqual({ reportStatus: read.status, when: read.when })
-      expect(outcome(ComponentRow, component, { env: { '%resource': weight } })).toEqual({ status: read.status })
-      expect(outcome(SubRow, component, { env: { resource: weight } })).toEqual({
-        status: read.status,
-        text: 'Systolic',
-      })
+  it('is the value the projecting call gives', () => {
+    for (const { ComponentDto, ComponentRow, SubRow } of [engine, precompiled]) {
+      const { status, effectiveDateTime: when } = weight
+      expect(outcome(ComponentDto, component, { env })).toEqual({ reportStatus: status, when })
+      expect(outcome(ComponentRow, component, { env: { '%resource': weight } })).toEqual({ status })
+      expect(outcome(SubRow, component, { env: { resource: weight } })).toEqual({ status, text: 'Systolic' })
     }
   })
 
@@ -1895,24 +1925,6 @@ it('reads a declared %context from the projecting call, and without one from the
   for (const { Row } of [engine, precompiled]) {
     expect(outcome(Row, weight)).toEqual({ status: weight.status })
     expect(outcome(Row, weight, { env: { context: { ...weight, status: 'amended' } } })).toEqual({ status: 'amended' })
-  }
-})
-
-it("compiles a call to a column whose own class's env binds %resource", () => {
-  const { engine, precompiled } = both(lib => {
-    const base = new lib.FhirPathEngine({ model: lib.r4Model, env: { rootResource: weight } })
-    class ConceptDto extends base.defineDto('CodeableConcept', { env: { resource: amy } }) {
-      owner = this.column('%resource.id')
-      state = this.column('%rootResource.status')
-    }
-    class Row extends base.register(ConceptDto).defineView('Observation.component') {
-      owner = this.column('code.owner()')
-      state = this.column('code.state()')
-    }
-    return { ConceptDto, Row }
-  })
-  for (const { Row } of [engine, precompiled]) {
-    expect(outcome(Row, { code: { text: 'Systolic' } })).toEqual({ owner: 'amy', state: weight.status })
   }
 })
 
@@ -2091,24 +2103,25 @@ describe('classes the compiler refuses', () => {
   it('compiles calls to columns with { type } or { enum } using their real body types', () => {
     const pair = both(lib => {
       const fp = new lib.FhirPathEngine({ model: lib.r4Model })
-      class PatientDto extends fp.defineDto('Patient', { callerEnv: { clinic: { type: 'string' } } }) {
+      class ClinicDto extends fp.defineDto('Patient', { callerEnv: { clinic: { type: 'string' } } }) {
         // A call to a column declared later reads what that column's body yields too.
         early = this.column('place().ofType(System.String)', { collection: true })
         // A caller env string is a System.String; a call reads what the column's body yields.
         place = this.column('%clinic', { type: 'string' })
+      }
+      class PatientDto extends fp.defineDto('Patient') {
         shout = this.column('gender.upper()', { type: 'string' })
         enumGender = this.column('gender', { enum: ['male', 'female', 'other', 'unknown'] })
         asDecimal = this.column('multipleBirth.ofType(integer)', { type: 'decimal' })
         meds = this.column('contained', { type: 'Medication', collection: true })
       }
       class ResourceDto extends fp.defineDto('Resource') {
-        self = this.column('%resource', { type: 'Resource' })
+        self = this.column('$this', { type: 'Resource' })
       }
       class Row extends fp.register(PatientDto, ResourceDto).defineView('Patient', {
         callerEnv: { clinic: { type: 'string' }, limit: { type: 'decimal' } },
       }) {
         shout = this.column('shout().ofType(System.String)', { collection: true })
-        place = this.column('place().ofType(System.String)', { collection: true })
         code = this.column('enumGender().ofType(code)', { collection: true })
         notDecimal = this.column('asDecimal().ofType(decimal)', { collection: true })
         medIds = this.column('meds().ofType(Medication).id', { collection: true })
@@ -2119,11 +2132,11 @@ describe('classes the compiler refuses', () => {
         over = this.criteria('multipleBirth.ofType(integer) > %limit')
         born = this.column('birthDate.toString()')
       }
-      return { PatientDto, ResourceDto, Row }
+      return { ClinicDto, PatientDto, ResourceDto, Row }
     })
-    expect(outcome(pair.precompiled.PatientDto, amy, { env: { clinic: 'North' } })).toMatchObject({ early: ['North'] })
-    expect(outcome(pair.precompiled.PatientDto, amy, { env: { clinic: 'North' } })).toEqual(
-      outcome(pair.engine.PatientDto, amy, { env: { clinic: 'North' } })
+    expect(outcome(pair.precompiled.ClinicDto, amy, { env: { clinic: 'North' } })).toMatchObject({ early: ['North'] })
+    expect(outcome(pair.precompiled.ClinicDto, amy, { env: { clinic: 'North' } })).toEqual(
+      outcome(pair.engine.ClinicDto, amy, { env: { clinic: 'North' } })
     )
     for (const input of [amy, twin, medicated]) {
       expect(outcome(pair.precompiled.Row, input, { env: { clinic: 'North', limit: 1.5 } })).toEqual(
@@ -2137,82 +2150,9 @@ describe('classes the compiler refuses', () => {
     })
     expect(outcome(pair.precompiled.Row, amy, { env: { clinic: 'North', limit: 1.5 } })).toMatchObject({
       shout: ['FEMALE'],
-      place: ['North'],
       code: ['female'],
       born: amy.birthDate,
     })
-  })
-
-  it('compiles a call typed from its focus when the first same-named column yields nothing on an empty one', () => {
-    const pair = both(lib => {
-      const fp = new lib.FhirPathEngine({ model: lib.r4Model })
-      class CodingDto extends fp.defineDto('Coding') {
-        clean = this.column('$this.display')
-      }
-      const coded = fp.register(CodingDto)
-      class ConceptDto extends coded.defineDto('CodeableConcept') {
-        path = this.column('text')
-        self = this.column('$this.text')
-        called = this.column('(text | coding.clean()).first()')
-        extended = this.column("extension('u').value.ofType(string)")
-      }
-      class TextDto extends fp.defineDto('string') {
-        path = this.column('$this')
-        self = this.column('$this')
-        called = this.column('$this')
-        extended = this.column('$this')
-      }
-      class Row extends coded.register(ConceptDto, TextDto).defineView('Patient') {
-        path = this.column('gender.path()')
-        self = this.column('gender.self()')
-        called = this.column('gender.called()')
-        extended = this.column('gender.extended()')
-        code = this.column('gender.path().ofType(code)', { collection: true })
-      }
-      return { CodingDto, ConceptDto, TextDto, Row }
-    })
-    expect(outcome(pair.precompiled.Row, amy)).toEqual({
-      path: 'female',
-      self: 'female',
-      called: 'female',
-      extended: 'female',
-      code: ['female'],
-    })
-    for (const input of [amy, sparse]) {
-      expect(outcome(pair.precompiled.Row, input)).toEqual(outcome(pair.engine.Row, input))
-    }
-  })
-
-  it('compiles a label that falls back to a function calling another class’s label', () => {
-    const pair = both(lib => {
-      const r4 = new lib.FhirPathEngine({ model: lib.r4Model })
-      class PatientDto extends r4.defineDto('Patient') {
-        label = this.column('name.first().family')
-      }
-      const labelled = r4.register(PatientDto)
-      class AnyDto extends labelled.defineDto('Resource') {
-        title = this.column('(ofType(Patient).label() | id).first()')
-      }
-      const titled = labelled.register(AnyDto)
-      class OrganizationDto extends titled.defineDto('Organization') {
-        label = this.column('(name | title()).first()')
-      }
-      class Row extends titled.register(OrganizationDto).defineView('Patient') {
-        clinic = this.column('contained.ofType(Organization).first().label()')
-      }
-      return { PatientDto, AnyDto, OrganizationDto, Row }
-    })
-    const holding = (organization: object) => ({
-      resourceType: 'Patient',
-      contained: [{ resourceType: 'Organization', id: 'o', ...organization }],
-    })
-    for (const [input, clinic] of [
-      [holding({ name: 'Clinic' }), 'Clinic'],
-      [holding({}), 'o'],
-    ] as const) {
-      expect(outcome(pair.precompiled.Row, input)).toEqual({ clinic })
-      expect(outcome(pair.engine.Row, input)).toEqual({ clinic })
-    }
   })
 
   it('compiles toQuantity() and convertsToQuantity() on FHIR Quantities and primitives', () => {
@@ -2270,7 +2210,7 @@ describe('classes the compiler refuses', () => {
       'typed().ofType(System.String)',
       questionnaire,
       { value: ['x'] },
-      /'typed\(\)', a column declared as FHIR\.string or another String type whose expression yields a value of unknown type/,
+      /'typed\(\)', a column declared as string or another String type whose expression yields a value of unknown type/,
     ],
   ])(
     'a call to a column whose real body type causes a refusal: %s as %o',
@@ -2295,22 +2235,26 @@ describe('classes the compiler refuses', () => {
     }
   )
 
-  it('a call whose empty focus runs a declaration that yields another type', () => {
+  // The engine picks the declaration by the focus, and runs the first one on an empty focus.
+  it('a call to a name that two DTOs declare', () => {
     const engine = new FhirPathEngine({ model: r4Model })
     class NameDto extends engine.defineDto('HumanName') {
       label = this.column("'name'")
     }
-    class AddressDto extends engine.defineDto('Address') {
+    const named = engine.register(NameDto)
+    class AddressDto extends named.defineDto('Address') {
       label = this.column('1')
+      // The class's own column, whose name its engine already declares.
+      labelled = this.criteria('label().exists()')
     }
-    class Row extends engine.register(NameDto, AddressDto).defineView('Patient') {
-      value = this.column('address.label().ofType(System.Integer)', { collection: true })
+    class Row extends named.register(AddressDto).defineView('Patient') {
+      value = this.column('address.label()', { collection: true })
     }
-    expect(reasons(Row)).toEqual([
-      "the compiler does not translate 'label()' as System.Integer: an empty focus runs the name's first declaration, which yields System.String",
-    ])
-    // The patient has no address, so the engine runs NameDto's column.
-    expect(outcome(Row, sparse)).toEqual({ value: [] })
+    const refusal = dependent('label', "'label' has more than one declaration")
+    expect(reasons(AddressDto)).toEqual([refusal])
+    expect(reasons(Row)).toEqual([refusal])
+    expect(outcome(Row, { resourceType: 'Patient', address: [{ city: 'Recife' }] })).toEqual({ value: [1] })
+    expect(outcome(Row, sparse)).toEqual({ value: ['name'] })
   })
 
   // The engine types an env value from the value itself, never from its
@@ -2356,64 +2300,101 @@ describe('classes the compiler refuses', () => {
     }
   )
 
+  // In a called column the engine reads these from env, and compiled code reads the built-in value.
+  it.each([
+    ...['loinc', 'ucum', 'sct', 'vs-x', 'ext-x'].flatMap(name => [
+      { name, where: 'env', on: 'view' },
+      { name, where: 'callerEnv', on: 'view' },
+    ]),
+    ...['rowIndex', 'rowTotal'].flatMap(name => [
+      { name, where: 'env', on: 'engine' },
+      { name, where: 'env', on: 'dto' },
+    ]),
+  ])('a class whose env binds a built-in name: $name in the $where of its $on', ({ name, where, on }) => {
+    const binding = where === 'env' ? { env: { [name]: 'mine' } } : { callerEnv: [name] }
+    const options = (at: string): never => (at === on ? binding : {}) as never
+    const engine = new FhirPathEngine({ model: r4Model, ...(options('engine') as object) })
+    const dtoBase = engine.defineDto('HumanName', options('dto')) as unknown as new () => {
+      column(path: string): unknown
+    }
+    class NameDto extends dtoBase {
+      read = this.column(`%\`${name}\``)
+    }
+    const viewBase = engine
+      .register(NameDto as never)
+      .defineView('Patient', options('view')) as unknown as typeof dtoBase
+    class Row extends viewBase {
+      called = this.column('name.first().read()')
+    }
+    expect(reasons(on === 'view' ? Row : NameDto)).toEqual([
+      `its env binds %${name}, a built-in name that a build does not override; rename it`,
+    ])
+    expect(reasons(Row)).toHaveLength(1)
+    expect(outcome(Row, amy, where === 'env' ? undefined : { env: { [name]: 'mine' } })).toEqual({ called: 'mine' })
+  })
+
   // The engine runs a called column with the caller's %context, %resource,
   // %rootResource, and env, and the column's code was compiled for its own
-  // class's. Each call reads an Observation where the column expects a Patient.
-  const examined = { ...weight, contained: [sparse] }
+  // class's. An Observation view gives the column another type than its own
+  // class does, and a Patient view the same one; a build refuses both.
+  const whose = { callerEnv: { who: { type: 'Patient' } } }
   it.each([
-    { body: '%resource.ofType(Patient).id', reason: 'a column compiled for %resource as FHIR.Patient' },
-    { body: '%context.ofType(Patient).id', reason: 'a column compiled for %context as FHIR.Patient' },
-    { body: '%rootResource.ofType(Patient).id', reason: 'a column compiled for %rootResource as FHIR.Patient' },
-    { body: 'inner()', reason: 'a column compiled for %resource as FHIR.Patient' },
+    { body: '%resource.ofType(Patient).id', cause: "'value' reads %resource", other: [] },
+    { body: '%context.ofType(Patient).id', cause: "'value' reads %context", other: [] },
+    { body: '%rootResource.ofType(Patient).id', cause: "'value' reads %rootResource", other: [] },
+    { body: '%who.ofType(Patient).id', dto: whose, view: whose, cause: "'value' reads %who", other: [sparse.id] },
     {
-      body: '%who.ofType(Patient).id',
-      dto: { callerEnv: { who: { type: 'Patient' } } },
-      view: { callerEnv: { who: { type: 'Observation' } } },
-      reason: 'a column compiled for %who as FHIR.Patient',
+      body: "defineVariable('tag', id).select(%tag)",
+      cause: "'value' calls defineVariable()",
+      other: [sparse.id],
     },
-    // The view binds %who in its own env, so the checker reads it; the column takes it from its caller.
+    // A called column does not see its DTO's var, so the engine reads the view's env.
     {
-      body: '%who.ofType(Patient).id',
-      dto: { callerEnv: { who: { type: 'Patient' } } },
-      view: { env: { who: 'view' } },
-      reason: "a column that reads %who from its caller's env, which this class does not take from its caller",
+      body: '%key',
+      dto: { vars: { key: "'var'" } },
+      view: { env: { key: sparse.id } },
+      cause: "'value' reads %key",
+      other: [sparse.id],
     },
-    {
-      body: "defineVariable('who', id).select(%who)",
-      view: { env: { who: 'view' } },
-      reason: "a column that reads or defines %who, a name this class's env binds",
-      answer: { name: 'FhirPathTypeError', message: 'Cannot override the environment variable %who' },
-    },
-    {
-      body: '%resource.ofType(Patient).id',
-      view: { env: { resource: amy } },
-      reason: "a column that reads or defines %resource, a name this class's env binds",
-      answer: { value: ['amy'] },
-    },
+    // Through a column of the same class, and through one of another class.
+    { body: 'inner()', cause: "'inner' reads %resource", other: [] },
+    { body: 'holder()', cause: "'holder' reads %resource", other: [weight.id], via: true },
   ])(
-    "a call to another class's column that reads its context: $body",
-    ({ body, dto = {}, view = {}, reason, answer = { value: [] } }) => {
+    "a call to another class's column that depends on its caller: $body",
+    ({ body, dto = {}, view = {}, cause, other, via = false }) => {
       const engine = new FhirPathEngine({ model: r4Model })
-      const dtoBase = engine.defineDto('Patient', dto as never) as unknown as new () => {
+      class ResourceDto extends engine.defineDto('Resource') {
+        holder = this.column('%resource.id')
+      }
+      const held = engine.register(ResourceDto)
+      const dtoBase = held.defineDto('Patient', dto as never) as unknown as new () => {
         column(path: string): unknown
       }
       class PatientDto extends dtoBase {
         inner = this.column('%resource.ofType(Patient).id')
         value = this.column(body)
       }
-      const viewBase = engine
-        .register(PatientDto as never)
-        .defineView('Observation', view as never) as unknown as new () => {
-        column(path: string, options: object): unknown
+      const registered = held.register(PatientDto as never)
+      const viewOf = (root: 'Observation' | 'Patient', call: string): object => {
+        const base = registered.defineView(root, view as never) as unknown as new () => {
+          column(path: string, options: object): unknown
+        }
+        return class extends base {
+          value = this.column(call, { collection: true })
+        }
       }
-      class Row extends viewBase {
-        value = this.column('contained.ofType(Patient).value()', { collection: true })
-      }
-      const full = reason.startsWith('a column compiled for')
-        ? `${reason}, which here may hold FHIR.Observation`
-        : reason
-      expect(reasons(Row)).toEqual([`the compiler does not translate 'value()', ${full}`])
-      expect(outcome(Row, examined, { env: { who: weight } })).toMatchObject(answer)
+      const onObservation = viewOf('Observation', 'contained.ofType(Patient).value()')
+      const onPatient = viewOf('Patient', 'value()')
+      // Where the class between is refused, so is a call to it.
+      const refusal = via
+        ? `the compiler does not translate 'value()', a column of PatientDto, which is not compiled`
+        : dependent('value', cause)
+      expect(reasons(onObservation)).toEqual([refusal])
+      expect(reasons(onPatient)).toEqual([refusal])
+      expect(reasons(PatientDto)).toEqual(via ? [dependent('holder', cause)] : [])
+      const options = 'callerEnv' in view ? { env: { who: sparse } } : undefined
+      expect(outcome(onObservation, { ...weight, contained: [sparse] }, options)).toEqual({ value: other })
+      expect(outcome(onPatient, sparse, options)).toEqual({ value: [sparse.id] })
     }
   )
 
@@ -2462,25 +2443,6 @@ describe('classes the compiler refuses', () => {
     expect(reasons(Row)).toEqual([varRead('firstGiven', 'first')])
     expect(outcome(Row, amy)).toMatchObject(undefinedVariable('first'))
     expect(outcome(NameDto, amy.name[0])).toMatchObject(undefinedVariable('first'))
-  })
-
-  // The checker follows the declaration the focus selects; an empty focus runs the first one.
-  it('a call whose empty focus runs a declaration that reads a var of its DTO', () => {
-    const engine = new FhirPathEngine({ model: r4Model })
-    class ObservationLabel extends engine.defineDto('Observation', { vars: { st: 'status' } }) {
-      label = this.column('%st')
-    }
-    const withLabel = engine.register(ObservationLabel)
-    class PatientLabel extends withLabel.defineDto('Patient') {
-      label = this.column('gender')
-    }
-    class Row extends withLabel.register(PatientLabel).defineView('Observation') {
-      label = this.column('contained.ofType(Patient).label()')
-    }
-    expect(reasons(Row)).toEqual([
-      "the compiler does not translate 'label()', a column that reads %st, a var its DTO binds only when it projects",
-    ])
-    expect(outcome(Row, weight)).toMatchObject(undefinedVariable('st'))
   })
 
   it('a var that calls a column that reads a var of its DTO', () => {
@@ -2587,27 +2549,7 @@ describe('classes the compiler refuses', () => {
     expect(reasons(Row)).toEqual(['the compiler does not translate %later, which the class does not bind'])
   })
 
-  it('a call whose focus does not select one declaration of the name', () => {
-    const engine = new FhirPathEngine({ model: r4Model, functions: { anything: { fn: (input: unknown[]) => input } } })
-    class ConceptDto extends engine.defineDto('CodeableConcept') {
-      label = this.column('text')
-    }
-    class CodingDto extends engine.defineDto('Coding') {
-      label = this.column('display')
-    }
-    const fp = engine.register(ConceptDto, CodingDto)
-    class Unknown extends fp.defineView('Observation') {
-      label = this.column('anything().label()')
-    }
-    class Mixed extends fp.defineView('Observation') {
-      labels = this.column('(code | code.coding).label()', { collection: true })
-    }
-    const reason = "the compiler does not translate 'label()' on a focus that does not select one of its declarations"
-    expect(reasons(Unknown)).toEqual([reason])
-    expect(reasons(Mixed)).toEqual([reason])
-  })
-
-  it('a DTO column whose name a native function declared first', () => {
+  it('a call to a name that a native function and a DTO declare', () => {
     const engine = new FhirPathEngine({
       model: r4Model,
       functions: {
@@ -2620,17 +2562,12 @@ describe('classes the compiler refuses', () => {
     class ConceptDto extends engine.defineDto('CodeableConcept') {
       label = this.column('text')
     }
-    const fp = engine.register(ConceptDto)
-    class Row extends fp.defineView('Observation') {
+    class Row extends engine.register(ConceptDto).defineView('Observation') {
       name = this.column('code.label()')
+      identified = this.column('identifier.first().label()')
     }
-    class Identified extends fp.defineView('Observation') {
-      name = this.column('identifier.first().label()')
-    }
-    expect(reasons(Row)).toEqual([
-      "the compiler does not translate 'label()', whose first declaration is a native function of another type",
-    ])
-    expect(reasons(Identified)).toEqual([])
+    const refusal = dependent('label', "'label' has more than one declaration")
+    expect(reasons(Row)).toEqual([refusal, refusal])
   })
 
   it('a var bound before the var that reads it is read; a later one is not bound yet', () => {
@@ -2831,7 +2768,7 @@ describe('the precompiled runtime', () => {
       expect(() => row.from(amy, { [key]: value })).toThrow(FhirPathTypeError)
       expect(() => row.from(amy, { [key]: value })).toThrow(`Option '${key}' needs the engine`)
     }
-    for (const name of ['context', 'resource', 'rootResource', '%resource']) {
+    for (const name of ['context', 'resource', 'rootResource', '%resource', 'loinc', '%ucum', 'sct', 'vs-x', 'ext-x']) {
       expect(() => row.from(amy, { env: { [name]: amy } })).toThrow(FhirPathTypeError)
       expect(() => row.from(amy, { env: { [name]: amy } })).toThrow('cannot be overridden on a precompiled class')
     }

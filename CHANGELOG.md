@@ -16,10 +16,16 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   of about 3 KiB compressed (plus ~4–5 KiB when a column calls `toQuantity()`),
   leaving out the parser, the evaluator, and the R4 model (about 84 KiB). A
   column the compiler does not translate fails the build;
-  `onUnsupported: 'interpret'` keeps the engine. The development server runs the
-  compiled columns in the browser too, so code that needs the engine throws there
-  as it does in production; `dev: false` turns this off. `tests: true` runs them
-  under Vitest. See [Precompiled DTOs](docs/precompiled-dtos.md).
+  `onUnsupported: 'interpret'` keeps the engine. A call to another DTO's column
+  compiles when the column does not depend on its caller: it reads no
+  `%context`, `%resource`, `%rootResource`, `callerEnv` name, or var, calls no
+  `defineVariable()`, and shares its name with no other function. A build does
+  not override a built-in name: it refuses a class whose `env` or `callerEnv`
+  binds a constant such as `loinc`, and an `env` with `rowIndex` or `rowTotal`;
+  set a constant in the engine's `env` instead. The
+  development server runs the compiled columns in the browser too, so code that
+  needs the engine throws there as it does in production; `dev: false` turns
+  this off. `tests: true` runs them under Vitest. See [Precompiled DTOs](docs/precompiled-dtos.md).
 
 ### Changed
 
@@ -95,11 +101,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   states for a call from elsewhere. `analyzeDto()` / `fhirpath-check` also
   report, at the call, a `callerEnv` name of the called column that the
   caller does not supply: declare it in the calling class's `callerEnv` or
-  `env`, as a precompiled build already required, or pass it in the call's
-  `env`. They report a called column that reads the engine's `vars`, which a
-  call does not bind either, and one that reads `%rowIndex` or `%rowTotal`
-  when an expression calls it outside a projection; strict evaluation reports
-  the same before it evaluates.
+  `env`, or pass it in the call's `env`. They report a called column that reads
+  the engine's `vars`, which a call does not bind either, and one that reads
+  `%rowIndex` or `%rowTotal` when an expression calls it outside a projection;
+  strict evaluation reports the same before it evaluates.
 - **Breaking:** with a model, an unqualified type name resolves in the model
   first, for a System value too, as the FHIRPath specification and the
   official suites say. `1 is integer`, `'a' is string`, `(4 'mg') is Quantity`,
@@ -195,9 +200,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   [#172](https://github.com/vintasoftware/fhirpath-ts/issues/172)).
 - **Breaking:** reading `%resource` or `%rootResource` throws when the input is
   JSON without a `resourceType`, such as a component or a `HumanName`, as it
-  already did on a typed value with no owning resource. FHIR defines `%resource` as the resource that contains the node, and
-  JSON of an element does not say which one that is. Both were the element
-  itself, while the TypeScript types and the checker read them as the owning
+  already did on a typed value with no owning resource. FHIR defines
+  `%resource` as the resource that contains the node, and JSON of an element
+  does not say which one that is. Both were the element itself, while the TypeScript types and the checker read them as the owning
   resource, so in a view on `Observation.component`, `%resource.status` was
   typed as the Observation's status and always empty. `analyzeDto()`, the import
   pass of `fhirpath-check`, and a precompiled build now report either name in a
