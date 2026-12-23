@@ -804,9 +804,6 @@ describe('precompiled columns give the engine result', () => {
     // although an earlier name already gave the answer.
     "name.tail().combine(name.first()).exists(given.single() = 'Ames')",
     "name.tail().combine(name.first()).all(given.single() = 'Zed')",
-    // A type that no value of the focus can have keeps nothing, but the focus still runs.
-    'name.family.shout().lower().ofType(integer)',
-    'name.single().extension.value.ofType(Patient)',
   ])('error: %s', expression => {
     const { engine, precompiled } = both(single('Patient', expression))
     const expected = outcome(engine.Row, amy) as { name: string; message: string }

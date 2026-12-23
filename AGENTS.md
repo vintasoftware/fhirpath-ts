@@ -350,6 +350,12 @@ environment, not a variable. The analyzer keeps it in `bodyEnv`, apart from the
 defineVariable() scope, so a column called from that body still reads it while
 its own scope starts empty.
 
+`src/api/dto-called-column-names.test.ts` holds these rules as a table: each
+kind of name against each way a column runs, compared with the runtime, strict
+evaluation, `analyzeDto`, `analyzeExpression`, and the CLI's source pass. When
+a binding rule changes, add a kind or a route there. A skipped cell names the
+question the documentation leaves open.
+
 A called body also takes `%context`, `%resource`, and `%rootResource` from its
 caller. An element that the caller's value lacks reads as empty in the body
 (`resourceType` does not, because the engine reads it from JSON), and the call
@@ -362,12 +368,6 @@ overloaded name, because an empty focus runs the first, nor a call on a focus
 that is always empty, as after `%resource.ofType(Observation)`. Strict
 evaluation throws on every such read. The rest of a called body's diagnostics
 stay dropped, because the column's class reports them.
-
-`src/api/dto-called-column-names.test.ts` holds these rules as a table: each
-kind of name against each way a column runs, compared with the runtime, strict
-evaluation, `analyzeDto`, `analyzeExpression`, and the CLI's source pass. When
-a binding rule changes, add a kind or a route there. A skipped cell names the
-question the documentation leaves open.
 
 ## Recursion
 

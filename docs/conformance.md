@@ -273,9 +273,11 @@ Generated tests cover behavior that a fixed example list may miss:
   the engine's error where the engine throws.
 
 A table in `src/api/dto-called-column-names.test.ts` crosses each kind of name
-a DTO column can read with each way the column runs, and holds the runtime,
-strict evaluation, `analyzeDto`, `analyzeExpression`, and `fhirpath-check` to
-one rule per cell.
+that a DTO, its engine, or a call binds for a column (`vars`, `env`,
+`callerEnv`, the row variables, and `defineVariable()`) with each way the
+column runs, and holds the runtime, strict evaluation, `analyzeDto`,
+`analyzeExpression`, and `fhirpath-check` to one rule per cell. It does not
+cover `%context`, `%resource`, and `%rootResource`.
 
 The comparison follows the specification and official suite when another engine
 has different behavior. For example, this engine does not treat one month as 30
