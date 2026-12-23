@@ -151,8 +151,8 @@ makes `~` compare all child properties except `id` elements.
 Two names that differ only by an extension on `family` are different names, and
 `distinct()`, `isDistinct()`, `|`, `union()`, `intersect()`, `exclude()`, `in`,
 `contains`, `subsetOf()`, `supersetOf()`, `repeat()`, and `descendants()` keep
-them apart (the official `testComplexEquality19` and `20`). Two differences from
-fhirpath.js remain:
+them apart (the official `testComplexEquality19` and `20`). Three differences
+from fhirpath.js remain:
 
 - A valued bare primitive compares by its value, as FHIRPath 3.0.0 says for each
   primitive type: `name[0].family = name[1].family` is true when only an
@@ -163,6 +163,13 @@ fhirpath.js remain:
   primitive never equals a valued item (`gender = 'male'` is false). `~` treats
   any two value-less primitives as equivalent.
 - `~` ignores element ids. fhirpath.js compares them in both `=` and `~`.
+- A property that holds `undefined` is no child element. Host code can build
+  such an object, though JSON cannot hold one: `JSON.stringify` leaves the
+  property out. So `=`, `~`, and the functions above compare the object as if
+  the property were absent: `{ resourceType: 'Patient', gender: undefined }`
+  equals `{ resourceType: 'Patient' }`. fhirpath.js navigates the two objects
+  alike and returns false for `=`. A property that holds `null`, which JSON
+  can hold, is compared as a child by both engines.
 
 ## Deviations from the specification
 
@@ -256,6 +263,21 @@ Generated tests cover behavior that a fixed example list may miss:
   differently: every narrative `htmlChecks()` accepts must also contain only
   allowed elements, attributes, and inert URLs when parsed by parse5, which
   follows the HTML parsing algorithm browsers use.
+- equality laws over generated values, host-built ones included: `=` and `~`
+  answer alike from either side, a value equals its other spellings, `|` keeps
+  one item exactly when `=` is true, and `toString()` prints text that reads
+  back as an equal value.
+- generated DTO classes run on the engine and on the
+  [precompiled](precompiled-dtos.md) runtime, over generated resources and
+  datatype values: a class the compiler accepts gives the engine's rows, and
+  the engine's error where the engine throws.
+
+A table in `src/api/dto-called-column-names.test.ts` crosses each kind of name
+that a DTO, its engine, or a call binds for a column (`vars`, `env`,
+`callerEnv`, the row variables, and `defineVariable()`) with each way the
+column runs, and holds the runtime, strict evaluation, `analyzeDto`,
+`analyzeExpression`, and `fhirpath-check` to one rule per cell. It does not
+cover `%context`, `%resource`, and `%rootResource`.
 
 The comparison follows the specification and official suite when another engine
 has different behavior. For example, this engine does not treat one month as 30

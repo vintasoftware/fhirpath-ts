@@ -54,7 +54,7 @@ export function nav(items: Items, name: string): unknown[] {
 }
 
 /** A decimal is never negative zero in the interpreter, which holds it as a `Decimal`. */
-function unsigned(value: unknown): unknown {
+export function unsigned(value: unknown): unknown {
   return value === 0 ? 0 : value
 }
 
@@ -329,6 +329,11 @@ export function isIn(left: Items, right: Items, same: Same = jsonEquals): Tri {
   }
   const item = left[0]
   return right.some(other => same(other, item))
+}
+
+/** `contains`: whether the single right item is among the left items. */
+export function has(left: Items, right: Items, same: Same = jsonEquals): Tri {
+  return isIn(right, left, same)
 }
 
 /** The sign of a comparison between two values. The compiler passes `orderDecimal` where an operand is a decimal. */

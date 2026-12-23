@@ -1,6 +1,14 @@
 import { Temporal } from '../../values/datetime.ts'
 import { Decimal } from '../../values/decimal.ts'
-import { isElementKey, jsonEqualityKey, jsonEquals, NO_CHILDREN, sameSidecars } from '../../values/json-equality.ts'
+import {
+  isElementKey,
+  jsonEqualityKey,
+  jsonEquals,
+  NO_CHILDREN,
+  sameChildren,
+  sameItems,
+  sameSidecars,
+} from '../../values/json-equality.ts'
 import { jsonValue } from '../../values/json-numbers.ts'
 import { asNumeric } from '../../values/numeric.ts'
 import {
@@ -388,20 +396,16 @@ function deepEquivalent(a: unknown, b: unknown): boolean {
     return (
       Array.isArray(a) &&
       Array.isArray(b) &&
-      a.length === b.length &&
-      a.every((_, index) => deepEquivalent(jsonValue(a, index), jsonValue(b, index)))
+      sameItems(a, b, index => deepEquivalent(jsonValue(a, index), jsonValue(b, index)))
     )
   }
   if (typeof a === 'object' && a !== null && typeof b === 'object' && b !== null) {
     // Equivalence compares every child element but the ids, primitives' extensions included.
-    const keysA = Object.keys(a).filter(isValueKey)
-    const keysB = Object.keys(b).filter(isValueKey)
+    const left = a as Record<string, unknown>
+    const right = b as Record<string, unknown>
     return (
-      keysA.length === keysB.length &&
-      keysA.every(key =>
-        deepEquivalent(jsonValue(a as Record<string, unknown>, key), jsonValue(b as Record<string, unknown>, key))
-      ) &&
-      sameSidecars(a as Record<string, unknown>, b as Record<string, unknown>, deepEquivalent)
+      sameChildren(left, right, isValueKey, key => deepEquivalent(jsonValue(left, key), jsonValue(right, key))) &&
+      sameSidecars(left, right, deepEquivalent)
     )
   }
   return false

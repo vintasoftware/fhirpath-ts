@@ -8,70 +8,9 @@ import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import * as runtime from '../precompiled/index.ts'
 import { r4, r4Model } from '../r4/index.ts'
-import { type CompiledClass, DtoCompiler, HELPER_PREFIX } from './dto.ts'
+import { both, ENGINE, type From, type Lib, outcome, PRECOMPILED } from '../testing/precompile/harness.ts'
+import { DtoCompiler } from './dto.ts'
 import { moduleAppendix } from './modules.ts'
-
-/**
- * What a DTO module imports. Every test declares its classes twice from one
- * function: on the engine, and on the precompiled runtime that a build points
- * the same imports at.
- */
-interface Lib {
-  FhirPathEngine: typeof FhirPathEngine
-  r4Model: typeof r4Model
-  r4: typeof r4
-}
-
-const ENGINE: Lib = { FhirPathEngine, r4Model, r4 }
-const PRECOMPILED = {
-  FhirPathEngine: runtime.FhirPathEngine,
-  r4Model: runtime.r4Model,
-  r4: runtime.r4,
-} as unknown as Lib
-
-type Classes = Record<string, object>
-type From = (input: unknown, options?: unknown) => unknown
-
-/** Runs the compiled source the way a module does: each helper bound under its import name. */
-function attach(cls: object, compiled: CompiledClass): void {
-  const names = compiled.helpers.map(name => HELPER_PREFIX + name)
-  const values = compiled.helpers.map(name => (runtime as unknown as Record<string, unknown>)[name])
-  // The source is the compiler's own output for the classes of this file.
-
-  const build = new Function(...names, `return ${compiled.code}`)(...values) as Parameters<
-    typeof runtime.defineCompiled
-  >[1]
-  runtime.defineCompiled(cls, build)
-}
-
-/** Declares the classes on both sides and attaches the compiled columns to the precompiled ones. */
-function both<T extends Classes>(
-  declare: (lib: Lib) => T
-): { engine: T; precompiled: T; code: Record<keyof T, string> } {
-  const engine = declare(ENGINE)
-  const precompiled = declare(PRECOMPILED)
-  const compiler = new DtoCompiler()
-  const code: Record<string, string> = {}
-  for (const [name, cls] of Object.entries(engine)) {
-    const result = compiler.compile(cls as DtoClass)
-    expect(result.unsupported).toEqual([])
-    const compiled = result.compiled as CompiledClass
-    attach(precompiled[name] as object, compiled)
-    code[name] = compiled.code
-  }
-  return { engine, precompiled, code: code as Record<keyof T, string> }
-}
-
-/** A projection's rows as plain objects, or the error it threw. */
-function outcome(cls: object, input: unknown, options?: unknown): unknown {
-  try {
-    const result = (cls as { from: From }).from(input, options)
-    return Array.isArray(result) ? result.map((row: object) => ({ ...row })) : { ...(result as object) }
-  } catch (error) {
-    const { name, message, cause } = error as Error
-    return { name, message, cause: cause instanceof Error ? `${cause.name}: ${cause.message}` : undefined }
-  }
-}
 
 const TIER_URL = 'http://example.org/fhir/StructureDefinition/tier'
 const TAG_URL = 'http://example.org/fhir/StructureDefinition/tag'
@@ -856,6 +795,9 @@ describe('precompiled columns give the engine result', () => {
     'name.family.shout().substring(1)',
     'name.first().family.substring(telecom.rank.between(1, 2))',
     'name.family.shout() in name.family',
+    // Both operands throw, and the left one runs first.
+    "name.single().family contains name.iif(true, 'Shaw')",
+    "name.iif(true, 'Shaw') in name.single().family",
     "name.family.shout() < 'B'",
     'name.family.shout() and true',
     'name.family.shout().not()',
@@ -1386,6 +1328,14 @@ describe('precompiled classes hand a decimal on as the engine does', () => {
     expect(outcome(precompiled.MeasureRow, observation)).toMatchObject({ number: 0 })
     expect(outcome(engine.QuantityDto, quantity)).toEqual({ number: 0, text: '0' })
     expect(outcome(precompiled.QuantityDto, quantity)).toEqual({ number: 0, text: '0' })
+    // A decimal DTO's own subject too, alone and in an array.
+    for (const input of [-0, [-0, 1.5]]) {
+      expect(outcome(precompiled.DecimalDto, input)).toEqual(outcome(engine.DecimalDto, input))
+    }
+    expect(outcome(precompiled.DecimalDto, -0)).toEqual({ written: '0', same: 0 })
+    // `Element` says nothing of the value, so both sides keep it as it is.
+    expect(outcome(engine.ElementDto, -0)).toMatchObject({ self: -0 })
+    expect(outcome(precompiled.ElementDto, -0)).toEqual(outcome(engine.ElementDto, -0))
   })
 
   it('a row holds the number, and a column that calls the column reads the text', () => {
