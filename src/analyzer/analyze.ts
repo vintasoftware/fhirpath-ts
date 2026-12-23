@@ -1238,16 +1238,15 @@ class Analyzer {
     const running =
       focus === undefined
         ? types.flatMap(type => sameKindTypes(this.model, type))
-        : // An admitted type runs as it is. A supertype of the root may hold the root's values,
-          // and does when it is the only item, because dispatch refuses any other.
+        : // An admitted type runs as it is, and a supertype of the root may also hold the root's values.
+          // One `Resource` must be of the root's type, or dispatch refuses it: a resource states its type.
           focus.flatMap(type => {
             if (unsatisfiedInput(this.model, types, [type]) !== undefined) {
               return []
             }
-            const held = types.filter(root => root !== type && this.model?.isSubtypeOf(root, type) === true)
-            return callInput.single === true && held.length > 0
-              ? held.flatMap(root => sameKindTypes(this.model, root))
-              : [type, ...held]
+            const held = types.filter(root => this.model?.isSubtypeOf(root, type) === true)
+            const mustHold = held.length > 0 && !held.includes(type) && this.isResourceType(type)
+            return callInput.single === true && mustHold ? held : [type, ...held]
           })
     return {
       types: [...new Set(running.length > 0 || focus?.length === 0 ? running : types)],

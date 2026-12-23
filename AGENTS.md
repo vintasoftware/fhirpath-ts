@@ -275,8 +275,9 @@ hold the shared implementation rules:
   `columnInputTypes` roots a column body's analysis on them, and
   `expressionBodyInput` types a called body from the focus types dispatch
   admits, so the checker does not call an `ofType()` empty that the engine fills.
-  A supertype of the root stands for the root's kind when the focus is one item,
-  because dispatch refuses any other.
+  One item typed `Resource` is of the root's type, because dispatch refuses any
+  other and a resource states its type. Do not narrow a datatype that way: a
+  Quantity runs an `Age` column.
   Strict evaluation keeps a body's errors, so it reports the body on the declared
   input and uses the focus only to type the call: a `Resource` column may have a
   branch for each resource type.

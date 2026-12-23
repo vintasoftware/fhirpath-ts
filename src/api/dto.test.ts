@@ -2602,6 +2602,36 @@ describe('%resource in a class rooted at an element', () => {
     expect(analyzeDto(Wrong).map(finding => finding.code)).toEqual(['unknown-element'])
   })
 
+  it('keeps the type of one item that dispatch admits without it being the type the column is for', () => {
+    class AgeDto extends r4.defineDto('Age') {
+      shown = this.column('iif($this is Age, code, $this)')
+      quantity = this.column('iif($this is Age, %resource.birthDate, $this)')
+    }
+    class Row extends r4.register(AgeDto).defineView('Observation') {
+      unit = this.column('value.ofType(Quantity).shown().unit')
+      quantity = this.column('value.ofType(Quantity).quantity().unit')
+    }
+    const observation = { resourceType: 'Observation', valueQuantity: { value: 5, unit: 'mg' } } as const
+    expect({ ...Row.from(observation) }).toEqual({ unit: 'mg', quantity: 'mg' })
+    expect(analyzeDto(Row)).toEqual([])
+
+    // The declaration names the supertype too, so an Organization runs the body.
+    const stamp = {
+      expression: 'iif($this is Patient, gender, meta)',
+      signature: { input: { types: ['Resource', 'Patient'] } },
+    }
+    const engine = new FhirPathEngine({ model: r4Model, functions: { stamp } })
+    const meta = { lastUpdated: '2026-01-01T00:00:00Z' }
+    const contained = [{ resourceType: 'Organization', meta }]
+    expect(
+      engine.evaluate(
+        'Group.contained.first().stamp().lastUpdated',
+        { resourceType: 'Group', contained },
+        { strict: true }
+      )
+    ).toEqual([meta.lastUpdated])
+  })
+
   it('reports it for an expression function that a called column runs', () => {
     const engine = new FhirPathEngine({ model: r4Model, functions: { stateOf: { expression: '%resource.status' } } })
     class ComponentDto extends engine.defineDto('Observation.component') {

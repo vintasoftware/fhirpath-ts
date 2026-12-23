@@ -232,6 +232,10 @@ const DECIMAL_EXPRESSIONS = [
   'component.value.ofType(SampledData).period',
   `extension('${SCORE_URL}').value.ofType(decimal)`,
   'extension.value',
+  // A decimal among other types: `value` is a decimal of a Quantity, a string of a primitive, and a choice of a component.
+  'value.value',
+  'component.value.value',
+  'referenceRange.low.combine(component).value',
   // Text
   'value.ofType(Quantity).value.toString()',
   'referenceRange.first().low.value.toString()',

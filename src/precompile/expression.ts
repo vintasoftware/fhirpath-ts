@@ -440,22 +440,24 @@ class Compiler {
    */
   private read(focus: Value, name: string, keys: readonly string[], node: AstNode, result: AstNode): string {
     const input = this.items(focus, node)
-    if (keys.length > 1) {
-      const decimal = keys.find(key => key === choiceKey(name, 'decimal'))
-      // A value of several types only passes through, so its decimal needs no kept text.
-      return this.invoke(
-        'choice',
-        input,
-        this.unit.constant(JSON.stringify(keys)),
-        decimal === undefined ? undefined : JSON.stringify(decimal)
-      )
-    }
     // The interpreter reads a decimal element with the text parseFhirJson() kept.
-    if (this.resultKind(result) === 'Decimal') {
+    if (keys.length === 1 && this.resultKind(result) === 'Decimal') {
       this.unit.carry()
       return `${this.unit.helper('decimals')}(${input}, ${JSON.stringify(keys[0])})`
     }
-    return `${this.unit.helper('nav')}(${input}, ${JSON.stringify(keys[0])})`
+    // A value of several types only passes through, so its decimal needs no kept text.
+    const decimals = mayBeDecimal(this.unit.possible, this.state(result).result.types)
+      ? keys.filter(key => key === name || key === choiceKey(name, 'decimal'))
+      : []
+    if (keys.length === 1 && decimals.length === 0) {
+      return `${this.unit.helper('nav')}(${input}, ${JSON.stringify(keys[0])})`
+    }
+    return this.invoke(
+      'choice',
+      input,
+      this.unit.constant(JSON.stringify(keys)),
+      decimals.length === 0 ? undefined : this.unit.constant(JSON.stringify(decimals))
+    )
   }
 
   /**
