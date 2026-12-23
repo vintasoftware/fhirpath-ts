@@ -270,9 +270,9 @@ Source analysis avoids a diagnostic when the source does not contain enough
 information to prove an error.
 
 - A DTO column may receive a `%name` from its class, a base class, the engine, or
-  `project()`, so source-only checks neither report an unknown variable on a DTO
-  site nor check how the column uses one, `%rowIndex` and `%rowTotal` aside.
-  `analyzeDto()` and the CLI import pass do.
+  `project()`, so on a DTO site source-only checks do not report an unknown
+  variable, and use no declared type except those of `%rowIndex` and `%rowTotal`.
+  `analyzeDto()` and the CLI import pass check both.
 - `%resource` and `%rootResource` have no value in a class on an element unless
   the class or its engine binds them (see
   [Element contexts](api.md#element-contexts)). The source does not show every

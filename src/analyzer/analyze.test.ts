@@ -1341,11 +1341,16 @@ describe('analyzeSite', () => {
   })
 
   it('does not type a DTO column var from the options, because the class may bind the name', () => {
-    const variables = { badge: { types: ['System.Integer'], single: true } }
+    const variables = {
+      badge: { types: ['System.Integer'], single: true },
+      resource: { types: ['FHIR.QuestionnaireResponse'], single: true },
+    }
     const codes = (site: { expression: string; dto?: true }) =>
       analyzeSite({ ...site, inputType: 'Patient' }, { ...options, variables, reportUnchecked: true }).map(d => d.code)
     expect(codes({ expression: '%badge.upper()' })).toEqual(['operand-type'])
     expect(codes({ expression: '%badge.upper()', dto: true })).toEqual([])
+    // The declaration still says that %resource is not the class's root.
+    expect(codes({ expression: '%resource.item.linkId', dto: true })).toEqual([])
     // Every row binds these over any other value.
     expect(codes({ expression: '%rowIndex.upper()', dto: true })).toEqual(['operand-type'])
   })

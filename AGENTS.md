@@ -655,9 +655,10 @@ rules together; each protects the types:
   caller's never types a value the engine's env binds. `contextOf` and
   `forEachDtoExpression` apply this for the checker, `dtoCallOptions` for strict
   evaluation, and `runtimeOptions` in `src/precompile/dto.ts` for a build;
-  `analyzeSite` cannot see what a class binds, so it types only the row variables
-  on a DTO site. A name the engine only declares takes the caller's declaration.
-  The function table rides under the internal
+  `analyzeSite` cannot see what a class binds, so on a DTO site it keeps the
+  declared names without their types, except the row variables. Do not drop the
+  names: `%resource` would then read as the class's root. A name the engine only
+  declares takes the caller's declaration. The function table rides under the internal
   `COLUMN_FUNCTIONS` symbol, not a public field, because the type layer does not
   model per-function tables. `defineDto()` / `defineView()` refuse a
   `callerEnv` name the engine's env binds. Engine `vars` stay out of the column
