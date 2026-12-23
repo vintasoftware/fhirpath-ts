@@ -12,9 +12,9 @@ import { systemTypeOfName, typeLocalName } from '../values/typed-value.ts'
 
 /**
  * Broad comparisons of compiled columns with the engine: every element of the
- * R4 model, and every expression of the reference corpora. They hold no
- * expected values, so they catch a compiler rule that reads the model or a
- * function differently from the engine. `precompile.test.ts` holds the cases
+ * types R4 resources hold, and every expression of the reference corpora. They
+ * hold no expected values, so they catch a compiler rule that reads the model or
+ * a function differently from the engine. `precompile.test.ts` holds the cases
  * chosen for one rule each, errors included.
  */
 
@@ -33,7 +33,7 @@ const view =
     return { Row }
   }
 
-describe('every element of every R4 resource', () => {
+describe('every element of every type an R4 resource holds', () => {
   const canonical = (type: string): string => r4Model.resolveType(type) ?? type
   const isPrimitive = (type: string): boolean => systemTypeOfName(canonical(type)) !== undefined
 
@@ -86,27 +86,43 @@ describe('every element of every R4 resource', () => {
       const steps = isChoice
         ? types.map(choice => `ofType(${choice})`)
         : types.filter(inner => !isPrimitive(inner)).flatMap(inner => elementsOf(inner).map(element => element.name))
-      return [name, ...steps.map(step => `${name}.${step}`)]
+      // Quoted, because a column cannot start with a bare `div`, an element of Narrative.
+      const own = `\`${name}\``
+      return [own, ...steps.map(step => `${own}.${step}`)]
     })
   }
 
-  // from() reads a Bundle as its entries.
-  const resources = (r4Model.subtypesOf?.(canonical('Resource')) ?? [])
-    .map(typeLocalName)
-    .filter(type => type !== 'DomainResource' && type !== 'Bundle')
+  const resources = (r4Model.subtypesOf?.(canonical('Resource')) ?? []).map(typeLocalName)
+  /** The resources, and the type of every element they hold, at any depth. */
+  const roots = new Set(resources)
+  for (const type of roots) {
+    for (const inner of elementsOf(type).flatMap(element => element.types)) {
+      if (!isPrimitive(inner)) {
+        roots.add(inner)
+      }
+    }
+  }
+  // No subject can be of an abstract type, from() reads a Bundle as its entries,
+  // and it reads the instance's own `resourceType` element as a resource's.
+  for (const type of ['Resource', 'DomainResource', 'Bundle', 'ExampleScenario.instance']) {
+    roots.delete(type)
+  }
 
   it('compiles and gives the engine rows', { timeout: 60_000 }, () => {
     const mismatches: unknown[] = []
     const unread: string[] = []
     let columns = 0
-    for (const type of resources) {
+    for (const type of roots) {
       const paths = pathsOf(type)
       columns += paths.length
       const { engine, precompiled } = both(view(type, paths))
       const empty = new Set(paths)
       const picks = Math.max(...elementsOf(type).map(element => element.types.length))
       for (let pick = 0; pick < picks; pick++) {
-        const subject = { ...(sample(type, 2, pick) as object), resourceType: type }
+        const subject = {
+          ...(sample(type, 2, pick) as object),
+          ...(resources.includes(type) && { resourceType: type }),
+        }
         const expected = outcome(engine.Row, subject) as Record<string, unknown[]>
         const actual = outcome(precompiled.Row, subject) as Record<string, unknown[]>
         for (const path of paths) {
@@ -123,7 +139,7 @@ describe('every element of every R4 resource', () => {
     expect(mismatches).toEqual([])
     // Two empty rows are equal too, so the subjects must give every column a value.
     expect(unread).toEqual([])
-    expect(columns).toBeGreaterThan(17_000)
+    expect(columns).toBeGreaterThan(32_000)
   })
 })
 
@@ -171,7 +187,6 @@ describe('every expression of the reference corpora', () => {
   const cases = new Map(
     loadInferenceInventory()
       .map(({ expression, inputType = 'Patient' }) => ({ expression, type: inputType }))
-      .filter(({ type }) => r4Model.resolveType(type) !== undefined && fixtures.has(type))
       .map(entry => [`${entry.type} ${entry.expression}`, entry] as const)
   )
 
