@@ -32,7 +32,7 @@ import type {
 import type { ValueDeclaration } from '../values/declared-value.ts'
 import { canonicalFocusType, typesOverlap } from '../values/type-compat.ts'
 import type { TypedValue } from '../values/typed-value.ts'
-import { type BundleLike, toSubjects } from './bundle.ts'
+import type { BundleLike } from './bundle.ts'
 import { columnSignature, criteriaSignature } from './column-signature.ts'
 import {
   type AnyExpression,
@@ -50,6 +50,7 @@ import {
 } from './compile.ts'
 import type { FhirPathEngine } from './engine.ts'
 import type { ColumnOptions, ColumnResult, ProjectionColumn, ProjectOptions, ProjectOptionsFor } from './project.ts'
+import { type SubjectCheck, subjectCheck } from './rows.ts'
 
 /** The object forms of ProjectionColumn: what `this.column()` and `this.criteria()` record. */
 export type ColumnSpec = Exclude<ProjectionColumn, string>
@@ -1321,55 +1322,10 @@ function columnFunction(
   })
 }
 
-/**
- * Checks one subject against the DTO type before its row is projected.
- * Without this check, a wrong value could produce a typed row filled with
- * defaults. A resource root demands an object carrying its `resourceType`; a
- * datatype root has no `resourceType` to check, and without a model only a
- * present `resourceType` is compared.
- */
-export function subjectMatchesDto(dto: DtoClass): (value: unknown, index: number) => void {
+/** The subject check of a DTO's projection. Without a model, only the root's own name is a type it takes. */
+export function subjectMatchesDto(dto: DtoClass): SubjectCheck {
   const { fhirType, resource, engine } = dtoDefinition(dto)
-  const { model } = engine.defaults
-  return (value, index) => {
-    const resourceType =
-      typeof value === 'object' && value !== null ? (value as { resourceType?: unknown }).resourceType : undefined
-    if (typeof resourceType === 'string' && !derivesFrom(model, resourceType, fhirType)) {
-      throw new FhirPathTypeError(
-        `project(): row ${index} is a ${resourceType}, but ${dto.name} declares fhirType '${fhirType}'`
-      )
-    }
-    if (!resource) {
-      return
-    }
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-      throw new FhirPathTypeError(
-        `project(): row ${index} is ${describeValue(value)}, not a resource, but ${dto.name} declares fhirType '${fhirType}'`
-      )
-    }
-    if (typeof resourceType !== 'string') {
-      throw new FhirPathTypeError(
-        `project(): row ${index} has no resourceType, but ${dto.name} declares fhirType '${fhirType}'`
-      )
-    }
-  }
-}
-
-/** Checks every subject against the DTO type, before any row is projected. */
-export function assertInputMatchesDto(input: unknown, dto: DtoClass): void {
-  const check = subjectMatchesDto(dto)
-  toSubjects(input).forEach((subject, index) => check(subject.value, index))
-}
-
-/** A short description of a non-resource value for an error message; never its contents. */
-function describeValue(value: unknown): string {
-  if (value === null) {
-    return 'null'
-  }
-  if (Array.isArray(value)) {
-    return 'an array'
-  }
-  return `a ${typeof value}`
+  return subjectCheck(dto, resource, resourceType => derivesFrom(engine.defaults.model, resourceType, fhirType))
 }
 
 /** The declarations of the env names a projection binds: a call's adds only names the definition does not declare. */

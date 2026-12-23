@@ -1,15 +1,17 @@
 /**
  * Compiles a loaded DTO class into the JavaScript a precompiled build runs
- * instead of the engine (`src/precompiled`). Each var and column is analyzed
- * exactly as `analyzeDto` analyzes it (`forEachDtoExpression`) and translated
- * by `compileExpression`.
+ * instead of the engine (`src/precompiled`). A class that `analyzeDto` finds an
+ * error in is refused. Each var and column of any other is analyzed with the
+ * options `analyzeDto` gives it (`forEachDtoExpression`) and translated by
+ * `compileExpression`.
  *
  * The output for a class is the source of one function, `links => CompiledDto`.
- * A class that extends a `base` holds only what differs from the base's
- * compiled output, and inherits the rest at runtime.
+ * It holds every column the class has, inherited ones included, because an
+ * inherited column runs with the env, functions, and columns of the class that
+ * projects it.
  */
-import { type AnalyzerDiagnostic, CALL_CONTEXT_NAMES, type NodeStates } from '../analyzer/analyze.ts'
-import { checkDtoExpression, type DtoExpression, forEachDtoExpression } from '../analyzer/analyze-dto.ts'
+import { CALL_CONTEXT_NAMES, type NodeStates } from '../analyzer/analyze.ts'
+import { analyzeDto, checkDtoExpression, type DtoExpression, forEachDtoExpression } from '../analyzer/analyze-dto.ts'
 import { PROJECT_ROW_VARIABLES } from '../analyzer/declarations.ts'
 import { createCachedCompiler, type CustomFunction, type SingleCustomFunction } from '../api/compile.ts'
 import { columnFunctionTable, columnOrigin, type DtoClass, type DtoDefinition, dtoDefinition } from '../api/dto.ts'
@@ -50,11 +52,7 @@ export interface CompiledClass {
   code: string
   /** The `fhirpath-ts/precompiled` exports the code calls, each bound as `HELPER_PREFIX + name`. */
   helpers: string[]
-  /** The code of every var and column the class has, inherited ones included, by member name. */
-  members: ReadonlyMap<string, string>
-  /** How many vars the class has, its base's included. */
-  vars: number
-  /** The classes that must be compiled too for this one to run: its base and the DTOs its columns call. */
+  /** The classes that a module of the build must declare too: its base, and the DTOs its columns call. */
   needs: DtoClass[]
 }
 
@@ -68,32 +66,8 @@ interface Refusal {
   span: SourceSpan | undefined
 }
 
-/** One var or column as the checker reads it: its node states, or why it has none. */
-type Analyzed = {
-  expression: DtoExpression
-  /** What the checker says the expression yields. */
-  result: { types: string[] | undefined; single: boolean | undefined; ordered: boolean | undefined }
-} & ({ ast: AstNode; states: Map<AstNode, NodeStates> } | { ast?: undefined; states?: undefined; refusal: Refusal })
-
-/** One member as `checkDtoExpression`, the check `analyzeDto` runs, reads it. */
-function analyzeMember(expression: DtoExpression, checked = checkDtoExpression(expression)): Analyzed {
-  const error = checked.diagnostics.find(diagnostic => diagnostic.severity === 'error')
-  if (checked.ast === undefined) {
-    // Only a syntax error leaves no tree; its message stands alone, as the parser's.
-    return {
-      expression,
-      result: checked.result,
-      refusal: { reason: (error as AnalyzerDiagnostic).message, span: undefined },
-    }
-  }
-  return error === undefined
-    ? { expression, result: checked.result, ast: checked.ast, states: checked.states as Map<AstNode, NodeStates> }
-    : {
-        expression,
-        result: checked.result,
-        refusal: { reason: `the checker reports: ${error.message}`, span: error.span },
-      }
-}
+/** One var or column, and how the checker's walk reads it. */
+type Analyzed = { expression: DtoExpression } & ReturnType<typeof checkDtoExpression>
 
 /** The System types whose values a precompiled class checks without the parsers of the engine. */
 const CHECKED_TYPES: ReadonlySet<string> = new Set([SYSTEM_BOOLEAN, SYSTEM_STRING, SYSTEM_INTEGER, SYSTEM_DECIMAL])
@@ -184,9 +158,16 @@ export class DtoCompiler {
     if (typeof callerEnv === 'string') {
       return refuseClass(callerEnv)
     }
-    const base = definition.base === undefined ? undefined : this.compile(definition.base)
-    if (base !== undefined && base.compiled === undefined) {
-      return refuseClass(`its base ${(definition.base as DtoClass).name} is not compiled`)
+    const errors = analyzeDto(cls).filter(({ severity }) => severity === 'error')
+    if (errors.length > 0) {
+      const refusals = errors.map(({ member, expression, message, span }) => ({
+        dto: cls.name,
+        member,
+        expression,
+        reason: `the checker reports: ${message}`,
+        span,
+      }))
+      return { compiled: undefined, unsupported: refusals }
     }
     const varNames = Object.keys(normalizeEnvKeys(definition.vars))
     const helpers = new Set<string>()
@@ -220,29 +201,18 @@ export class DtoCompiler {
     if (unsupported.length > 0) {
       return { compiled: undefined, unsupported }
     }
-    // The runtime puts a class's vars after its base's, so the base's must compile to the same code here.
-    const inheritedVars = base?.compiled?.vars ?? 0
-    for (const name of varNames.slice(0, inheritedVars)) {
-      if (base?.compiled?.members.get(`vars.${name}`) !== members.get(`vars.${name}`)) {
-        return refuseClass(`the inherited var '${name}' compiles differently than on its base`)
-      }
-    }
-    const ownVars = varNames.slice(inheritedVars).map(name => members.get(`vars.${name}`) as string)
-    const ownColumns = Object.keys(definition.columns).filter(
-      name => base?.compiled?.members.get(name) !== members.get(name)
-    )
+    const vars = varNames.map(name => `[${JSON.stringify(name)}, ${members.get(`vars.${name}`)}]`)
+    const columns = Object.keys(definition.columns).map(name => `${JSON.stringify(name)}: ${members.get(name)}`)
     const parts = [
       `root: ${JSON.stringify(rootOf(definition.resource, subtypesOf(rootType), subtypesOf(resourceType)))}`,
       ...(Object.keys(callerEnv).length > 0 ? [`callerEnv: ${JSON.stringify(callerEnv)}`] : []),
-      ...(ownVars.length > 0 ? [`vars: [\n${ownVars.join(',\n')}\n]`] : []),
-      `columns: {\n${ownColumns.map(name => `${JSON.stringify(name)}: ${members.get(name)}`).join(',\n')}\n}`,
+      `vars: [${vars.join(',\n')}]`,
+      'columns: C',
     ]
     return {
       compiled: {
-        code: `$ => {\nconst E = $.e, F = $.f;\nreturn {\n${parts.join(',\n')}\n};\n}`,
+        code: `$ => {\nconst E = $.e, F = $.f, C = {\n${columns.join(',\n')}\n};\nreturn {\n${parts.join(',\n')}\n};\n}`,
         helpers: [...helpers].sort(),
-        members,
-        vars: varNames.length,
         needs: [...(definition.base === undefined ? [] : [definition.base]), ...(this.called.get(cls) ?? [])],
       },
       unsupported,
@@ -251,11 +221,10 @@ export class DtoCompiler {
 
   /**
    * Each var and column of a class as the compiler reads it, in the checker's
-   * order. A member the checker refuses keeps the checker's refusal. Every
-   * other member is analyzed again on the class's root type alone, because the
-   * compiled code of a column runs on that type only (see `host`). This is the
-   * compiler's only reading of a class, for its own code and for every call
-   * into it.
+   * order. The checker reads a column on every type a call may run it on, and
+   * the compiler on the class's root type alone, because its code runs on that
+   * type only (see `host`). This is the compiler's only reading of a class, for
+   * its own code and for every call into it.
    */
   private analyze(cls: DtoClass): ReadonlyMap<string, Analyzed> {
     const done = this.analyses.get(cls)
@@ -266,10 +235,9 @@ export class DtoCompiler {
     const members = new Map<string, Analyzed>()
     forEachDtoExpression(cls, undefined, expression => {
       const { member, expression: text, options } = expression
-      const checked = analyzeMember(expression)
-      const onRoot = { member, expression: text, options: { ...options, inputType: columnRoots[member] ?? fhirType } }
-      const analyzed = checked.ast === undefined ? checked : analyzeMember(expression, checkDtoExpression(onRoot))
-      members.set(member, analyzed)
+      const onRoot = { ...options, inputType: columnRoots[member] ?? fhirType }
+      const analyzed = checkDtoExpression({ member, expression: text, options: onRoot })
+      members.set(member, { expression, ...analyzed })
       return analyzed.result
     })
     this.analyses.set(cls, members)
@@ -288,10 +256,14 @@ export class DtoCompiler {
       possible: Unit['possible']
     }
   ): string | Refusal {
-    if (analyzed.ast === undefined) {
-      return analyzed.refusal
+    const { expression, diagnostics } = analyzed
+    const error = diagnostics.find(({ severity }) => severity === 'error')
+    if (error !== undefined) {
+      return { reason: `the checker reports: ${error.message}`, span: error.span }
     }
-    const { ast, states, expression } = analyzed
+    // `analyzeDto` found no syntax error, so there is a tree.
+    const ast = analyzed.ast as AstNode
+    const states = analyzed.states as Map<AstNode, NodeStates>
     const declared: string[] = []
     let locals = 0
     const unit: Unit = {
@@ -434,6 +406,9 @@ export class DtoCompiler {
     if (origin === undefined) {
       throw new Unsupported(`'${node.name}()', an expression-defined function that is not a DTO column`, node.span)
     }
+    if (origin.dto !== cls && this.compile(origin.dto).compiled === undefined) {
+      throw new Unsupported(`'${node.name}()', a column of ${origin.dto.name}, which is not compiled`, node.span)
+    }
     // The checker types the call from the column's body, or from its `type` or
     // `enum` option when it cannot infer the body. A criteria yields a Boolean.
     const claimed = declaration.criteria === true ? undefined : declaration.signature?.result?.types
@@ -453,15 +428,12 @@ export class DtoCompiler {
           node.span
         )
       }
-      return `$.s()${property(origin.column)}(${input}, c)`
+      return `C${property(origin.column)}(${input}, c)`
     }
     const registered = definition.engine.dtos.indexOf(origin.dto)
     /* v8 ignore next 3 -- the table holds the class's own columns and those of its engine's registered DTOs */
     if (registered === -1) {
       throw new Unsupported(`'${node.name}()', a column of a DTO its engine did not register`, node.span)
-    }
-    if (this.compile(origin.dto).compiled === undefined) {
-      throw new Unsupported(`'${node.name}()', a column of ${origin.dto.name}, which is not compiled`, node.span)
     }
     // The engine runs a called column with the caller's context, and the
     // column's code was compiled for its own class's. That class compiles, so

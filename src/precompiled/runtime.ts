@@ -6,10 +6,10 @@
  * The checks the engine makes when a class is defined (lineage, registrable
  * shape, rebinding, column placement) ran in the build, on the engine itself.
  */
-import { isBundle, toSubjects } from '../api/bundle.ts'
 import { columnShaper, type PathColumn, type RowPosition } from '../api/column-shape.ts'
+import { projectInput, type RowReader, type SubjectCheck, subjectCheck } from '../api/rows.ts'
 import { builtInConstant } from '../engine/built-in-constants.ts'
-import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
+import { FhirPathTypeError, type ProjectionRowError } from '../errors.ts'
 import { isTypedValue } from '../fhir/element-origin.ts'
 import { fitDeclaration, holdsSystemType, type ValueDeclaration } from '../values/declared-value.ts'
 import { copyEnv } from '../values/json-numbers.ts'
@@ -40,8 +40,6 @@ export interface CompiledLinks {
   f: Readonly<Record<string, unknown>>
   /** The compiled columns of the DTO registered at this position on the defining engine. */
   d(position: number): Readonly<Record<string, CompiledColumn>>
-  /** This class's own compiled columns, the inherited ones included. */
-  s(): Readonly<Record<string, CompiledColumn>>
 }
 
 /**
@@ -63,9 +61,9 @@ export interface CompiledDto {
   root: DeclaredRoot
   /** The declarations of its `callerEnv` names, inherited ones included. */
   callerEnv?: Readonly<Record<string, CompiledDeclaration>>
-  /** The vars this class adds to its base's, in order. */
-  vars?: readonly CompiledColumn[]
-  /** The columns this class declares or redeclares. */
+  /** The class's vars, inherited ones included, in the order they bind. */
+  vars: readonly (readonly [name: string, read: CompiledColumn])[]
+  /** Every column of the class, inherited ones included. */
   columns: Readonly<Record<string, CompiledColumn>>
 }
 
@@ -93,11 +91,8 @@ interface Base {
   fhirType: string
   /** The class's own env over its base's, with bare names. */
   env: Record<string, unknown>
-  /** The names of its base's vars and its own, bare. */
-  vars: string[]
   /** The names its base's `callerEnv` and its own declare, bare. */
   callerEnv: string[]
-  base: DtoClass | undefined
 }
 
 /** A name without its leading `%`s, as the engine's `bareEnvironmentName` gives it. */
@@ -157,7 +152,7 @@ const compiled = new WeakMap<object, (links: CompiledLinks) => CompiledDto>()
 /** Classes ready to project. */
 const plans = new WeakMap<object, Plan>()
 /** Each class's linked columns, which a call from another class reads without planning the class. */
-const links = new WeakMap<object, Linked>()
+const links = new WeakMap<object, CompiledDto>()
 /** The markers made so far for each class being read; see `DtoBase.column`. */
 const collecting = new Map<object, ColumnMarker[]>()
 
@@ -223,9 +218,7 @@ function createDtoBase(engine: FhirPathEngine, kind: DtoKind, fhirType: string, 
     fhirType,
     // Copied when the class is defined, as the engine snapshots a DTO's env.
     env: { ...inherited?.env, ...bareKeys(options.env === undefined ? undefined : copyEnv(options.env)) },
-    vars: [...(inherited?.vars ?? []), ...Object.keys(bareKeys(options.vars))],
     callerEnv: [inherited?.callerEnv ?? [], Array.isArray(given) ? given : Object.keys(given)].flat().map(bareName),
-    base: options.base,
   })
   return base as unknown as DtoClass
 }
@@ -348,27 +341,9 @@ interface PlannedColumn {
 interface Plan {
   cls: DtoClass
   columns: PlannedColumn[]
-  /** The base's vars, then the class's own, in the order they bind. */
-  vars: readonly { name: string; read: CompiledColumn }[]
-  functions: Readonly<Record<string, CompiledColumn>>
-  check: (value: unknown, index: number) => void
+  vars: CompiledDto['vars']
+  check: SubjectCheck
   callerEnv: CompiledDto['callerEnv']
-}
-
-/** The DTO classes from `cls` up to its first base, nearest last. */
-function lineage(cls: DtoClass): DtoClass[] {
-  const chain: DtoClass[] = []
-  for (let current: DtoClass | undefined = cls; current !== undefined; current = baseOf(current)?.base) {
-    chain.unshift(current)
-  }
-  return chain
-}
-
-/** A class's compiled columns and vars, with its bases' under its own. */
-interface Linked {
-  functions: Record<string, CompiledColumn>
-  vars: CompiledColumn[]
-  own: CompiledDto
 }
 
 /**
@@ -376,52 +351,26 @@ interface Linked {
  * column reads only these, so the class's tables are copied at its own first
  * projection (`planOf`), as the engine does.
  */
-function linked(cls: DtoClass): Linked {
+function linked(cls: DtoClass): CompiledDto {
   const cached = links.get(cls)
   if (cached !== undefined) {
     return cached
   }
-  const built = link(cls)
+  const build = compiled.get(cls)
+  if (build === undefined) {
+    throw new FhirPathTypeError(
+      `${cls.name} has no precompiled columns; export it from a module the precompile plugin's 'dtos' match, or build without the plugin`
+    )
+  }
+  const { engine, env } = baseOf(cls) as Base
+  const values = engine.linkValues()
+  const built = build({
+    e: collections({ ...values.env, ...env }),
+    f: values.functions,
+    d: position => linked(engine.dtos[position] as DtoClass).columns,
+  })
   links.set(cls, built)
   return built
-}
-
-function link(cls: DtoClass): Linked {
-  const functions: Record<string, CompiledColumn> = {}
-  const vars: CompiledColumn[] = []
-  const top = baseOf(cls) as Base
-  const engine = top.engine.linkValues()
-  const registered: Readonly<Record<string, CompiledColumn>>[] = []
-  // An inherited column runs in the class that projects it: that class's env,
-  // engine, and columns. So every class of the lineage is built again with the
-  // projecting class's links, and a column the class redeclares is the one an
-  // inherited column calls.
-  const compiledLinks: CompiledLinks = {
-    e: collections({ ...engine.env, ...top.env }),
-    f: engine.functions,
-    d: position => (registered[position] ??= linked(top.engine.dtos[position] as DtoClass).functions),
-    s: () => functions,
-  }
-  let own: CompiledDto | undefined
-  for (const member of lineage(cls)) {
-    const build = compiled.get(member)
-    if (build === undefined) {
-      throw new FhirPathTypeError(
-        `${member.name} has no precompiled columns; export it from a module the precompile plugin's 'dtos' match, or build without the plugin`
-      )
-    }
-    own = build(compiledLinks)
-    Object.assign(functions, own.columns)
-    vars.push(...(own.vars ?? []))
-  }
-  return { functions, vars, own: own as CompiledDto }
-}
-
-function describeValue(value: unknown): string {
-  if (value === null) {
-    return 'null'
-  }
-  return Array.isArray(value) ? 'an array' : `a ${typeof value}`
 }
 
 function takes(type: string, root: DeclaredRoot, resourceType: string): boolean {
@@ -455,39 +404,12 @@ function declaredEnv(
   return Object.fromEntries(typed) as CompiledContext['e']
 }
 
-/** Checks one subject against the DTO type before its row is projected, as the engine does. */
-function subjectCheck(cls: DtoClass, root: DeclaredRoot): (value: unknown, index: number) => void {
-  const fhirType = cls.fhirType
-  return (value, index) => {
-    const resourceType =
-      typeof value === 'object' && value !== null ? (value as { resourceType?: unknown }).resourceType : undefined
-    if (typeof resourceType === 'string' && !takes(fhirType, root, resourceType)) {
-      throw new FhirPathTypeError(
-        `project(): row ${index} is a ${resourceType}, but ${cls.name} declares fhirType '${fhirType}'`
-      )
-    }
-    if (!root.resource) {
-      return
-    }
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-      throw new FhirPathTypeError(
-        `project(): row ${index} is ${describeValue(value)}, not a resource, but ${cls.name} declares fhirType '${fhirType}'`
-      )
-    }
-    if (typeof resourceType !== 'string') {
-      throw new FhirPathTypeError(
-        `project(): row ${index} has no resourceType, but ${cls.name} declares fhirType '${fhirType}'`
-      )
-    }
-  }
-}
-
 function planOf(cls: DtoClass): Plan {
   const cached = plans.get(cls)
   if (cached !== undefined) {
     return cached
   }
-  const { functions, vars, own } = linked(cls)
+  const { root, callerEnv, vars, columns: compiledColumns } = linked(cls)
   // Constructing the class once reads each column's options, as the engine does.
   const found: ColumnMarker[] = []
   collecting.set(cls, found)
@@ -500,7 +422,7 @@ function planOf(cls: DtoClass): Plan {
   const columns: PlannedColumn[] = []
   for (const [name, value] of Object.entries(instance)) {
     if (value instanceof ColumnMarker) {
-      const read = functions[name]
+      const read = compiledColumns[name]
       if (read === undefined) {
         throw new FhirPathTypeError(
           `${cls.name} column '${name}' was not precompiled; rebuild after changing the class`
@@ -509,15 +431,8 @@ function planOf(cls: DtoClass): Plan {
       columns.push({ name, read, shape: 'test' in value.spec ? undefined : columnShaper(name, value.spec) })
     }
   }
-  const names = (baseOf(cls) as Base).vars
-  const plan: Plan = {
-    cls,
-    columns,
-    vars: vars.map((read, index) => ({ name: names[index] as string, read })),
-    functions,
-    check: subjectCheck(cls, own.root),
-    callerEnv: own.callerEnv,
-  }
+  const check = subjectCheck(cls, root.resource, resourceType => takes(cls.fhirType, root, resourceType))
+  const plan: Plan = { cls, columns, vars, check, callerEnv }
   plans.set(cls, plan)
   return plan
 }
@@ -542,79 +457,35 @@ function assertSupportedOptions(options: ProjectOptions | undefined): void {
   }
 }
 
-function projectRow(
-  plan: Plan,
-  subject: unknown,
-  env: CompiledContext['e'],
-  at: RowPosition,
-  reading: Reading
-): object {
-  const items = collection(subject)
-  // The engine types the subject of a decimal DTO as a decimal, which is never negative zero.
-  const root = plan.cls.fhirType === 'decimal' ? items.map(unsigned) : items
-  const context: CompiledContext = { r: root, v: [], e: env, i: at.index, t: at.total }
-  for (const { name, read } of plan.vars) {
-    // The engine refuses a var that the call's env names as it binds that var.
-    if (env !== NO_ENV && Object.hasOwn(env, name)) {
-      throw new FhirPathTypeError(`Cannot override the environment variable %${name} with a var`)
+function rowReader(plan: Plan, options: ProjectOptions | undefined): RowReader {
+  // As on the engine, an env that does not fit fails the projection, not each row.
+  const passed = options?.env === undefined ? NO_ENV : collections(options.env, (baseOf(plan.cls) as Base).callerEnv)
+  const env = plan.callerEnv === undefined ? passed : declaredEnv(passed, plan.callerEnv)
+  return (subject, at, reading) => {
+    const items = collection(subject)
+    // The engine types the subject of a decimal DTO as a decimal, which is never negative zero.
+    const root = plan.cls.fhirType === 'decimal' ? items.map(unsigned) : items
+    const context: CompiledContext = { r: root, v: [], e: env, i: at.index, t: at.total }
+    for (const [name, read] of plan.vars) {
+      // The engine refuses a var that the call's env names as it binds that var.
+      if (env !== NO_ENV && Object.hasOwn(env, name)) {
+        throw new FhirPathTypeError(`Cannot override the environment variable %${name} with a var`)
+      }
+      context.v.push(read(root, context))
     }
-    context.v.push(read(root, context))
+    // A class instance, so the DTO's own methods and getters see the projected values.
+    const row = new plan.cls() as Record<string, unknown>
+    for (const { name, read, shape } of plan.columns) {
+      reading.column = name
+      const values = plain(read(root, context))
+      row[name] = shape === undefined ? values[0] : shape(values, at)
+    }
+    return row
   }
-  // A class instance, so the DTO's own methods and getters see the projected values.
-  const row = new plan.cls() as Record<string, unknown>
-  for (const column of plan.columns) {
-    reading.column = column.name
-    const values = plain(column.read(root, context))
-    row[column.name] = column.shape === undefined ? values[0] : column.shape(values, at)
-  }
-  return row
-}
-
-/** What the rows of one projection share. */
-interface Reading {
-  /** The column a failing row was reading, for its ProjectionRowError. */
-  column: string | undefined
 }
 
 function project(cls: DtoClass, input: unknown, options: ProjectOptions | undefined): unknown {
   assertSupportedOptions(options)
   const plan = planOf(cls)
-  const onRowError = options?.onRowError
-  const single = !Array.isArray(input) && !isBundle(input)
-  const subjects = single ? [input] : toSubjects(input).map(subject => subject.value)
-  if (onRowError === undefined) {
-    subjects.forEach((subject, index) => plan.check(subject, index))
-  }
-  // As on the engine, an env that does not fit fails the projection, not each row.
-  const passed = options?.env === undefined ? NO_ENV : collections(options.env, (baseOf(cls) as Base).callerEnv)
-  const env = plan.callerEnv === undefined ? passed : declaredEnv(passed, plan.callerEnv)
-  const reading: Reading = { column: undefined }
-  const total = subjects.length
-  const rows =
-    onRowError === undefined
-      ? subjects.map((subject, index) => projectRow(plan, subject, env, { index, total }, reading))
-      : subjects.flatMap((subject, index) => projectChecked(plan, subject, env, { index, total }, reading, onRowError))
-  return single ? rows[0] : rows
-}
-
-/** One row under `onRowError`: a failure becomes a ProjectionRowError the handler skips or stops on. */
-function projectChecked(
-  plan: Plan,
-  subject: unknown,
-  env: CompiledContext['e'],
-  at: RowPosition,
-  reading: Reading,
-  onRowError: NonNullable<ProjectOptions['onRowError']>
-): object[] {
-  reading.column = undefined
-  try {
-    plan.check(subject, at.index)
-    return [projectRow(plan, subject, env, at, reading)]
-  } catch (cause) {
-    const error = new ProjectionRowError(cause, { ...at, column: reading.column, subject })
-    if (onRowError(error) === 'skip') {
-      return []
-    }
-    throw error
-  }
+  return projectInput(input, plan.check, options?.onRowError, () => rowReader(plan, options))
 }

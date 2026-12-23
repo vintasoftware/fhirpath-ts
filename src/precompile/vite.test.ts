@@ -527,8 +527,8 @@ describe('precompileDtoModules', { timeout: 30_000 }, () => {
     const appended = result.modules[join(directory, 'patient.dto.ts')] as string
     expect(appended).toContain('from "virtual:fhirpath-ts/precompiled";')
     expect(appended).toContain('$fp_defineCompiled(PatientRow, $ => {')
-    // The inherited `id` column stays with ResourceRow.
-    expect(appended).not.toContain('"id"')
+    // With the `id` column it inherits from ResourceRow.
+    expect(appended).toContain('"id"')
   })
 
   it('reports a class whose base or called DTO the patterns leave out', async () => {
