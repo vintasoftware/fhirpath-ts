@@ -28,7 +28,7 @@ export function assertStrictExpression(
   ast: AstNode,
   root: TypedValue[],
   options: AsyncEvaluateOptions | undefined,
-  inputType?: string,
+  inputType?: string | string[],
   varsType = inputType
 ): void {
   if (options?.strict !== true) {
@@ -78,7 +78,7 @@ function analyzerOptions(
 function runtimeRoot(
   root: TypedValue[],
   model: ModelProvider | undefined,
-  inputType: string | undefined
+  inputType: string | string[] | undefined
 ): AnalyzerRoot {
   const variable = runtimeAnalyzerVariable(root, model)
   // %resource and %rootResource are the values the evaluation binds, so their types come from the data too.
@@ -90,7 +90,11 @@ function runtimeRoot(
   return {
     ...(inputType === undefined
       ? { types: variable.types, single: variable.single, ordered: variable.ordered, exactTypes: variable.exactTypes }
-      : { types: [model?.resolveType(inputType) ?? inputType], single: variable.single, ordered: variable.ordered }),
+      : {
+          types: [inputType].flat().map(type => model?.resolveType(type) ?? type),
+          single: variable.single,
+          ordered: variable.ordered,
+        }),
     resources:
       owner === undefined ? {} : { resource: stateOf(owner.resource), rootResource: stateOf(owner.rootResource) },
   }

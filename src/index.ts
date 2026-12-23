@@ -17,6 +17,7 @@ export type { ConstraintCheckResult, ConstraintIssue, FhirConstraint, OperationO
 export type {
   BaseFields,
   BundleInput,
+  ClaimedColumn,
   DtoBase,
   DtoBaseClass,
   DtoBaseOptions,

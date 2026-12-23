@@ -107,6 +107,17 @@ whole result unknown: a type narrower than the evaluator builds gives a false
 `src/analyzer/analyze.test.ts` runs every operand shape through every operator
 against `evaluateTyped()`; add an operand shape there when a rule changes.
 
+A type with subtypes that lacks an element stands for the subtypes that have it,
+once another focus type has the element: `subject` on `Account | Resource` may
+be an ActivityDefinition's CodeableConcept. The analyzer reads all of them
+(`typesHolding`), and the type layer gives up (`SubtypeOnlyElement`), because
+listing subtypes would cost instantiations. Such a type may not be in the data,
+so an element is a collection only when every input type that has it repeats it;
+when only some do, its cardinality is unknown. The compiler reads the element
+under the JSON keys of every type the focus may hold, because each value uses a
+key of its own type, and refuses it when a key is another element of one of
+those types (`storesOther`).
+
 Normalize host declaration names through `src/typed/context-maps.ts`. Per-call
 declarations override engine defaults, matching runtime option merging.
 Infer literal `env` values before applying `envTypes`; explicit declarations
@@ -261,6 +272,19 @@ hold the shared implementation rules:
   call a typed function. Both runtime dispatch and the analyzer use it.
 - `typesOverlap` decides whether two same-name declarations can be distinguished
   during DTO registration.
+- `typesOfSameKind` lists the types `typesOverlap` admits by value kind alone.
+  `columnInputTypes` roots a column body's analysis on them, and
+  `expressionBodyInput` types a called body from the focus types dispatch
+  admits, so the checker does not call an `ofType()` empty that the engine fills.
+  Do not narrow a supertype focus to the root, even for one item: dispatch also
+  admits other types, as an `Age` column runs on a Quantity, and the narrowed
+  type refused valid calls. Without it, the checker misses some mistakes on a
+  call over `contained.first()`.
+  Strict evaluation keeps a body's errors, so it reports the body on the declared
+  input and uses the focus only to type the call: a `Resource` column may have a
+  branch for each resource type.
+  Both rules go type by type. The engine asks only that one item fit, so in a
+  mixed collection a body may also see an item of another kind.
 - `resolveByInput` chooses the first registered declaration that accepts the
   focus.
 - `mergedDeclaration` in `src/analyzer/analyze.ts` widens source declarations
@@ -273,6 +297,19 @@ an `input-type` diagnostic.
 `typesOverlap` must ask the model even when value kinds differ.
 `FHIR.SimpleQuantity` is `Complex`, while `FHIR.Quantity` is `Quantity`, but the
 model says that they overlap.
+
+A call to a DTO column yields what the column's body yields. A column's `type` or
+`enum` is a claim about the row's value, checked by value kind, so the analyzer
+reads it at a call only when it cannot infer the body, and `columnSignature`
+widens it to that kind. The source pass does not infer the body, so
+`columnFunctionDeclaration` leaves the claim out: `type: 'string'` on `value`
+passes the check, and a call to it may yield a Quantity. Do not have it read the
+column's path instead: a view column may share its name with the registered
+column it calls (`sex = this.column('sex()')`), and the file shows only one of
+them when the DTO is imported. The type layer has only the field's type, which `ColumnFunction` maps to every FHIR type of that TypeScript
+form; `ClaimedColumn` marks a field whose claim does not cover the inferred
+expression, and carries the expression's type to the call. Mark only those
+fields: a marker on every claimed column changes field types for nothing.
 
 Built-in functions must not set `input.types`. Specification functions accept a
 wide range of inputs. `src/analyzer/signatures.test.ts` checks this rule.
@@ -312,6 +349,19 @@ The `env` a function body lays over its caller's (`bodyContext`) is an
 environment, not a variable. The analyzer keeps it in `bodyEnv`, apart from the
 defineVariable() scope, so a column called from that body still reads it while
 its own scope starts empty.
+
+A called body also takes `%context`, `%resource`, and `%rootResource` from its
+caller. An element that the caller's value lacks reads as empty in the body
+(`resourceType` does not, because the engine reads it from JSON), and the call
+is an `unknown-element` error only when the body's result is then always empty
+(`reportEmptyColumn`). A body that still gives a value, such as
+`coalesce(%resource.status, code.text)` or a criteria's `false`, is not
+reported: `unknown-element` is in `DATA_INDEPENDENT_ERROR_CODES`, so hosts and
+builds refuse the call it marks. Neither is a call to a later declaration of an
+overloaded name, because an empty focus runs the first, nor a call on a focus
+that is always empty, as after `%resource.ofType(Observation)`. Strict
+evaluation throws on every such read. The rest of a called body's diagnostics
+stay dropped, because the column's class reports them.
 
 `src/api/dto-called-column-names.test.ts` holds these rules as a table: each
 kind of name against each way a column runs, compared with the runtime, strict
@@ -683,7 +733,11 @@ initializer may construct an engine that reads another DTO definition.
 expose them. The cost: an exported class extending a class returned by a user
 function needs that function's return type written out when declarations are
 emitted (TS4094). `ViewBaseClass<Engine, Root, Options, Fields>` exists for that
-annotation; the dogfood factories use it.
+annotation; the dogfood factories use it. Keep `RequiredConstraint` exported from
+`dto.ts`: without a name for it, declaration emit expands it until `tsc` runs out
+of memory, before it can report TS4094. Do not export `RequiredColumnResult`: a
+required field's declaration would then name it, and no entry point has it.
+`pnpm check:package` compiles both cases.
 
 The walkers read a column only in a class `dtoClassesOf` proves to be a DTO:
 extending `<engine>.defineDto/defineView(...)` whose receiver is not another
@@ -773,8 +827,7 @@ engine is in the output.
   (`kindOf`), whether its `id` and `extension` sit in a `_name` sibling
   (`primitive`), whether a kept decimal can arrive (`mayBeDecimal`), what
   `ofType()` keeps, and which host declaration fits. A rule that reads
-  `state.types` alone states why a subtype cannot change its answer, as
-  element lookup does: a subtype inherits the element.
+  `state.types` alone states why a subtype cannot change its answer.
 - A check that a value fits a declaration, or holds only the types a body was
   compiled for, asks `typeOutside` in `src/precompile/dto.ts`. It reads the
   subtypes and refuses a value of unknown type, the two parts a copy of the
@@ -796,16 +849,18 @@ engine is in the output.
   (`DtoCompiler.analyze` in `src/precompile/dto.ts`): a `callerEnv` or
   `envTypes` FHIR primitive declaration is the System type `toTypedValue`
   gives (`System.String`, `System.Boolean`, `System.Integer`, and
-  `System.Integer | System.Decimal` for a caller decimal), and a called DTO
-  column yields what its body yields, not its `{ type }` or `{ enum }`. A
-  member the checker refuses keeps the checker's refusal: both run
+  `System.Integer | System.Decimal` for a caller decimal), and the class's root
+  is its root type alone, because `host()` refuses a call on another type of its
+  kind. A member the checker refuses keeps the checker's refusal: both run
   `checkDtoExpression` in `src/analyzer/analyze-dto.ts`, so the build refuses
   what `fhirpath-check` reports, a contradicted column type included. Datatype `callerEnv` declarations and
   mismatched owned `env` declarations stay refused. A native function's
   declared result stays a documented difference.
 - An empty focus runs the first declaration of a name, whatever the static
   types select, so `host()` also compiles a call only when the call's types
-  cover what that declaration yields.
+  cover what the same call yields after `{}`, which the analyzer reads the same way.
+  What it yields on its own root is too wide: a call is typed from its focus,
+  so `gender.label()` is a `code` where the first `label` reads a `string`.
 - The engine runs a called column with the caller's `%context`, `%resource`,
   `%rootResource`, and env, and its body was compiled for its own class's.
   `contextOutside` compiles a call to another class's column only where the
@@ -822,7 +877,8 @@ engine is in the output.
   selects; the walk also covers the first declaration an empty focus runs.
   Both apply to a call within one class too. The walk reads the nodes from the
   analysis states, which hold every node of an expression the analysis
-  accepts, and follows the declarations a call may run: those that take the
+  accepts and none of a body it calls, because a called body resolves names in
+  its own class's table, and follows the declarations a call may run: those that take the
   static focus, and the first, which an empty focus runs.
 - `defineDto()`/`defineView()` refuse a `vars` name that a row's env holds,
   as the engine refuses that var on every row. A per-call `env` name is known
@@ -838,6 +894,11 @@ engine is in the output.
   signature table types `extension()` as `FHIR.Extension`, as the runtime
   does. Its cardinality stays unset, because only the extension's definition
   says how many items a URL selects, so the compiled code counts at run time.
+- A rule whose result does not depend on the focus still emits the focus, as
+  `(focus, result)`: it may throw, as `single()` does, or bind a
+  `defineVariable()` name. An `ofType()` that no type matches does so through
+  `nothing` in `src/precompile/expression.ts`, and `.$this` and `.$index` in the
+  rule for a dot.
 - A criteria of `exists()` or `all()` runs on every item, as in the engine,
   where an item after the deciding one can still throw (`anyTrue`, `allTrue`).
   Only the Boolean reading of a result stops once the answer is known.
@@ -894,8 +955,6 @@ engine is in the output.
   compile. A run in CI is 700 programs, which misses a rare case: after
   changing `host()`, a coverage check, or a decimal or Quantity rule, run it
   once with `RUNS` at 10,000 or more. The timeout follows `RUNS`.
-- A step whose types prove it keeps nothing still runs its focus, which can
-  throw (`Compiler.none`).
 
 ## Evaluation caches
 

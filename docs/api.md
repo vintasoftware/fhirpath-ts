@@ -428,7 +428,9 @@ Set `collection: true` for an array. Other options are:
 | `collection` | Return all results instead of one scalar |
 | `required` | DTO columns only: the input must carry this path; see [Required columns](#required-columns) |
 
-`type` is a TypeScript declaration. The runtime does not validate it. Use the
+`type` is a TypeScript declaration. The runtime does not validate it, and a call
+to a registered column does not take its type from it
+([Registering DTOs](#registering-dtos)). Use the
 analyzer or a DTO check when an expression falls outside TypeScript's inference
 subset.
 
@@ -604,7 +606,12 @@ The columns a view declares are typed and checked this way: in a view on
 at an element, as in `component.reportStatus()`, where `%resource` is the
 caller's. Its `%resource` is typed as any type on the root's path, here the
 Observation or the component, so `%resource.status` is accepted there, and it
-is still empty when `from()` projects the DTO.
+is still empty when `from()` projects the DTO. The call is checked with the
+caller's `%resource`: `reportStatus()` in a view on `Observation.component` is an
+`unknown-element` error, because the component has no `status` and the call is
+always empty. To call the column from both, read
+`%resource.ofType(Observation).status`, which is empty there. The same check
+covers `%context` and `%rootResource`.
 
 `toTyped()` types a JSON value the host found itself. With `{ in: resource }`
 it finds the value inside that resource by object identity, so the value keeps
@@ -1221,7 +1228,9 @@ fp.first('Condition.code.displayText()', condition) // string | undefined
 ```
 
 Registration publishes every column under its field name. Each function accepts
-the DTO's `fhirType`. A model is required so the engine can reject calls on an
+the DTO's `fhirType`, and for a primitive or Quantity the other types of its
+value kind: a column of an `integer` DTO also runs on a decimal, and one of a
+`string` DTO on a `uri`. A model is required so the engine can reject calls on an
 incompatible focus.
 
 The new engine's type includes the registered functions, so calls to them are
@@ -1232,7 +1241,14 @@ whose value no FHIR type represents, such as a lookup-table row, keeps an
 `unknown[]` call result.
 
 A registered column is also a function that returns its expression's own result,
-without `default` or other projection options. `register()` therefore accepts
+without `default` or other projection options. A call is therefore typed from the
+expression, not from the column's `type` or `enum`: with
+`sex = this.column('gender', { enum: ['male', 'female'] })`, `sex()` is a `code`,
+and `sex().ofType(code)` keeps it. When the checker cannot infer the expression,
+a `type` or `enum` stands for any type of its value kind. When TypeScript infers
+an expression that a `type` does not cover, such as `type: 'Medication'` on
+`contained`, the field is `Medication`, and a call to it is `FhirResource[]`.
+`register()` therefore accepts
 only DTOs from `defineDto()` on that engine or an engine it derives from. It
 rejects views, getters, and plain fields, because the engine's types read every
 non-method field of a registered DTO as a column.
@@ -1400,9 +1416,12 @@ ProblemRow.from(condition) // ProblemRow { id, lastUpdated, status }; the input 
 ```
 
 The subclass extends the base class: it inherits the base's columns, methods,
-and getters, and a redeclared column overrides. It also inherits the base's
-`env`, `vars`, and `callerEnv`, and its own columns are inferred in the merged
-context. A name the base binds cannot be rebound, because the inherited columns
+and getters, and a redeclared column overrides. When a column's `type` does not
+cover its expression, write the field's type on the redeclared column
+(`override who: Patient | undefined = this.column(...)`) if TypeScript reports
+TS2416, because the field's type also holds what the expression yields.
+The subclass also inherits the base's `env`, `vars`, and `callerEnv`, and its own
+columns are inferred in the merged context. A name the base binds cannot be rebound, because the inherited columns
 were typed against the base's binding. A required column of the base is
 required by every subclass. `analyzeDto()` and strict projection check an
 inherited column against the root it was written for, so a column that dispatches on the resource type
@@ -1417,8 +1436,10 @@ subclasses, not the base: an inherited column registered for both roots is an
 overlap `register()` rejects.
 
 When shared columns depend on options each subclass passes, a function that
-forwards them to `defineView()` still works. Its return type is needed only when
-an exported class extends the result and the project emits declaration files;
+forwards them to `defineView()` still works. In a project that emits declaration
+files, write its return type when the function is exported, or when an exported
+class extends its result. Without it `tsc` reports TS4094 ("Property 'column' of
+exported anonymous class type may not be private or protected").
 `ViewBaseClass` names the base class that engine's `defineView()` returns, plus
 the columns the function adds:
 

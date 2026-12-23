@@ -288,6 +288,10 @@ information to prove an error.
   another package's import rules the call out. A class extending an imported
   base class is read as a DTO only when TypeScript type information proves it;
   otherwise the CLI reports its columns as skipped and ESLint leaves them alone.
+- The result of a call to a DTO column is unknown, because the source pass does
+  not infer the called column's expression, and the column's `type` or `enum`
+  describes the row's value, not the call's. A call to a `criteria()` column is
+  a Boolean. The loaded check types the call from the expression.
 - A DTO needs a statically known `fhirType` for element and type checks. A
   string literal in its `defineDto('Type')` or `defineView('Type')` call provides
   that type, directly or through a base class. A class built by a function
@@ -330,6 +334,9 @@ The analyzer checks:
 - unknown elements, functions, types, and environment variables;
 - elements that only a subtype of the input type has, such as `name` on
   `Bundle.entry.resource`, which needs `ofType()` (`subtype-element`);
+- a call to a DTO column that is always empty, because the column reads an element
+  that the caller's `%resource`, `%rootResource`, or `%context` does not have
+  (`unknown-element`);
 - function arity;
 - calls to an expression-defined function or DTO column that always calls itself
   (`recursive-call`). Recursion in a function argument, in the right operand of

@@ -58,6 +58,29 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   value. A literal expression infers `Extension[]`, or the type of the path
   after the call, where it inferred `unknown[]`. The number of items a URL
   selects stays unknown to the checker.
+- **Breaking:** a call to a registered DTO column has the type of the column's
+  expression, in the analyzer and in TypeScript. The column's `type` or `enum`
+  is a claim about the row's value: `analyzeDto()` still checks it against the
+  expression, and it types a call only when the checker cannot infer the
+  expression. It then stands for its value kind, so `type: 'string'` may be any
+  string type. Results do not change, but strict evaluation runs the analyzer, so
+  it now throws on the new errors below. With
+  `sex = this.column('gender', { enum: [...] })`, `sex()` is a `code`:
+  `sex().ofType(code)` returns the value and passes, and
+  `sex().ofType(System.String)`, always empty, is now reported. The checkers may
+  report new errors on a call to a column with a `type` or `enum`: a call
+  returns every value of the expression, so `given().upper()` over
+  `this.column('name.given', { type: 'string' })` is a
+  `singleton-required` error, and a call to a column with
+  `type: 'Medication'` on `contained` is a `Resource`, which needs `ofType()`
+  before an element of Medication. TypeScript infers `FhirResource[]` for that
+  call where it inferred `Medication[]`, and the DTO field's type is the claimed
+  type marked with `ClaimedColumn`, which still assigns to it. A subclass that
+  redeclares such a column over an expression of another type needs the field's
+  type written out, or TypeScript reports TS2416. The source pass of
+  `fhirpath-check` and the ESLint rule no longer read a `type` or `enum` at a
+  call, whose result is unknown to them. Environment declarations (`envTypes`,
+  `callerEnv`) are not applied to values ([#173](https://github.com/vintasoftware/fhirpath-ts/issues/173)).
 - **Breaking:** `defineDto()` and `defineView()` refuse a `vars` name that is
   an environment value of every row: a name of the DTO's `env` or
   `callerEnv`, a name the engine's `env` binds, `%rowIndex`, `%rowTotal`, or a
@@ -182,14 +205,27 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   on a backbone element, `%resource` is typed as any type on the root's path,
   such as `Observation` or `Observation.component`: a call from another class
   reads what that class projects, and `from()` reads the element. A precompiled
-  build refuses a column that reads an element those types define differently,
-  and a call from a class whose root is not on the path. It refuses a call to a
+  build refuses a call from a class whose root is not on the path, and a call to a
   resource DTO's column on `%resource` too: narrow it first, as in
   `%resource.ofType(Observation).reportLabel()`. It also refuses a path over
   items of several types where one type stores another element under the JSON
   key it reads, such as `effective` over an Observation and a Questionnaire,
   which has an `effectivePeriod`
   ([#185](https://github.com/vintasoftware/fhirpath-ts/issues/185)).
+- **Breaking:** `analyzeDto()` and `fhirpath-check` report a call to a DTO column
+  that is always empty, because the column reads an element that the caller's
+  `%resource`, `%rootResource`, or `%context` does not have. In a view on
+  `Observation.component`, a call to a column `%resource.status` is an
+  `unknown-element` error, and a precompiled build refuses it. Strict evaluation
+  already threw. A column that still gives a value there, such as
+  `coalesce(%resource.status, code.text)`, is not reported. A column meant for
+  both callers can read `%resource.ofType(Observation).status`.
+- An element read from a mix that includes `Resource`, such as
+  `(Account | Account.contained).subject`, has every type a contained resource
+  may give it. The checker reported `unknown-element` or `always-empty` on a path
+  that returns values, such as `$this.combine(contained).subject.text`. The
+  TypeScript inference gives `unknown[]` there, where it named the Account's
+  type only.
 
 ### Fixed
 
@@ -290,6 +326,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   ([#174](https://github.com/vintasoftware/fhirpath-ts/issues/174)). A
   precompiled build compiles the call too. A function that does call itself,
   directly or through others, still throws.
+- A precompiled column throws where the engine does when the step that throws
+  comes before an `ofType()` that no item can match, or before `.$this` or
+  `.$index`. On a Patient with two family names,
+  `name.family.single().ofType(integer)` returned empty.
 - `analyzeDto()`, `fhirpath-check`, the other analyzer entry points, and strict
   evaluation report a call to an expression-defined function or DTO column that
   always calls itself, with the new code `recursive-call`
@@ -297,6 +337,28 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   accepted such a call, which throws on every row. It still accepts recursion
   it cannot prove, such as one inside `iif()`
   ([limits](docs/static-checking.md#public-analyzer)).
+- A precompiled column reads an element of a mix of types under the JSON key of
+  each type. On an Account, `$this.combine(contained).subject` missed a contained
+  ActivityDefinition's `subjectReference`. Such a path compiles where the build
+  refused it, as `(extension | component).value` on an Observation does.
+- The analyzer warns `always-empty` for `ofType()`, `as()`, and `as` with a FHIR
+  primitive that the focus only specializes: `Patient.gender.ofType(string)` is
+  empty, because `gender` is a `code`
+  ([why](docs/conformance.md#deviations-from-the-specification)). TypeScript infers
+  `unknown[]` for it, where it inferred `string[]`.
+- `tsc` with `declaration: true` no longer runs out of memory on an exported
+  function that returns a class extending a DTO or view base. It reports TS4094,
+  which a `ViewBaseClass` return type fixes
+  ([example](docs/api.md#inheritance-and-shared-columns)).
+
+- The checkers no longer warn `always-empty` for `ofType()` in a DTO column body
+  on a type the engine runs the column on. A column of an `integer` DTO also runs
+  on a decimal, and one of a `string` DTO on a `uri` or a computed string, so
+  `$this.ofType(decimal)` and `$this.ofType(uri)` pass there
+  ([#171](https://github.com/vintasoftware/fhirpath-ts/issues/171)). A column body
+  is analyzed as any type of its root's value kind, and a call to the column
+  from the type it is called on. A message about such a root reads
+  `FHIR.string or another String type`.
 
 ## 0.7.0 - 2026-12-18
 
