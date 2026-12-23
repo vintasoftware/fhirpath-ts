@@ -428,10 +428,10 @@ export function mergeEnvKeys<T>(
 /** The entries of an env-shaped record, names normalized, that `bound` has no entry for. */
 export function withoutNames<T>(
   record: Readonly<Record<string, T>> | undefined,
-  bound: Readonly<Record<string, unknown>> | undefined
+  bound: object | undefined
 ): Record<string, T> {
-  const names = normalizeEnvKeys(bound)
-  return Object.fromEntries(Object.entries(normalizeEnvKeys(record)).filter(([name]) => !Object.hasOwn(names, name)))
+  const names = new Set(Object.keys(bound ?? {}).map(bareEnvironmentName))
+  return Object.fromEntries(Object.entries(normalizeEnvKeys(record)).filter(([name]) => !names.has(name)))
 }
 
 /**

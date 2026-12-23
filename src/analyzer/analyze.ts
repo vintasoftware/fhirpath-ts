@@ -302,8 +302,9 @@ export function analyzeExpression(expression: string, options?: AnalyzeOptions):
  * (`openFunctions`) may replace any default function, so it is analyzed with
  * only the call's own function names and reports no unknown function.
  * DTO sites may also receive variables and functions from base classes, other
- * modules, or `project()`. Such sites omit unknown-variable diagnostics and
- * report an unknown function only when it resembles a local column. A DTO
+ * modules, or `project()`. Such sites take no declared variables but the row's,
+ * omit unknown-variable diagnostics, and report an unknown function only when
+ * it resembles a local column. A DTO
  * without a known root receives syntax checks only. Use `analyzeDto` when the
  * class and engine are loaded.
  */
@@ -336,7 +337,11 @@ export function analyzeSite(
   // replace any of them leaves no default declaration standing.
   const declared: Record<string, DeclaredFunction> =
     site.openFunctions === true ? callFunctions : { ...site.functions, ...options?.functions, ...callFunctions }
-  const variables = sourceSiteVariables(site.variables, variablePlan, options?.variables, sourceVariables)
+  // The class may bind any other name itself, over the engine's and the caller's.
+  const variables =
+    site.dto === true
+      ? PROJECT_ROW_VARIABLES
+      : sourceSiteVariables(site.variables, variablePlan, options?.variables, sourceVariables)
   // A `resourceType` literal the model does not know is not a FHIR resource.
   const inputType =
     site.inputType !== undefined &&

@@ -1562,6 +1562,18 @@ describe('precompiled classes', () => {
     })
   })
 
+  it("reads a DTO's own var as its expression yields it, whatever the engine declares for the name", () => {
+    const pair = both(lib => {
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model, envTypes: { sex: { type: 'string' } } })
+      class Row extends fp.defineView('Patient', { vars: { sex: 'gender' } }) {
+        sex = this.column('%sex.ofType(code)')
+      }
+      return { Row }
+    })
+    expect(outcome(pair.precompiled.Row, amy)).toEqual(outcome(pair.engine.Row, amy))
+    expect(outcome(pair.precompiled.Row, amy)).toEqual({ sex: 'female' })
+  })
+
   it("calls its own class's columns that read its context or define a variable", () => {
     const pair = both(lib => {
       const fp = new lib.FhirPathEngine({ model: lib.r4Model })

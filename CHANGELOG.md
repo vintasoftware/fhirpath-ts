@@ -243,6 +243,13 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   nor does the engine's `envTypes` for a value of the DTO's `env`. The engine's
   or a call's `varTypes` no longer changes the type of a var the DTO binds, and
   a call's declarations add to the engine's by name instead of replacing them.
+- A precompiled build types a var of a DTO from its expression when the engine's
+  `envTypes` has the same name. `%sex.ofType(code)` on a var `sex: 'gender'` was
+  empty where the engine gives the code.
+- The source pass of `fhirpath-check` and the ESLint rule no longer check a DTO
+  column's `%name` with a declaration from an engine or from the rule's
+  `variables`, because the class may bind the name itself. A valid column could be
+  reported. `analyzeDto()` and the CLI import pass check these names.
 - `toQuantity()` and `convertsToQuantity()` convert between calendar
   year/month units and day/time calendar words using the FHIRPath 3.0.0
   conversion table (`1 year = 365 days`, `1 month = 30 days`):

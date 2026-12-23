@@ -20,7 +20,7 @@ import { PROJECT_ROW_VARIABLES } from '../analyzer/declarations.ts'
 import { createCachedCompiler, type CustomFunction, type SingleCustomFunction } from '../api/compile.ts'
 import { columnFunctionTable, columnOrigin, type DtoClass, type DtoDefinition, dtoDefinition } from '../api/dto.ts'
 import { builtInConstant } from '../engine/built-in-constants.ts'
-import { envCollection, normalizeEnvKeys } from '../engine/context.ts'
+import { envCollection, normalizeEnvKeys, withoutNames } from '../engine/context.ts'
 import type { SourceSpan } from '../errors.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
@@ -398,7 +398,8 @@ export class DtoCompiler {
   private runtimeOptions(definition: DtoDefinition, { member, options }: DtoExpression): AnalyzeOptions {
     const { model } = options
     const callerNames = new Set(definition.callerEnvNames)
-    const declaredEnvNames = new Set(Object.keys(normalizeEnvKeys(definition.engine.defaults.envTypes)))
+    // A var the DTO binds keeps the type of its expression.
+    const declaredEnvNames = new Set(Object.keys(withoutNames(definition.engine.defaults.envTypes, definition.vars)))
     let variables = options.variables
     if (variables !== undefined && model !== undefined) {
       const resourceType = model.resolveType('Resource')

@@ -1,7 +1,7 @@
 import { columnResultType } from '../api/column-signature.ts'
 import { createCachedCompiler } from '../api/compile.ts'
 import { columnFunctionTable, type ColumnSpec, type DtoClass, type DtoDefinition, dtoDefinition } from '../api/dto.ts'
-import { bareEnvironmentName, normalizeEnvKeys, withoutNames } from '../engine/context.ts'
+import { bareEnvironmentName, withoutNames } from '../engine/context.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { parse } from '../parser/parser.ts'
@@ -62,6 +62,11 @@ export interface AnalyzedEngine {
 export interface AnalyzeDtoOptions extends Omit<AnalyzeOptions, EvaluationValueOption> {
   /** Engine model, functions, and environment names used while checking the DTO. */
   engine?: AnalyzedContext
+  /**
+   * Caller environment variables by name (with or without the leading `%`).
+   * A name that the engine's `env` or the DTO binds keeps its own type.
+   */
+  variables?: Record<string, DeclaredVariable>
 }
 
 /**
@@ -89,15 +94,14 @@ function contextOf(engine: AnalyzedContext, options: AnalyzeOptions): AnalyzeOpt
   // A spread of evaluation options, or an `AnalyzeOptions` value, may still carry them.
   const caller = withoutEvaluationValues(options)
   const activeModel = caller.model ?? model
-  // Bare names, so a caller's `%x` and the engine's `x` are one entry.
-  const declared = { ...varDeclarations(analyzerVariables(vars, varTypes)), ...normalizeEnvKeys(caller.variables) }
+  const declared = { ...varDeclarations(analyzerVariables(vars, varTypes)), ...caller.variables }
   return {
     ...(model !== undefined && { model }),
     ...caller,
     functions: { ...caller.functions, ...functions },
     variables: {
       ...analyzerEnvironmentVariables(env, envTypes, activeModel),
-      ...withoutNames(declared, env as Readonly<Record<string, unknown>> | undefined),
+      ...withoutNames(declared, env),
     },
   }
 }

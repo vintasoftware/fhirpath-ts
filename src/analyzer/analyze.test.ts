@@ -1340,6 +1340,16 @@ describe('analyzeSite', () => {
     expect(analyzeSite({ expression: '%badge.label' }, options).map(d => d.code)).toEqual(['unknown-variable'])
   })
 
+  it('does not type a DTO column var from the options, because the class may bind the name', () => {
+    const variables = { badge: { types: ['System.Integer'], single: true } }
+    const codes = (site: { expression: string; dto?: true }) =>
+      analyzeSite({ ...site, inputType: 'Patient' }, { ...options, variables, reportUnchecked: true }).map(d => d.code)
+    expect(codes({ expression: '%badge.upper()' })).toEqual(['operand-type'])
+    expect(codes({ expression: '%badge.upper()', dto: true })).toEqual([])
+    // Every row binds these over any other value.
+    expect(codes({ expression: '%rowIndex.upper()', dto: true })).toEqual(['operand-type'])
+  })
+
   it('does not judge %resource in a DTO column rooted at an element, which the class may bind', () => {
     // As the CLI does, which also reports a path it cannot check.
     const codes = (inputType: string, expression: string) =>

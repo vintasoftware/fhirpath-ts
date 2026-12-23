@@ -2240,17 +2240,22 @@ describe('analyzeDto', () => {
       })
     })
 
-    it("keeps the engine's declaration of a name when the call declares another", () => {
-      const engine = new FhirPathEngine({ model: r4Model, envTypes: { label: { type: 'code' } } })
+    it.each([
+      { declare: 'envTypes', values: { env: { label: 'abc' } } },
+      { declare: 'varTypes', values: { vars: { label: "'abc'" } } },
+    ] as const)("adds a call's $declare to the engine's by name", ({ declare, values }) => {
+      const engine = new FhirPathEngine({ model: r4Model, [declare]: { label: { type: 'code' } } })
       class Row extends engine.defineView('Patient') {
+        label = this.column('%label.upper()')
+      }
+      class Wrong extends engine.defineView('Patient') {
         wrong = this.column('%label.text')
       }
-      const options = {
-        env: { label: 'abc', other: 5 },
-        envTypes: { other: { type: 'integer' } },
-        strict: true,
-      } as const
-      expect(() => Row.from(patient, options)).toThrow('FHIR.code')
+      const other = { ...values, [declare]: { other: { type: 'integer' } }, strict: true }
+      expect({ ...Row.from(patient, other) }).toEqual({ label: 'ABC' })
+      expect(() => Wrong.from(patient, other)).toThrow('FHIR.code')
+      const same = { ...values, [declare]: { label: { type: 'integer' } }, strict: true }
+      expect(() => Row.from(patient, same)).toThrow('FHIR.integer')
     })
 
     it("does not type a DTO's own var from the engine's or the call's varTypes", () => {
