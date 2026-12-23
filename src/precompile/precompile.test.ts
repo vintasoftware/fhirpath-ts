@@ -837,7 +837,8 @@ describe('an element read from a value of more than one type', () => {
   const quantity = { value: 80.5, unit: 'kg' }
   const subjects: Record<string, object> = {
     Patient: {
-      name: [{ family: 'Ames' }],
+      name: [{ family: 'Ames', period: { start: '2020-01-01' } }],
+      telecom: [{ value: '555-0100', period: { start: '2021-01-01' } }],
       contained: [
         { resourceType: 'Patient', name: [{ family: 'Zed' }] },
         { resourceType: 'Location', name: 'Ward' },
@@ -861,12 +862,14 @@ describe('an element read from a value of more than one type', () => {
   it.each([
     ['Observation', 'unit', 'value.unit', 'value.ofType(Quantity).unit'],
     ['Observation', 'value', 'value.value', 'value.ofType(Quantity).value'],
-    // ofType() has no name for a backbone element, so each side reads its own element.
-    ['Observation', 'value', '(extension | component).value', 'extension.value.combine(component.value)'],
+    ['Observation', 'unit', 'value.first().unit', 'value.ofType(Quantity).first().unit'],
+    // ofType() does not compile on this mix, so each side reads its own element.
+    ['Observation', 'value', 'extension.combine(component).value', 'extension.value.combine(component.value)'],
+    ['Patient', 'period', 'name.combine(telecom).period', 'name.period.combine(telecom.period)'],
     [
       'Observation',
       'value',
-      '(extension | component).value.ofType(Attachment)',
+      'extension.combine(component).value.ofType(Attachment)',
       'extension.value.ofType(Attachment).combine(component.value.ofType(string))',
     ],
     [
@@ -918,6 +921,8 @@ describe('expressions the compiler refuses', () => {
     ['1.50', /number literal/],
     ["1 'kg'", /quantity literal/],
     ['gender.extension', /'extension' read from a primitive$/],
+    ['birthDate.value', /'value' read from a primitive$/],
+    ['name.combine(telecom).ofType(ContactPoint).value', /ofType\(ContactPoint\) after a step that mixes its types$/],
     ["gender.extension('http://example.org')", /extension\(\) on a primitive$/],
     ["anything().extension('http://example.org')", /extension\(\) on a value whose type is unknown$/],
     ['$total', /\$total here/],
