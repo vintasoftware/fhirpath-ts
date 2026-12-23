@@ -1367,6 +1367,7 @@ export function dtoCallOptions(
   }
   if (env !== undefined) {
     merged.env = mergeEnvKeys(options?.env, env)
+    merged.envTypes = dtoEnvTypes(definition, options?.envTypes)
   }
   if (vars !== undefined) {
     // DTO vars keep their declaration order; a caller var adds only names the DTO leaves free.
@@ -1379,6 +1380,26 @@ export function dtoCallOptions(
     }
   }
   return merged
+}
+
+/**
+ * The env declarations strict evaluation checks a DTO's columns with. A value
+ * the definition fixed keeps its own declaration, as `analyzeDto` reads it: the
+ * engine's `envTypes` for a value of the engine's env, and none for the DTO's
+ * own. Other names take the call's `envTypes`, or else the engine's.
+ */
+function dtoEnvTypes(
+  { engine, env = {}, columnEnv = {} }: DtoDefinition,
+  callTypes: FhirpathTypeDeclarations | undefined
+): FhirpathTypeDeclarations {
+  const engineTypes = normalizeEnvKeys(engine.defaults.envTypes)
+  const free = Object.entries(normalizeEnvKeys(callTypes ?? engineTypes)).filter(
+    ([name]) => !Object.hasOwn(columnEnv, name)
+  )
+  const fixed = Object.entries(engineTypes).filter(
+    ([name]) => Object.hasOwn(columnEnv, name) && !Object.hasOwn(env, name)
+  )
+  return Object.fromEntries([...free, ...fixed])
 }
 
 /**

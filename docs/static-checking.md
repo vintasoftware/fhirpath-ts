@@ -478,7 +478,9 @@ explicit analyzer options. `analyzeEngineDtos()` checks all DTOs registered on a
 engine. Both take the DTO's `env` and `vars` from that engine, so their options
 declare caller environment names in `variables` and take no `env` or `vars`. A
 function in the options adds a name the engine does not have. The engine's
-function wins over one of the same name, as it does when the column runs.
+function wins over one of the same name, as it does when the column runs. So does
+a value the engine's `env` binds; a name the engine only declares, such as in
+`envTypes`, takes the type `variables` gives it.
 
 ## Shared expression-site rules
 

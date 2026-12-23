@@ -2166,6 +2166,81 @@ describe('analyzeDto', () => {
     expect(analyzeDto(OrderRow, { variables: { report: { types: ['System.Integer'], single: true } } })).toEqual([])
   })
 
+  describe("a name of the engine's env", () => {
+    const patient: Patient = { resourceType: 'Patient', id: 'p1' }
+    const integer = { types: ['System.Integer'], single: true }
+
+    it.each(['label', '%label'])("keeps the engine's value over the caller's %s, as projection does", name => {
+      const engine = new FhirPathEngine({ model: r4Model, env: { label: 'abc' } })
+      class Row extends engine.defineView('Patient') {
+        label = this.column('%label.upper()')
+      }
+      const env = { [name]: 5 }
+      expect({ ...Row.from(patient, { env }) }).toEqual({ label: 'ABC' })
+      expect(analyzeDto(Row, { variables: { [name]: integer } })).toEqual([])
+      expect({ ...Row.from(patient, { env, envTypes: { [name]: { type: 'integer' } }, strict: true }) }).toEqual({
+        label: 'ABC',
+      })
+    })
+
+    it("reports a wrong use of the engine's value that the caller's declaration would hide", () => {
+      const engine = new FhirPathEngine({ model: r4Model, env: { label: 'abc' } })
+      class Row extends engine.defineView('Patient') {
+        next = this.column('%label + 1')
+      }
+      const env = { label: 5 }
+      expect(() => Row.from(patient, { env })).toThrow(FhirPathTypeError)
+      expect(analyzeDto(Row, { variables: { label: integer } }).map(f => f.code)).toEqual(['operand-type'])
+      expect(() => Row.from(patient, { env, envTypes: { label: { type: 'integer' } }, strict: true })).toThrow(
+        '[operand-type]'
+      )
+    })
+
+    it("takes the caller's declaration for a name the engine only declares", () => {
+      const engine = new FhirPathEngine({ model: r4Model, envTypes: { label: { type: 'string' } } })
+      class Row extends engine.defineView('Patient') {
+        next = this.column('%label + 1')
+      }
+      expect(analyzeDto(Row).map(f => f.code)).toEqual(['operand-type'])
+      const env = { label: 5 }
+      expect({ ...Row.from(patient, { env }) }).toEqual({ next: 6 })
+      expect(analyzeDto(Row, { variables: { label: integer } })).toEqual([])
+      expect({ ...Row.from(patient, { env, envTypes: { label: { type: 'integer' } }, strict: true }) }).toEqual({
+        next: 6,
+      })
+    })
+
+    it('keeps the type the engine declares for its value, and reads it over a varTypes entry', () => {
+      const engine = new FhirPathEngine({
+        model: r4Model,
+        env: { label: 'abc' },
+        envTypes: { label: { type: 'code' } },
+        varTypes: { label: { type: 'integer' } },
+      })
+      class Row extends engine.defineView('Patient') {
+        label = this.column('%label.upper()')
+
+        wrong = this.column('%label.text')
+      }
+      const found = analyzeDto(Row, { variables: { label: integer } })
+      expect(found.map(f => [f.member, f.code])).toEqual([['wrong', 'unknown-element']])
+      expect(found[0]?.message).toContain('FHIR.code')
+      expect(() => Row.from(patient, { envTypes: { label: { type: 'integer' } }, strict: true })).toThrow('FHIR.code')
+    })
+
+    it("does not type a DTO's own value from the engine's or the call's declaration", () => {
+      const engine = new FhirPathEngine({ model: r4Model, envTypes: { label: { type: 'integer' } } })
+      class Row extends engine.defineView('Patient', { env: { label: 'abc' } }) {
+        label = this.column('%label.upper()')
+      }
+      expect(analyzeDto(Row)).toEqual([])
+      expect({ ...Row.from(patient, { strict: true }) }).toEqual({ label: 'ABC' })
+      expect({ ...Row.from(patient, { envTypes: { label: { type: 'integer' } }, strict: true }) }).toEqual({
+        label: 'ABC',
+      })
+    })
+  })
+
   it('propagates typed caller environment through DTO vars into columns', () => {
     class VisitNoteRow extends r4.defineView('ClinicalImpression', {
       callerEnv: { carePlans: { type: 'CarePlan', collection: true } },

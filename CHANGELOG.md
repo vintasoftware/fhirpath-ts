@@ -231,6 +231,14 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - `analyzeDto()` and `analyzeEngineDtos()` check a column with the engine's
   function when their `functions` option declares one of the same name. That is
   the function the column runs with; the option used to replace it.
+- `analyzeDto()` and `analyzeEngineDtos()` check a column with the value the
+  engine's `env` binds when their `variables` option declares the same name, as
+  the column runs with that value. The option replaced it, so a valid column
+  could be reported and a wrong one accepted. It still sets the type of any
+  other name, such as one the engine only declares in `envTypes`. Projecting a
+  DTO or view with `strict: true` follows the same rule: a call's `envTypes` no
+  longer changes the type of a value that the engine's or the DTO's `env` binds,
+  nor does the engine's `envTypes` for a value of the DTO's `env`.
 - `toQuantity()` and `convertsToQuantity()` convert between calendar
   year/month units and day/time calendar words using the FHIRPath 3.0.0
   conversion table (`1 year = 365 days`, `1 month = 30 days`):
