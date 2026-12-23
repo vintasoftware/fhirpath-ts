@@ -255,6 +255,12 @@ class Compiler {
     return items(value, node.span)
   }
 
+  /** No items, where the types prove that a step keeps none. The focus still runs, because it can throw. */
+  private none(focus: Value, node: AstNode): Value {
+    const input = this.items(focus, node)
+    return { items: input === '[]' ? input : `${input}.slice(0, 0)` }
+  }
+
   private tri(value: Value, node: AstNode): string {
     if (value.bool !== undefined) {
       return value.bool
@@ -369,7 +375,7 @@ class Compiler {
       throw new Unsupported(`'${node.name}' read from a value whose type is unknown`, node.span)
     }
     if (types.length === 0) {
-      return { items: '[]' }
+      return this.none(focus, node)
     }
     if (types.every(type => type === 'System.Quantity')) {
       if (node.name === 'value') {
@@ -842,7 +848,7 @@ class Compiler {
       return focus
     }
     if (matching.length === 0) {
-      return { items: '[]' }
+      return this.none(focus, node)
     }
     // A static type that only some of its values match: `Resource` for
     // `ofType(Patient)`, or `string` for `ofType(string)`, which a `code` is not.
@@ -901,7 +907,7 @@ class Compiler {
     if (keys === undefined) {
       return undefined
     }
-    return keys.length === 0 ? { items: '[]' } : { items: this.read(focus, keys, decimal, left, call) }
+    return keys.length === 0 ? this.none(focus, left) : { items: this.read(focus, keys, decimal, left, call) }
   }
 }
 
