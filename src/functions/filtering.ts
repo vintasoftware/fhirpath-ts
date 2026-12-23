@@ -3,37 +3,11 @@ import { EqualityIndex } from '../engine/operators/equality.ts'
 import { itemMatchesType, requireKnownType } from '../engine/type-matching.ts'
 import { FhirPathRuntimeError } from '../errors.ts'
 import type { AstNode } from '../parser/ast.ts'
-import { booleanSingleton, singleton, wrapBoolean } from '../values/collection.ts'
+import { singleton, wrapBoolean } from '../values/collection.ts'
 import type { TypedValue } from '../values/typed-value.ts'
 import { type NodeEvaluator, perItem } from './iteration.ts'
 import { argAt, registerFunction } from './registry.ts'
 import { typePartsFromArgument } from './type-specifier.ts'
-
-registerFunction('where', {
-  minArity: 1,
-  maxArity: 1,
-  evaluate: (context, input, args, evaluateNode) => {
-    const result: TypedValue[] = []
-    perItem(context, input, argAt(args, 0), evaluateNode, (item, criteria) => {
-      if (booleanSingleton(criteria) === true) {
-        result.push(item)
-      }
-    })
-    return result
-  },
-})
-
-registerFunction('select', {
-  minArity: 1,
-  maxArity: 1,
-  evaluate: (context, input, args, evaluateNode) => {
-    const result: TypedValue[] = []
-    perItem(context, input, argAt(args, 0), evaluateNode, (_item, projected) => {
-      result.push(...projected)
-    })
-    return result
-  },
-})
 
 /**
  * The most items repeat() and repeatAll() collect before they fail. Cycles in

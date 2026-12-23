@@ -1,13 +1,9 @@
 import { FhirPathTypeError } from '../../errors.ts'
-import { singleton } from '../../values/collection.ts'
 import { Temporal } from '../../values/datetime.ts'
 import { asNumeric } from '../../values/numeric.ts'
 import { coerceQuantityPair, compareQuantities } from '../../values/quantity.ts'
 import { compareTemporal } from '../../values/temporal-compare.ts'
-import { SYSTEM_BOOLEAN, SYSTEM_STRING, systemTypeOf, type TypedValue } from '../../values/typed-value.ts'
-import type { BinaryOperatorTable } from './index.ts'
-
-type ComparisonOperator = '<' | '>' | '<=' | '>='
+import { SYSTEM_STRING, systemTypeOf, type TypedValue } from '../../values/typed-value.ts'
 
 /**
  * Order two singleton values (spec "Comparison"). Undefined means empty: an empty operand,
@@ -47,40 +43,3 @@ export function compareValues(a: TypedValue, b: TypedValue): number | undefined 
   }
   throw new FhirPathTypeError(`Cannot compare ${a.type} with ${b.type}`)
 }
-
-function comparisonOperator(operator: ComparisonOperator) {
-  return (_context: unknown, left: TypedValue[], right: TypedValue[]): TypedValue[] => {
-    const a = singleton(left)
-    const b = singleton(right)
-    if (a === undefined || b === undefined) {
-      return []
-    }
-    const comparison = compareValues(a, b)
-    if (comparison === undefined) {
-      return []
-    }
-    let value: boolean
-    switch (operator) {
-      case '<':
-        value = comparison < 0
-        break
-      case '>':
-        value = comparison > 0
-        break
-      case '<=':
-        value = comparison <= 0
-        break
-      default:
-        value = comparison >= 0
-        break
-    }
-    return [{ type: SYSTEM_BOOLEAN, value }]
-  }
-}
-
-export const comparisonOperators = {
-  '<': comparisonOperator('<'),
-  '>': comparisonOperator('>'),
-  '<=': comparisonOperator('<='),
-  '>=': comparisonOperator('>='),
-} satisfies BinaryOperatorTable

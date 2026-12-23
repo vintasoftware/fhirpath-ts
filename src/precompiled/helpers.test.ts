@@ -5,13 +5,32 @@ import { parseFhirJson } from '../api/parse-fhir-json.ts'
 import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
 import { r4Model } from '../r4/index.ts'
 import { Decimal } from '../values/decimal.ts'
-import * as helpers from './helpers.ts'
+import * as shared from '../values/shared-functions.ts'
+import * as own from './helpers.ts'
 import { convertsToQuantity, toQuantity } from './quantity.ts'
+
+type Unbound<F> = F extends (as: never, ...args: infer Args) => unknown
+  ? (
+      ...args: {
+        [K in keyof Args]: Args[K] extends unknown[] ? own.Items : Args[K] extends undefined ? Args[K] : own.Read
+      }
+    ) => own.Items
+  : never
+/** The shared functions on JSON values, as a compiled column calls them, and the helpers that only a build has. */
+const helpers = {
+  ...own,
+  ...(Object.fromEntries(
+    Object.entries(shared).map(([name, run]) => [
+      name,
+      (...args: never[]) => (run as (...all: unknown[]) => unknown)(own.json, ...args),
+    ])
+  ) as { [Name in keyof typeof shared]: Unbound<(typeof shared)[Name]> }),
+}
 
 const kept = (text: string): unknown => helpers.decimals([parseFhirJson(`{ "value": ${text} }`)], 'value')[0]
 const of =
   (...items: unknown[]) =>
-  (): helpers.Items =>
+  (): own.Items =>
     items
 
 // `src/precompile/precompile.test.ts` compares compiled columns with the engine

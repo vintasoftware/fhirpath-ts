@@ -1,17 +1,7 @@
 import { withFrame } from '../engine/context.ts'
-import { booleanSingleton, wrapBoolean } from '../values/collection.ts'
 import { Temporal } from '../values/datetime.ts'
 import { SYSTEM_DATE, SYSTEM_DATETIME, SYSTEM_TIME, type TypedValue } from '../values/typed-value.ts'
 import { argAt, registerFunction } from './registry.ts'
-
-registerFunction('not', {
-  minArity: 0,
-  maxArity: 0,
-  evaluate: (_context, input) => {
-    const value = booleanSingleton(input)
-    return wrapBoolean(value === undefined ? undefined : !value)
-  },
-})
 
 registerFunction('trace', {
   minArity: 1,

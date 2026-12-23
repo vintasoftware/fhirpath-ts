@@ -32,7 +32,6 @@ import {
 import { evaluateInstanceSelector } from './instance-selector.ts'
 import { navigateIdentifier } from './navigation.ts'
 import { evaluateBinary, evaluateTypeOp, evaluateUnary } from './operators/index.ts'
-import { decidedByLeft } from './operators/logic.ts'
 import { resolveHostCall } from './type-matching.ts'
 
 function evaluateArgument(node: AstNode, context: EvaluationContext, _input: TypedValue[]): TypedValue[] {
@@ -135,16 +134,14 @@ export function evaluateNode(node: AstNode, context: EvaluationContext, input: T
       // Operator operands are separate chains; variables defined in one are not
       // visible in the other (locked by the official defineVariable tests). Being
       // independent, a suspended left operand also collects the right's requests.
+      const right = (): TypedValue[] => evaluateNode(node.right, scopeFor(context, node.right), input)
       let left: TypedValue[]
       try {
         left = evaluateNode(node.left, scopeFor(context, node.left), input)
       } catch (error) {
-        throw alsoCollecting(error, () => evaluateNode(node.right, scopeFor(context, node.right), input))
+        throw alsoCollecting(error, right)
       }
-      return (
-        decidedByLeft(node.operator, left) ??
-        evaluateBinary(context, node.operator, left, evaluateNode(node.right, scopeFor(context, node.right), input))
-      )
+      return evaluateBinary(context, node.operator, left, right)
     }
     case 'typeOp':
       return evaluateTypeOp(context, node.operator, evaluateNode(node.operand, context, input), node.type)

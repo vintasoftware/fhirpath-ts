@@ -4,7 +4,7 @@ import type { AstNode } from '../parser/ast.ts'
 import { singleton, wrapBoolean } from '../values/collection.ts'
 import { SYSTEM_INTEGER, SYSTEM_STRING, systemTypeOf, type TypedValue } from '../values/typed-value.ts'
 import type { NodeEvaluator } from './iteration.ts'
-import { argAt, type FhirPathFunction, registerFunction } from './registry.ts'
+import { type FhirPathFunction, registerFunction } from './registry.ts'
 
 /** Singleton String input; empty stays empty, anything else is a type error (spec "String Manipulation"). */
 function stringInput(name: string, input: TypedValue[]): string | undefined {
@@ -82,55 +82,6 @@ stringFunction('indexOf', { min: 1, max: 1 }, (value, [substring]) =>
 stringFunction('lastIndexOf', { min: 1, max: 1 }, (value, [substring]) =>
   substring === undefined ? [] : int(characterIndex(value, value.lastIndexOf(substring)))
 )
-
-registerFunction('substring', {
-  minArity: 1,
-  maxArity: 2,
-  evaluate: (context, input, args, evaluateNode) => {
-    const text = stringInput('substring', input)
-    if (text === undefined) {
-      return []
-    }
-    const value = characters(text)
-    const start = singleton(evaluateNode(argAt(args, 0), context, input), SYSTEM_INTEGER)
-    if (start === undefined || typeof start.value !== 'number') {
-      return []
-    }
-    if (start.value < 0 || start.value >= value.length) {
-      return []
-    }
-    if (args.length === 1) {
-      return str(value.slice(start.value).join(''))
-    }
-    const lengthCollection = evaluateNode(argAt(args, 1), context, input)
-    if (lengthCollection.length === 0) {
-      // An empty length means "to the end", like the one-argument form.
-      return str(value.slice(start.value).join(''))
-    }
-    const length = singleton(lengthCollection, SYSTEM_INTEGER)
-    /* v8 ignore next 3 -- singleton(SYSTEM_INTEGER) only returns integer items */
-    if (length === undefined || typeof length.value !== 'number') {
-      return []
-    }
-    return str(value.slice(start.value, start.value + Math.max(0, length.value)).join(''))
-  },
-})
-
-stringFunction('startsWith', { min: 1, max: 1 }, (value, [prefix]) =>
-  prefix === undefined ? [] : wrapBoolean(value.startsWith(prefix))
-)
-
-stringFunction('endsWith', { min: 1, max: 1 }, (value, [suffix]) =>
-  suffix === undefined ? [] : wrapBoolean(value.endsWith(suffix))
-)
-
-stringFunction('contains', { min: 1, max: 1 }, (value, [substring]) =>
-  substring === undefined ? [] : wrapBoolean(value.includes(substring))
-)
-
-stringFunction('upper', { min: 0, max: 0 }, value => str(value.toUpperCase()))
-
-stringFunction('lower', { min: 0, max: 0 }, value => str(value.toLowerCase()))
 
 stringFunction('replace', { min: 2, max: 2 }, (value, [pattern, substitution]) => {
   if (pattern === undefined || substitution === undefined) {
@@ -251,40 +202,13 @@ function jsSubstitution(substitution: string): string {
   })
 }
 
-stringFunction('length', { min: 0, max: 0 }, value => int(characters(value).length))
-
 stringFunction('toChars', { min: 0, max: 0 }, value =>
   characters(value).map(ch => ({ type: SYSTEM_STRING, value: ch }))
 )
 
-stringFunction('trim', { min: 0, max: 0 }, value => str(value.trim()))
-
 stringFunction('split', { min: 1, max: 1 }, (value, [separator]) =>
   separator === undefined ? [] : value.split(separator).map(part => ({ type: SYSTEM_STRING, value: part }))
 )
-
-// join() works on a collection of strings, not a singleton. An empty input
-// joins to empty rather than to an empty string.
-registerFunction('join', {
-  minArity: 0,
-  maxArity: 1,
-  evaluate: (context, input, args, evaluateNode) => {
-    if (input.length === 0) {
-      return []
-    }
-    const separator = args.length === 1 ? stringArgument('join', context, input, argAt(args, 0), evaluateNode) : ''
-    const parts: string[] = []
-    for (const item of input) {
-      if (systemTypeOf(item) !== SYSTEM_STRING) {
-        throw new FhirPathTypeError(`join() expects a collection of strings, found ${item.type}`)
-      }
-      if (item.value !== undefined) {
-        parts.push(item.value as string)
-      }
-    }
-    return str(parts.join(separator ?? ''))
-  },
-})
 
 const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 

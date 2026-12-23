@@ -5,10 +5,13 @@
  * `toQuantity()` gives a `SystemQuantity`. `plain()` turns both into what a
  * row holds, and a native host function receives.
  *
- * Each helper is the interpreter's function or operator: it takes the input or
- * the left operand, and the rest as functions, which it calls when the
- * interpreter evaluates them. It gives what the interpreter gives, and throws
- * the same error class. Messages name functions and counts, never a value. The
+ * Most functions and operators are the interpreter's own
+ * (`src/values/shared-functions.ts`), which read and build these values through
+ * `json`. The helpers here are the ones the interpreter writes for its items
+ * alone. Each takes the input or the left operand, and the rest as functions,
+ * which it calls when the interpreter evaluates them. It gives what the
+ * interpreter gives, and throws the same error class. Messages name functions
+ * and counts, never a value. The
  * compiler has already proved from the analyzer's types that a JSON value shows
  * what the helper reads of it, so nothing here reads a model.
  *
@@ -19,13 +22,12 @@ import { isResourceJson, noOwningResource } from '../fhir/element-origin.ts'
 import { Decimal } from '../values/decimal.ts'
 import { jsonEquals } from '../values/json-equality.ts'
 import { jsonValue } from '../values/json-numbers.ts'
+import type { Representation } from '../values/shared-functions.ts'
 import type { CompiledContext } from './runtime.ts'
 
 export type Items = readonly unknown[]
 /** An argument or a right operand. */
 export type Read = () => Items
-/** An argument that runs for each item. */
-type Each = (item: Items, index: number) => Items
 type Tri = boolean | undefined
 
 // Navigation
@@ -91,7 +93,7 @@ export const ofResourceType = (items: Items, type: string): Items =>
 
 /** `extension(url)` on complex values. */
 export function extension(items: Items, url: Read): Items {
-  const wanted = string('extension', url(), 'url argument')
+  const wanted = json.string(url(), 'extension() expects a String url argument')
   // Unlike navigation, the interpreter reads only an array here.
   const extended = items.filter(item => Array.isArray((item as { extension?: unknown } | null)?.extension))
   return wanted === undefined
@@ -161,56 +163,8 @@ function truth(items: Items): Tri {
   return value === undefined || typeof value === 'boolean' ? value : true
 }
 
-const boolean = (value: Tri): Items => (value === undefined ? [] : [value])
-
-/** The one item as a String. `expected` is the message for any other value. */
-function stringOr(items: Items, expected: string): string | undefined {
-  const value = singleton(items)
-  if (value !== undefined && typeof value !== 'string') {
-    throw new FhirPathTypeError(expected)
-  }
-  return value
-}
-
-const string = (name: string, items: Items, what: string): string | undefined =>
-  stringOr(items, `${name}() expects a String ${what}`)
-
-/** The one item as an Integer. */
-function integer(items: Items): number | undefined {
-  const value = singleton(items)
-  if (value !== undefined && typeof value !== 'number') {
-    throw new FhirPathRuntimeError('Expected a value of type System.Integer')
-  }
-  return value
-}
-
 /** The one Boolean of a criteria column: false when the result is empty. */
 export const criteria = (items: Items): Items => [truth(items) === true]
-
-// Logic
-
-/** A logic operator from its truth table. The right operand runs only when the left one does not decide the result. */
-function logic(table: (a: Tri, b: Tri) => Tri, left: Items, right: Read): Items {
-  const a = truth(left)
-  const result = table(a, true)
-  const decided = result === table(a, false) && result === table(a, undefined)
-  return boolean(decided ? result : table(a, truth(right())))
-}
-
-export const and = (left: Items, right: Read): Items =>
-  logic((a, b) => (a === false || b === false ? false : a === true && b === true ? true : undefined), left, right)
-export const or = (left: Items, right: Read): Items =>
-  logic((a, b) => (a === true || b === true ? true : a === false && b === false ? false : undefined), left, right)
-export const xor = (left: Items, right: Read): Items =>
-  logic((a, b) => (a === undefined || b === undefined ? undefined : a !== b), left, right)
-export const implies = (left: Items, right: Read): Items =>
-  logic((a, b) => (a === false ? true : a === true ? b : b === true ? true : undefined), left, right)
-
-function negated(value: Tri): Items {
-  return boolean(value === undefined ? undefined : !value)
-}
-
-export const not = (items: Items): Items => negated(truth(items))
 
 // Equality and order
 
@@ -241,42 +195,17 @@ function equals(left: Items, right: Items): Tri {
   return left.length === right.length && left.every((item, index) => same(item, right[index]))
 }
 
-export const equal = (left: Items, right: Read): Items => boolean(equals(left, right()))
-export const notEqual = (left: Items, right: Read): Items => negated(equals(left, right()))
-
-/** `in`: whether the single left item is among the right items. */
-export function isIn(left: Items, right: Read): Items {
-  const among = right()
-  if (left.length > 1) {
-    throw new FhirPathRuntimeError("The left operand of 'in' must have at most one item")
-  }
-  return left.length === 0 ? [] : [among.some(item => same(item, left[0]))]
+export function equal(left: Items, right: Read): Items {
+  const value = equals(left, right())
+  return value === undefined ? [] : [value]
 }
-
-/** `contains`: whether the single right item is among the left items. */
-export const has = (left: Items, right: Read): Items => isIn(right(), () => left)
-
-/** An ordering operator, from the sign of the comparison of two strings or two numbers. */
-function compare(left: Items, right: Read, test: (sign: number) => boolean): Items {
-  const other = right()
-  const a = singleton(left)
-  const b = singleton(other)
-  if (a === undefined || b === undefined) {
-    return []
-  }
-  const sign = compareDecimals(a, b) ?? ((a as string) < (b as string) ? -1 : (a as string) > (b as string) ? 1 : 0)
-  return [test(sign)]
+export function notEqual(left: Items, right: Read): Items {
+  const value = equals(left, right())
+  return value === undefined ? [] : [!value]
 }
-
-export const lt = (left: Items, right: Read): Items => compare(left, right, sign => sign < 0)
-export const gt = (left: Items, right: Read): Items => compare(left, right, sign => sign > 0)
-export const le = (left: Items, right: Read): Items => compare(left, right, sign => sign <= 0)
-export const ge = (left: Items, right: Read): Items => compare(left, right, sign => sign >= 0)
-
-// Collections
 
 /** Duplicate elimination with `=` semantics. */
-export function distinct(items: Items): Items {
+function distinct(items: Items): unknown[] {
   const out: unknown[] = []
   const seen = new Set<unknown>()
   for (const item of items) {
@@ -289,8 +218,38 @@ export function distinct(items: Items): Items {
   return out
 }
 
-/** The `|` operator and `union()`. */
-export const union = (left: Items, right: Read): Items => distinct([...left, ...right()])
+/** The values of compiled columns, as the shared functions read and build them. */
+export const json: Representation<unknown> = {
+  item: value => value,
+  boolean: truth,
+  string: (items, expected) => {
+    const value = singleton(items)
+    if (value !== undefined && typeof value !== 'string') {
+      throw new FhirPathTypeError(expected)
+    }
+    return value
+  },
+  integer: items => {
+    const value = singleton(items)
+    if (value !== undefined && typeof value !== 'number') {
+      throw new FhirPathRuntimeError('Expected a value of type System.Integer')
+    }
+    return value
+  },
+  // The compiler orders two strings or two numbers only.
+  compare: (left, right) => {
+    const a = singleton(left)
+    const b = singleton(right)
+    return a === undefined || b === undefined
+      ? undefined
+      : (compareDecimals(a, b) ?? ((a as string) < (b as string) ? -1 : (a as string) > (b as string) ? 1 : 0))
+  },
+  equals: same,
+  distinct,
+  forEach: (items, step) => items.forEach(step),
+}
+
+// Collections
 
 /** `first()` of a union, from the first item of each operand: nothing is compared, because the first item always stays. */
 export function firstOf(left: Items, right: Read): Items {
@@ -299,156 +258,22 @@ export function firstOf(left: Items, right: Read): Items {
 }
 
 export const combine = (items: Items, other: Read): Items => [...items, ...other()]
-export const first = (items: Items): Items => items.slice(0, 1)
-export const last = (items: Items): Items => items.slice(-1)
-export const tail = (items: Items): Items => items.slice(1)
-export const empty = (items: Items): Items => [items.length === 0]
-export const count = (items: Items): Items => [items.length]
-
-export function single(items: Items): Items {
-  if (items.length > 1) {
-    throw new FhirPathRuntimeError(`single() expects at most one item, found ${items.length}`)
-  }
-  return items
-}
 
 /** The indexer. */
 export function at(items: Items, index: Read): Items {
-  const item = items[integer(index()) ?? -1]
+  const item = items[json.integer(index()) ?? -1]
   return item === undefined ? [] : [item]
 }
 
-export function skip(items: Items, argument: Read): Items {
-  const size = integer(argument())
-  return size === undefined ? [] : items.slice(Math.max(size, 0))
-}
-
-export function take(items: Items, argument: Read): Items {
-  const size = integer(argument())
-  return size === undefined ? [] : items.slice(0, Math.max(size, 0))
-}
-
-// Iteration
-
-export const where = (items: Items, test: Each): Items =>
-  items.filter((item, index) => truth(test([item], index)) === true)
-
-export function select(items: Items, project: Each): Items {
-  const out: unknown[] = []
-  for (let index = 0; index < items.length; index++) {
-    for (const value of project([items[index]], index)) {
-      out.push(value)
-    }
-  }
-  return out
-}
-
-/**
- * `exists()`, also with criteria. The engine runs the criteria on every item, so
- * one that throws does so whatever the earlier items gave. It reads each result
- * as a Boolean before it goes to the next item, and only until one is true.
- */
-export function exists(items: Items, test?: Each): Items {
-  if (test === undefined) {
-    return [items.length > 0]
-  }
-  let found = false
-  items.forEach((item, index) => {
-    const result = test([item], index)
-    found = found || truth(result) === true
-  })
-  return [found]
-}
-
-/** `all(criteria)`; see `exists`. */
-export function all(items: Items, test: Each): Items {
-  let every = true
-  items.forEach((item, index) => {
-    const result = test([item], index)
-    every = every && truth(result) === true
-  })
-  return [every]
-}
-
-/** `iif()`: `$this` is the input, and only the chosen branch runs. */
-export function iif(
-  items: Items,
-  criterion: (focus: Items) => Items,
-  whenTrue: (focus: Items) => Items,
-  otherwise?: (focus: Items) => Items
-): Items {
-  if (items.length > 1) {
-    throw new FhirPathRuntimeError('iif() expects a collection with at most one item as input')
-  }
-  return truth(criterion(items)) === true ? whenTrue(items) : (otherwise?.(items) ?? [])
-}
-
 // Strings
-
-/** `&`: an empty operand reads as `''`. */
-export function concat(left: Items, right: Read): Items {
-  const other = right()
-  const expected = "Operator '&' expects strings"
-  return [(stringOr(left, expected) ?? '') + (stringOr(other, expected) ?? '')]
-}
 
 /** `+` between strings: an empty operand gives empty. */
 export function plus(left: Items, right: Read): Items {
   const other = right()
   const expected = "Operator '+' expects strings"
-  const a = stringOr(left, expected)
-  const b = stringOr(other, expected)
+  const a = json.string(left, expected)
+  const b = json.string(other, expected)
   return a === undefined || b === undefined ? [] : [a + b]
-}
-
-/** A function of one String: an empty input gives empty. */
-function onString(name: string, items: Items, body: (value: string) => unknown): Items {
-  const value = string(name, items, 'input')
-  return value === undefined ? [] : [body(value)]
-}
-
-/** A function of one String and one String argument: either one empty gives empty. */
-function onStrings(name: string, items: Items, argument: Read, body: (a: string, b: string) => unknown): Items {
-  const value = string(name, items, 'input')
-  const other = value === undefined ? undefined : string(name, argument(), 'argument')
-  return value === undefined || other === undefined ? [] : [body(value, other)]
-}
-
-export const lower = (items: Items): Items => onString('lower', items, value => value.toLowerCase())
-export const upper = (items: Items): Items => onString('upper', items, value => value.toUpperCase())
-export const trim = (items: Items): Items => onString('trim', items, value => value.trim())
-/** Characters are Unicode scalar values, so a surrogate pair is one. */
-export const length = (items: Items): Items => onString('length', items, value => Array.from(value).length)
-export const startsWith = (items: Items, prefix: Read): Items =>
-  onStrings('startsWith', items, prefix, (value, other) => value.startsWith(other))
-export const endsWith = (items: Items, suffix: Read): Items =>
-  onStrings('endsWith', items, suffix, (value, other) => value.endsWith(other))
-export const contains = (items: Items, part: Read): Items =>
-  onStrings('contains', items, part, (value, other) => value.includes(other))
-
-export function substring(items: Items, start: Read, size?: Read): Items {
-  const text = string('substring', items, 'input')
-  if (text === undefined) {
-    return []
-  }
-  const characters = Array.from(text)
-  const from = integer(start())
-  if (from === undefined || from < 0 || from >= characters.length) {
-    return []
-  }
-  const taken = size === undefined ? undefined : integer(size())
-  return [characters.slice(from, taken === undefined ? undefined : from + Math.max(0, taken)).join('')]
-}
-
-export function join(items: Items, separator?: Read): Items {
-  if (items.length === 0) {
-    return []
-  }
-  const glue = separator === undefined ? undefined : string('join', separator(), 'argument')
-  if (items.some(item => typeof item !== 'string')) {
-    throw new FhirPathTypeError('join() expects a collection of strings')
-  }
-  return [items.join(glue ?? '')]
 }
 
 /** `toString()`. A number prints as a `Decimal` does, in plain digits. */
