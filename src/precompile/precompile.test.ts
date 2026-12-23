@@ -760,6 +760,9 @@ describe('precompiled columns give the engine result', () => {
     'name.family.shout().substring(1)',
     'name.first().family.substring(telecom.rank.between(1, 2))',
     'name.family.shout() in name.family',
+    // Both operands throw, and the left one runs first.
+    "name.single().family contains name.iif(true, 'Shaw')",
+    "name.iif(true, 'Shaw') in name.single().family",
     "name.family.shout() < 'B'",
     'name.family.shout() and true',
     'name.family.shout().not()',

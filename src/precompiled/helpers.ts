@@ -329,6 +329,11 @@ export function isIn(left: Items, right: Items, same: Same = jsonEquals): Tri {
   return right.some(other => same(other, item))
 }
 
+/** `contains`: whether the single right item is among the left items. */
+export function has(left: Items, right: Items, same: Same = jsonEquals): Tri {
+  return isIn(right, left, same)
+}
+
 /** The sign of a comparison between two values. The compiler passes `orderDecimal` where an operand is a decimal. */
 type Order = (a: unknown, b: unknown) => number
 

@@ -560,10 +560,15 @@ class Compiler {
         if (!all(kind => PLAIN.has(kind) || kind === 'Complex')) {
           return refuse()
         }
-        const [item, among] = operator === 'in' ? [left, right] : [right, left]
-        const [itemNode, amongNode] = operator === 'in' ? [node.left, node.right] : [node.right, node.left]
-        const same = this.comparer('sameDecimal', kinds)
-        return { tri: this.invoke('isIn', this.items(item, itemNode), this.items(among, amongNode), same) }
+        // Each helper takes the operands as they are written. The engine runs the left one first, and either can throw.
+        return {
+          tri: this.invoke(
+            operator === 'in' ? 'isIn' : 'has',
+            this.items(left, node.left),
+            this.items(right, node.right),
+            this.comparer('sameDecimal', kinds)
+          ),
+        }
       }
       default:
         return refuse()
