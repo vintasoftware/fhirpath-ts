@@ -256,6 +256,20 @@ class Compiler {
     return items(value, node.span)
   }
 
+  /** The value for a rule that reads at most its first item. A union has this form even when its items cannot be compared. */
+  private head(value: Value, node: AstNode): string {
+    return value.first ?? this.items(value, node)
+  }
+
+  /**
+   * An empty collection that the types prove, whatever the focus holds. The
+   * focus still runs, because it may throw, as `single()` does, or bind a
+   * `defineVariable()` name.
+   */
+  private nothing(focus: Value, node: AstNode): Value {
+    return { items: `(${this.head(focus, node)}, [])` }
+  }
+
   private tri(value: Value, node: AstNode): string {
     if (value.bool !== undefined) {
       return value.bool
@@ -316,7 +330,10 @@ class Compiler {
             this.compile(right, this.identifier(element, before), frame, scope)
           )
         }
-        return this.compile(right, this.compile(left, focus, frame, scope), frame, scope)
+        const input = this.compile(left, focus, frame, scope)
+        const value = this.compile(right, input, frame, scope)
+        // `$this` and `$index` do not read what is before the dot, which still runs.
+        return right.kind === 'special' ? { items: `(${this.head(input, left)}, ${this.items(value, right)})` } : value
       }
       case 'indexer': {
         if (node.index.kind !== 'number' || node.index.isDecimal || node.index.isLong === true) {
@@ -370,7 +387,7 @@ class Compiler {
       throw new Unsupported(`'${node.name}' read from a value whose type is unknown`, node.span)
     }
     if (types.length === 0) {
-      return { items: '[]' }
+      return this.nothing(focus, node)
     }
     if (types.every(type => type === 'System.Quantity')) {
       if (node.name === 'value') {
@@ -506,8 +523,7 @@ class Compiler {
       }
       case '|': {
         // `first()` of a union is the first operand's first item, or else the second's: nothing is compared.
-        const head = (value: Value, operand: AstNode): string => value.first ?? this.items(value, operand)
-        const first = `${this.unit.helper('firstOf')}(${head(left, node.left)}, ${head(right, node.right)})`
+        const first = `${this.unit.helper('firstOf')}(${this.head(left, node.left)}, ${this.head(right, node.right)})`
         if (all(kind => PLAIN.has(kind) || kind === 'Complex' || kind === 'Empty')) {
           const same = this.comparer('sameDecimal', kinds)
           return {
@@ -841,7 +857,7 @@ class Compiler {
       return focus
     }
     if (matching.length === 0) {
-      return { items: '[]' }
+      return this.nothing(focus, node)
     }
     // `resourceType` in JSON tells a resource from any other value, except from one
     // with an element of that name: R4's `ExampleScenario.instance`.
@@ -903,7 +919,7 @@ class Compiler {
     if (keys === undefined || this.storesOther(types, left.name, keys)) {
       return undefined
     }
-    return keys.length === 0 ? { items: '[]' } : { items: this.read(focus, left.name, keys, left, call) }
+    return keys.length === 0 ? this.nothing(focus, left) : { items: this.read(focus, left.name, keys, left, call) }
   }
 
   /**
