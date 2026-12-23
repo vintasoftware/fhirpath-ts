@@ -104,7 +104,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   declared as `string` is now a `FHIR.string`, so write `ofType(string)` for
   `ofType(System.String)`, or declare `System.String`. Per-call `envTypes` and
   `varTypes` now merge with the engine's by name, as documented, where they
-  replaced them. `toTyped()` also refuses a value that is not of the type, such
+  replaced them. In `project()` and `from()` of a DTO or view, the engine's and
+  the class's declarations of a name win over the call's `envTypes`, because the
+  columns were typed from them. `toTyped()` also refuses a value that is not of the type, such
   as a string typed as `HumanName` or `date`
   ([#173](https://github.com/vintasoftware/fhirpath-ts/issues/173)). See
   [Type context declarations](docs/api.md#type-context-declarations).

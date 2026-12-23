@@ -1,5 +1,6 @@
 import { FhirPathTypeError } from '../errors.ts'
 import type { ModelProvider } from '../model/provider.ts'
+import { Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
 import { fitDeclaration, holdsSystemType, type ValueDeclaration } from '../values/declared-value.ts'
 import { CALENDAR_DURATION_UNITS } from '../values/quantity.ts'
@@ -112,7 +113,10 @@ export function declaredItems(
       return undefined
     }
     for (const type of primitives) {
-      const typed = systemTypeOfName(type) === system ? { type, value } : jsonAsType(value, type, model)
+      const target = systemTypeOfName(type) as string
+      // A computed date fits a dateTime, as its text does.
+      const json = value instanceof Temporal && PARSED_TYPES.has(target) ? value.toString() : value
+      const typed = target === system ? { type, value } : jsonAsType(json, type, model)
       if (typed !== undefined) {
         return typed
       }

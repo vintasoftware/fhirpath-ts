@@ -117,7 +117,11 @@ when only some do, its cardinality is unknown. The precompiler refuses an
 element of such a mix ([Precompiled DTOs](#precompiled-dtos)).
 
 Normalize host declaration names through `src/typed/context-maps.ts`. Per-call
-declarations override engine defaults, matching runtime option merging.
+declarations override engine defaults, matching runtime option merging. A DTO is
+the exception: in `project()` and `from()` the engine's declaration of a name
+wins over the call's, and a value that does not fit it throws, because the
+columns were typed when the class was defined
+(`DtoDefinition.columnEnvTypes`).
 Infer literal `env` values before applying `envTypes`; explicit declarations
 remain the override for widened values and Reference targets.
 
@@ -515,7 +519,9 @@ together:
   with later calls.
 - A body's declaration types what the body reads, its own values and its
   caller's (`declaredTable`), because the checkers and TypeScript infer the body
-  from it. `walkExpressionFunction` lays a column's declarations the same way,
+  from it. They do not type `%context`, `%resource`, or `%rootResource` that the
+  evaluation binds (`EvaluationContext.seeded`), only a host's value of that
+  name. `walkExpressionFunction` lays a column's declarations the same way,
   except for a name that neither the class nor the caller binds, which stays
   undefined.
 - `DtoDefinition.columnEnvTypes` holds every declaration a column's type was
@@ -1008,8 +1014,10 @@ Each cache rests on one rule:
   differs. `engine defaults` in `src/api/engine.test.ts` pins this.
 - `merged()` copies a call's `env` and `envTypes` as the defaults are copied, so
   the items of one `filter()` share a table. `envCollection` keeps the collection
-  of a frozen array, so a call that adds a name does not convert a large default
-  again.
+  of an array `copyEnv` made (`isCopiedArray`), so a call that adds a name does
+  not convert a large default again. Never key it by a caller's own array, frozen
+  or not: its objects can change, and the next call may be about another patient.
+  `brandTyped` returns a new array for the same reason.
 - `planFixedColumns` in `src/api/project.ts` plans every column of a DTO once
   and reuses it across projections. `columnShaper` in `src/api/column-shape.ts`
   copies `choices` and `enum` when it plans a column, so both runtimes copy

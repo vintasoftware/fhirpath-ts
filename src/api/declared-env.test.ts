@@ -188,6 +188,60 @@ describe('a declared env value', () => {
     expect(read()).toEqual(['System.String'])
   })
 
+  it("keeps nothing of a caller's array for the next call", () => {
+    const types = { codes: { type: 'code', collection: true } } as const
+    const engine = new FhirPathEngine({ model: r4Model, env: { codes: ['a'] }, envTypes: types })
+    const none = Object.freeze([])
+    const doses = Object.freeze([{ value: 1, unit: 'mg' }])
+    const read = { env: { none, doses }, envTypes: { doses: { type: 'System.Quantity', collection: true } } } as const
+    const evaluate = (expression: string) => engine.evaluateTyped(expression, undefined, read as EvaluateOptions)
+    evaluate('%none').push(...r4.evaluateTyped("'one patient'"))
+    expect(evaluate('%none')).toEqual([])
+    // The host's own copy of the result, not the engine's list.
+    evaluate('%codes').length = 0
+    engine.evaluateTyped('%codes').length = 0
+    expect(engine.evaluate('%codes')).toEqual(['a'])
+    expect(engine.evaluate('%codes', undefined, { env: { other: 1 } })).toEqual(['a'])
+    expect(evaluate("%doses > 5 'mg'").map(({ value }) => value)).toEqual([false])
+    ;(doses[0] as { value: number }).value = 10
+    expect(evaluate("%doses > 5 'mg'").map(({ value }) => value)).toEqual([true])
+  })
+
+  it("types a caller's value once for all the calls of a column", () => {
+    const codes = Array.from({ length: 2000 }, (_, index) => `code-${index}`)
+    class Coded extends r4.defineDto('Observation', { callerEnv: { codes: { type: 'code', collection: true } } }) {
+      leading = this.column('%codes.first()')
+    }
+    const engine = r4.register(Coded)
+    // Each read gives the same item, so nothing converted the list again.
+    const items = engine.evaluateTyped('(1 | 2 | 3).select(%resource.leading())', observation, {
+      env: { codes },
+    })
+    expect(items).toHaveLength(3)
+    expect(items.every(item => item === items[0])).toBe(true)
+  })
+
+  it("does not type the input's %context, %resource, or %rootResource by a body's declaration", () => {
+    const declaring = new FhirPathEngine({
+      model: r4Model,
+      envTypes: { resource: { type: 'QuestionnaireResponse' } },
+    })
+    class Named extends declaring.defineDto('HumanName') {
+      owner = this.column('%resource.id')
+    }
+    class Supplied extends declaring.defineDto('Patient', { callerEnv: { context: { type: 'Observation' } } }) {
+      about = this.column('%context.id')
+    }
+    const engine = declaring.register(Named, Supplied)
+    const input = { ...patient, name: [{ family: 'Doe' }] }
+    expect(engine.evaluate('name.owner() | about()', input)).toEqual(['p1'])
+    const about = { ...observation, id: 'o1' }
+    expect(engine.evaluate('about()', input, { env: { context: about } })).toEqual(['o1'])
+    expect(() => engine.evaluate('about()', input, { env: { context: patient } })).toThrow(
+      'The env value %context does not fit its declared type Observation'
+    )
+  })
+
   it('keeps a typed value of a declared type or a subtype, with its ancestry', () => {
     const [code] = r4.evaluateTyped('status', observation)
     const options = { env: { x: [code] }, envTypes: { x: { type: 'string' } } } as never
@@ -199,6 +253,7 @@ describe('a declared env value', () => {
     ['name.count()', 'integer'],
     ['name.count()', 'System.Decimal'],
     ['@2020-01-31', 'date'],
+    ['@2020-01-31', 'dateTime'],
   ] as const)('types a computed System value as JSON of it: %s as %s', (expression, type) => {
     const x = r4.evaluateTyped(expression, { ...patient, name: [{ family: 'Doe' }] })
     const [typed] = r4.evaluateTyped('%x', undefined, { env: { x }, envTypes: { x: { type } } })

@@ -13,6 +13,7 @@ import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { terminologyServiceValue } from '../terminology/provider.ts'
 import type { ValueDeclaration } from '../values/declared-value.ts'
+import { isCopiedArray } from '../values/json-numbers.ts'
 import { SYSTEM_STRING, toCollection, type TypedValue } from '../values/typed-value.ts'
 import type { AsyncServices } from './async.ts'
 import { BUILTIN_CONSTANTS, builtInConstant } from './built-in-constants.ts'
@@ -257,18 +258,23 @@ export function recordTable<Value>(record: Readonly<Record<string, Value>>): Nam
   return { has, get: name => (has(name) ? record[name] : undefined) }
 }
 
-/** `env` with each declared name typed when it is read. A name `env` does not bind stays unbound. */
+/** `env` with each declared name typed when it is first read. A name `env` does not bind stays unbound. */
 export function declaredTable(
   env: NameTable<TypedValue[]>,
   types: EnvDeclarations,
   model: ModelProvider | undefined
 ): NameTable<TypedValue[]> {
+  const typed = new Map<string, TypedValue[]>()
   return {
     has: name => env.has(name),
     get: name => {
-      const items = env.get(name)
       const declaration = types[name]
-      return items === undefined || declaration === undefined ? items : declaredItems(name, items, declaration, model)
+      let items = typed.get(name) ?? env.get(name)
+      if (items !== undefined && declaration !== undefined && !typed.has(name)) {
+        items = declaredItems(name, items, declaration, model)
+        typed.set(name, items)
+      }
+      return items
     },
   }
 }
@@ -301,8 +307,13 @@ export interface EvaluationContext {
    * `%rootResource` does not move it.
    */
   pathAnchors: ReadonlySet<TypedValue>
-  /** Environment variables by name (without the `%`). Values are collections. */
+  /** The host's environment variables by name (without the `%`). Values are collections. */
   env: NameTable<TypedValue[]>
+  /**
+   * The environment variables the evaluation binds itself, which `env` overrides.
+   * A function body's declarations type the host's values only.
+   */
+  seeded: NameTable<TypedValue[]>
   model: ModelProvider | undefined
   /** Fixed evaluation clock so now()/today()/timeOfDay() are stable within one evaluation. */
   now: Date
@@ -423,9 +434,9 @@ interface BoundArray {
 }
 
 /**
- * The last collection made of each frozen array. An engine's and a DTO's `env`
- * hold such arrays, which may be large, and each call that adds a name of its
- * own binds them again.
+ * The last collection made of each array `copyEnv` made. An engine's and a DTO's
+ * `env` hold such arrays, which may be large, and each call that adds a name of
+ * its own binds them again.
  */
 const boundArrays = new WeakMap<object, BoundArray>()
 
@@ -440,7 +451,7 @@ export function envCollection(
   declaration?: ValueDeclaration,
   model?: ModelProvider
 ): TypedValue[] {
-  const fixed = Array.isArray(value) && Object.isFrozen(value) && Object.isFrozen(declaration) ? value : undefined
+  const fixed = isCopiedArray(value) && Object.isFrozen(declaration) ? value : undefined
   const known = fixed && boundArrays.get(fixed)
   if (known !== undefined && known.declaration === declaration && known.model === model) {
     return known.collection
@@ -516,7 +527,7 @@ function ignoreTrace(): void {}
 export function contextOver(settings: ContextSettings): EvaluationContext {
   const resources = contextResources(settings.root)
   const seeded = new SeededEnv(settings.root, resources.owner)
-  const env = overlaid(overlaid(seeded, settings.tables.env()), settings.extraEnv)
+  const env = overlaid(settings.tables.env(), settings.extraEnv)
   if (settings.async?.terminology !== undefined) {
     if (env.has('terminologies'))
       throw new FhirPathTypeError('Cannot override %terminologies when a terminology provider is configured')
@@ -527,6 +538,7 @@ export function contextOver(settings: ContextSettings): EvaluationContext {
     pathAnchors: resources.anchors,
     async: settings.async,
     env,
+    seeded,
     model: settings.model,
     now: settings.now ?? new Date(),
     trace: settings.trace ?? ignoreTrace,
@@ -723,7 +735,7 @@ export function childNodes(node: AstNode): readonly AstNode[] {
 
 /** The value bound to `%name`, or undefined when nothing binds it. */
 export function lookupEnvironmentVariable(context: EvaluationContext, name: string): TypedValue[] | undefined {
-  return context.variables.get(name) ?? context.env.get(name)
+  return context.variables.get(name) ?? context.env.get(name) ?? context.seeded.get(name)
 }
 
 /** Resolve `%name`; referencing an undefined environment variable is an error (spec "Environment variables"). */
