@@ -2511,7 +2511,7 @@ describe('classes the compiler refuses', () => {
 
   // A called column starts with no variables, also when its own DTO projects; the checker reports the call.
   const varRead = (name: string, variable: string): string =>
-    `the checker reports: Column '${name}()' reads %${variable}, which is undefined where the column runs as a function`
+    `the checker reports: Column '${name}()' reads %${variable} from its caller's env; the variable '${variable}' does not reach a column that runs as a function`
   const undefinedVariable = (name: string): object => ({ message: `Undefined environment variable %${name}` })
   it('a call to a column that reads a var of its DTO', () => {
     const engine = new FhirPathEngine({ model: r4Model })

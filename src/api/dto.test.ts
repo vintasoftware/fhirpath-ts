@@ -1698,7 +1698,7 @@ describe('analyzeDto', () => {
       [
         'combined',
         'unknown-variable',
-        "Column 'prefixed()' reads %st, which is undefined where the column runs as a function",
+        "Column 'prefixed()' reads %st from its caller's env; the variable 'st' does not reach a column that runs as a function",
         'prefixed()',
       ],
     ])
@@ -2042,7 +2042,10 @@ describe('analyzeDto', () => {
       ['typo', 'Undefined environment variable %regoin'],
     ])
     expect(analyzeDto(Row).map(f => [f.member, f.message])).toEqual([
-      ['label', "Column 'label()' reads %st, which is undefined where the column runs as a function"],
+      [
+        'label',
+        "Column 'label()' reads %st from its caller's env; the variable 'st' does not reach a column that runs as a function",
+      ],
     ])
     // A caller that is an expression, not a class, gets the same report with the call's own fix.
     expect(
@@ -2078,7 +2081,8 @@ describe('analyzeDto', () => {
     class Row extends engine.register(Status).defineView('Observation') {
       shown = this.column('status()')
     }
-    const message = "Column 'status()' reads %ev, which is undefined where the column runs as a function"
+    const message =
+      "Column 'status()' reads %ev from its caller's env; the variable 'ev' does not reach a column that runs as a function"
     expect(analyzeDto(Status).map(f => [f.member, f.message])).toEqual([['viaCall', message]])
     expect(analyzeDto(Row).map(f => [f.member, f.message])).toEqual([['shown', message]])
     // Strict evaluation reports the call before it evaluates.
@@ -2105,8 +2109,14 @@ describe('analyzeDto', () => {
     }
     expect(analyzeDto(Inner)).toEqual([])
     expect(analyzeDto(Row).map(f => [f.member, f.message])).toEqual([
-      ['declared', "Column 'declared()' reads %pv, which is undefined where the column runs as a function"],
-      ['viaFunction', "Column 'viaFunction()' reads %dv, which is undefined where the column runs as a function"],
+      [
+        'declared',
+        "Column 'declared()' reads %pv from its caller's env; the variable 'pv' does not reach a column that runs as a function",
+      ],
+      [
+        'viaFunction',
+        "Column 'viaFunction()' reads %dv from its caller's env; the variable 'dv' does not reach a column that runs as a function",
+      ],
     ])
     expect(Inner.from(weighed, { vars: { pv: "'x'" } })).toMatchObject({ declared: 'x', viaFunction: 'final' })
     expect(() => Row.from(weighed, { vars: { pv: "'x'" } })).toThrow('Undefined environment variable %pv')
@@ -2374,7 +2384,7 @@ describe('analyzeDto', () => {
       ['name', 'unknown-element'],
       ['other', 'unknown-variable'],
     ])
-    // @ts-expect-error A DTO's env and vars come from its engine; a caller declares names in `variables`.
+    // @ts-expect-error A DTO's env comes from its engine; a caller declares names in `variables`.
     analyzeDto(Row, { env: { subject: { resourceType: 'Patient' } } })
     // A spread of evaluation options, or an AnalyzeOptions value, still compiles; its env is not read.
     const patientJson = { resourceType: 'Patient' }
@@ -2385,7 +2395,7 @@ describe('analyzeDto', () => {
       expect(analyzeEngineDtos(r4, options)).toEqual([])
     }
     // @ts-expect-error The sweep takes the same options.
-    analyzeEngineDtos(r4, { vars: {} })
+    analyzeEngineDtos(r4, { env: {} })
   })
 
   it('analyzes a compiled var by its source, and only declares a pre-bound one', () => {

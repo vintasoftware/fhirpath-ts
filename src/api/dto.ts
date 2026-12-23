@@ -1399,11 +1399,7 @@ export function dtoCallOptions(
   if (env !== undefined) {
     merged.env = mergeEnvKeys(options?.env, env)
   }
-  // A declared name the call does not supply stays unbound, so strict evaluation reports it.
-  const bound = normalizeEnvKeys(merged.env)
-  merged.envTypes = Object.fromEntries(
-    Object.entries(dtoEnvTypes(definition, options?.envTypes)).filter(([name]) => Object.hasOwn(bound, name))
-  ) as FhirpathTypeDeclarations
+  merged.envTypes = dtoEnvTypes(definition, options?.envTypes) as FhirpathTypeDeclarations
   if (vars !== undefined) {
     // DTO vars keep their declaration order; a caller var adds only names the DTO leaves free.
     merged.vars = { ...normalizeEnvKeys(vars), ...withoutNames(options?.vars, vars) }
@@ -1449,8 +1445,8 @@ export function orderedVars(
 
 /**
  * The `%name`s an expression needs from the variables, itself or in a function
- * it calls. A function's own `env` gives its body a value for a name, which a var
- * bound first would hide. A called DTO column sees no variable.
+ * it calls. A function's body reads the names of the function's own `env` from
+ * there, and a called DTO column sees no variable.
  */
 function variablesRead(
   expression: AnyExpression,

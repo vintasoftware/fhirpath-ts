@@ -27,17 +27,15 @@ const patient: Patient = { resourceType: 'Patient', gender: 'female' }
 type Rule =
   /** The name is bound, and the column reads this value. */
   | { reads: string }
-  /**
-   * The name is unbound, and the checker reports it this way. A second entry is
-   * the report on the calling expression, where it differs from the one on the calling class.
-   */
+  /** The name is unbound, and the checkers report it these ways. */
   | { unbound: readonly Unbound[] }
-  /** The cell cannot exist, or the documentation does not settle it. */
+  /** The cell cannot exist. */
   | { skip: string }
 
 /**
- * - `var`, `callerEnv`, `row`: reported at the call, by what the name is to the column's class.
- * - `unknown`: reported on the column's class, and not at the call.
+ * - `var`: reported at the call. A variable of the column's class or of the caller has the name.
+ * - `callerEnv`, `row`: reported at the call, by what the name is to the column's class.
+ * - `unknown`: reported on the column's class.
  * - `unsupplied`: the class declares the name with `callerEnv`, so the static
  *   checker trusts the projection to pass it, and only an evaluation finds that it did not.
  */
@@ -49,7 +47,7 @@ const skip = (reason: string): Rule => ({ skip: reason })
 
 /** Everything around a column that reads a name: who binds it, and how the column is called. */
 interface Setup {
-  engine?: Pick<EvaluateOptions, 'env' | 'vars' | 'varTypes'>
+  engine?: Pick<EvaluateOptions, 'env' | 'envTypes' | 'vars' | 'varTypes'>
   /** The options of the column's own class. */
   dto?: DtoOptions
   /** The options of the class that calls the column. */
@@ -80,13 +78,6 @@ interface Kind {
   /** An expression calls another class's column, which calls the column, with no `env`. */
   chain: Rule
 }
-
-/**
- * `analyzeDto` reports an unbound name that the column's class does not bind
- * where the column reads it directly. The documentation does not say who
- * reports one that an engine function reads for the column.
- */
-const readByFunction = skip('the documentation does not say who reports an unknown name an engine function reads')
 
 const overridesEnv = skip('FHIRPath refuses a variable that overrides an env value, so the call itself is an error')
 const overridesRowEnv = skip("a projection whose env names one of the DTO's vars fails on every row")
@@ -170,24 +161,45 @@ const KINDS: readonly Kind[] = [
     chain: unbound('var'),
   },
   {
+    // A declaration without a value is a promise to the static checkers, which do not see the calls.
+    kind: "a name of the engine's varTypes that nothing binds",
+    setup: name => ({ engine: { varTypes: { [name]: { type: 'string' } } } }),
+    own: unbound('unsupplied'),
+    sibling: unbound('var'),
+    otherClass: unbound('var'),
+    call: unbound('var'),
+    callWithEnv: reads('call'),
+    chain: unbound('var'),
+  },
+  {
+    kind: "a name of the engine's envTypes that nothing binds",
+    setup: name => ({ engine: { envTypes: { [name]: { type: 'string' } } } }),
+    own: unbound('unsupplied'),
+    sibling: unbound('unsupplied'),
+    otherClass: unbound('unsupplied'),
+    call: unbound('unsupplied'),
+    callWithEnv: reads('call'),
+    chain: unbound('unsupplied'),
+  },
+  {
     kind: 'a per-call var',
     setup: name => ({ call: { vars: { [name]: "'call'" } } }),
     own: reads('call'),
-    sibling: unbound('unknown'),
-    otherClass: unbound('unknown'),
-    call: unbound('unknown'),
+    sibling: unbound('var'),
+    otherClass: unbound('var'),
+    call: unbound('var'),
     callWithEnv: reads('call'),
-    chain: unbound('unknown'),
+    chain: unbound('var'),
   },
   {
     kind: 'a per-call var with a per-call varTypes declaration',
     setup: name => ({ call: { vars: { [name]: "'call'" }, varTypes: { [name]: { type: 'string' } } } }),
     own: reads('call'),
-    sibling: unbound('unknown'),
-    otherClass: unbound('unknown'),
-    call: unbound('unknown'),
+    sibling: unbound('var'),
+    otherClass: unbound('var'),
+    call: unbound('var'),
     callWithEnv: reads('call'),
-    chain: unbound('unknown'),
+    chain: unbound('var'),
   },
   {
     kind: "a value of the DTO's env",
@@ -303,21 +315,20 @@ const KINDS: readonly Kind[] = [
     setup: name => ({ dto: { callerEnv: [name] }, callingClass: { vars: { [name]: "'caller'" } } }),
     own: unbound('unsupplied'),
     sibling: unbound('unsupplied'),
-    otherClass: unbound('callerEnv'),
+    otherClass: unbound('var'),
     call: unbound('callerEnv'),
     callWithEnv: reads('call'),
-    // To the calling class the name is its own var, which a call to its column does not bind.
-    chain: unbound('callerEnv', 'var'),
+    chain: unbound('var'),
   },
   {
     kind: "a callerEnv name only the calling expression's defineVariable() binds",
     setup: name => ({ dto: { callerEnv: [name] }, before: `defineVariable('${name}', 'caller')` }),
     own: unbound('unsupplied'),
     sibling: skip('the calling column shares the callerEnv, so its defineVariable() overrides an env value'),
-    otherClass: unbound('callerEnv'),
-    call: unbound('callerEnv'),
+    otherClass: unbound('var'),
+    call: unbound('var'),
     callWithEnv: overridesEnv,
-    chain: unbound('callerEnv'),
+    chain: unbound('var'),
   },
   {
     kind: 'a per-call env name',
@@ -365,21 +376,21 @@ const KINDS: readonly Kind[] = [
     kind: "a name only the calling expression's defineVariable() binds",
     setup: name => ({ before: `defineVariable('${name}', 'caller')` }),
     own: unbound('unknown'),
-    sibling: unbound('unknown'),
-    otherClass: unbound('unknown'),
-    call: unbound('unknown'),
+    sibling: unbound('unknown', 'var'),
+    otherClass: unbound('unknown', 'var'),
+    call: unbound('unknown', 'var'),
     callWithEnv: overridesEnv,
-    chain: unbound('unknown'),
+    chain: unbound('unknown', 'var'),
   },
   {
     kind: "a name only the calling class's vars bind",
     setup: name => ({ callingClass: { vars: { [name]: "'caller'" } } }),
     own: unbound('unknown'),
     sibling: unbound('unknown'),
-    otherClass: unbound('unknown'),
+    otherClass: unbound('unknown', 'var'),
     call: unbound('unknown'),
     callWithEnv: reads('call'),
-    chain: unbound('unknown'),
+    chain: unbound('unknown', 'var'),
   },
   {
     kind: "a name the column's own defineVariable() binds",
@@ -466,12 +477,6 @@ const CASES: readonly Case[] = KINDS.flatMap((kind, index) =>
     }
   })
 )
-
-/** The rule of a cell, where the documentation gives one. */
-function ruleOf(cell: Case, route: Route): Rule {
-  const rule = route.rule(cell.kind)
-  return 'unbound' in rule && rule.unbound.includes('unknown') && cell.reach !== 'directly' ? readByFunction : rule
-}
 
 /** The calling expression: `call`, after what the kind evaluates before it. */
 function calling({ setup }: Case, call: string): string {
@@ -668,13 +673,13 @@ function expected(rule: Exclude<Rule, { skip: string }>): Outcome {
 function classified(message: string, name: string): string {
   const texts: Record<string, string> = {
     unknown: `Undefined environment variable %${name}`,
-    var: `reads %${name}, which is undefined where the column runs as a function`,
+    var: `reads %${name} from its caller's env; the variable '${name}' does not reach a column that runs as a function`,
     callerEnv:
       `reads %${name} from its caller's env, which does not declare it; declare '${name}' in the calling class's ` +
       "callerEnv or env, or pass it in the call's env",
     row: `reads %${name}, which a projection row binds; outside a projection, pass '${name}' in the call's env`,
   }
-  const body = message.replace(/^Column '\w+\(\)' /, '')
+  const body = message.replace(/^(Column '\w+\(\)' |In '\w+\(\)', )/, '')
   return Object.keys(texts).find(kind => texts[kind] === body) ?? message
 }
 
@@ -699,13 +704,14 @@ function outcome(run: () => unknown, name: string): string {
 /** What `analyzeExpression` reports on the calling expression, given what the evaluation is given. */
 function reportsOnExpression({ engine }: Classes, cell: Case, { expression, options }: Route): AnalyzerDiagnostic[] {
   if (expression === undefined) return []
-  const { functions, env, vars, varTypes } = engine.defaults
+  const { functions, env, envTypes, vars, varTypes } = engine.defaults
   const passed = options(cell)
   return analyzeExpression(expression.of(cell), {
     model: r4Model,
     inputType: expression.input,
     functions: { ...functions },
     env: { ...env, ...passed.env },
+    envTypes: { ...envTypes },
     vars: { ...vars, ...passed.vars },
     varTypes: { ...varTypes, ...passed.varTypes },
   })
@@ -715,16 +721,15 @@ function observed(cell: Case, route: Route, form: Form): Outcome {
   const { name } = cell
   const classes = classesOf(cell, form)
   const passed = route.options(cell)
-  // `analyzeDto` takes the env names a call passes as declarations. A row of the
-  // class also reads the call's vars; a called column does not, so they are declared for that route only.
-  const declared: Record<string, DeclaredVariable> = Object.fromEntries(
-    [
-      ...Object.keys(passed.env ?? {}),
-      ...(route.callingMember === undefined && route.expression === undefined ? Object.keys(passed.vars ?? {}) : []),
-    ].map(key => [key, {}])
-  )
+  // `analyzeDto` takes the env names a call passes as declarations, and its vars as they are.
+  const { env, vars, varTypes } = passed
+  const variables: Record<string, DeclaredVariable> = Object.fromEntries(Object.keys(env ?? {}).map(key => [key, {}]))
   const reportsOn = (dto: DtoClass, member: string): AnalyzerDiagnostic[] =>
-    analyzeDto(dto, { variables: declared }).filter(finding => finding.member === member)
+    analyzeDto(dto, {
+      variables,
+      ...(vars !== undefined && { vars }),
+      ...(varTypes !== undefined && { varTypes }),
+    }).filter(finding => finding.member === member)
   const [callingClass, member] = route.callingMember?.(classes) ?? []
   return {
     runtime: outcome(() => route.evaluate(classes, cell, passed), name),
@@ -744,7 +749,7 @@ for (const route of ROUTES) {
   describe(`names a DTO column reads on route: ${route.route}`, () => {
     for (const cell of CASES) {
       const title = `${cell.kind.kind}, read ${cell.reach}, on route: ${route.route}`
-      const rule = ruleOf(cell, route)
+      const rule = route.rule(cell.kind)
       if ('skip' in rule) {
         it.skip(`${title} (${rule.skip})`)
         continue
@@ -763,7 +768,7 @@ for (const route of ROUTES) {
 // its own names, and one run checks every call.
 describe('names a DTO column reads in the source pass of fhirpath-check', () => {
   const cells = ROUTES.flatMap(route =>
-    CASES.flatMap(cell => (route.expression === undefined || 'skip' in ruleOf(cell, route) ? [] : [{ route, cell }]))
+    CASES.flatMap(cell => (route.expression === undefined || 'skip' in route.rule(cell.kind) ? [] : [{ route, cell }]))
   )
   /** The messages reported on each line of the calling module. */
   const reported = new Map<number, string[]>()

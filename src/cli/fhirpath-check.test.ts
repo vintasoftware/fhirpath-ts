@@ -407,7 +407,7 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
     const result = run(['use.ts'], directory)
     expect(result.status).toBe(1)
     const reports = result.output.match(
-      /Column 'status\(\)' reads %ev, which is undefined where the column runs as a function/g
+      /Column 'status\(\)' reads %ev from its caller's env; the variable 'ev' does not reach a column that runs as a function/g
     )
     expect(reports).toHaveLength(2)
     expect(result.output).not.toContain('Undefined environment variable %ev')

@@ -184,7 +184,9 @@ export interface VarExpressionResult {
  * names; a declaration in `envTypes` or `varTypes` wins over the value.
  * `typeVar` analyzes a `vars` expression with the variables bound before it.
  * `runtime` keeps the exact types of the values, which strict evaluation
- * checks host-function dispatch against.
+ * checks host-function dispatch against, and leaves out a declared name that
+ * nothing binds: an evaluation sees every value, where a static check takes the
+ * declaration as a promise that the call binds the name.
  */
 export function evaluationVariables(
   bindings: EvaluationBindings,
@@ -196,9 +198,14 @@ export function evaluationVariables(
     variables: Record<string, AnalyzerVariableState>
   ) => VarExpressionResult
 ): Record<string, AnalyzerVariableState> {
+  const env = normalizeEnvKeys(bindings.env)
   const variables: Record<string, AnalyzerVariableState> = runtime
-    ? runtimeAnalyzerEnvironmentVariables(bindings.env, bindings.envTypes, model)
-    : analyzerEnvironmentVariables(bindings.env, bindings.envTypes, model)
+    ? Object.fromEntries(
+        Object.entries(runtimeAnalyzerEnvironmentVariables(env, bindings.envTypes, model)).filter(
+          ([name]) => name in env
+        )
+      )
+    : analyzerEnvironmentVariables(env, bindings.envTypes, model)
   if (bindings.terminology !== undefined) variables['terminologies'] = { types: ['TerminologyService'], single: true }
   const declarations = normalizeEnvKeys(bindings.varTypes)
   for (const [name, value] of Object.entries(normalizeEnvKeys(bindings.vars))) {
@@ -226,7 +233,7 @@ export function evaluationVariables(
       ...(result.ordered !== undefined && { ordered: result.ordered }),
     })
   }
-  for (const [name, declaration] of Object.entries(declarations)) {
+  for (const [name, declaration] of runtime ? [] : Object.entries(declarations)) {
     variables[name] ??= varDeclaration(analyzerVariable(declaration))
   }
   return variables
