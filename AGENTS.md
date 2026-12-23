@@ -325,6 +325,10 @@ projection, so different precedence would give one declaration two answers.
 DTO `vars` win over per-call vars for the same reason, and because
 `DtoContext` infers column types from the DTO's own bindings. Keep the runtime
 precedence in `dtoCallOptions` and the type-level merge in `DtoContext` equal.
+A DTO var may replace an engine var, so `orderedVars` binds each after the vars
+it reads. No fixed order works: the DTO var may read a later engine var, and
+another engine var may read the one it replaces. An ordinary call keeps the
+place of the engine's var, as `sourceSiteVariables` does.
 
 DTO `vars` remain projection-only. A variable is evaluated against a row; a
 registered function call has a focus but no row.
@@ -530,10 +534,11 @@ together:
   call from a class on the resource gives a column the resource, and one name
   would have two types. The TypeScript types keep the owning resource's type, as
   `ResourceVariableState` gives it, and leave the error to the checkers.
-  `analyzeSite` leaves the two names unchecked there: the source does not show
-  what the engine's `env` or a base binds, and `callerEnv` may declare a resource
-  other than the one on the root's path. Do not report them from the source: it
-  needs class facts in both walkers and still gives a false error.
+  `analyzeSite` leaves the reserved names (`RESERVED_VARIABLE_NAMES`) unchecked
+  on every DTO site: the source does not show what the engine's `env` or a base
+  binds, and `callerEnv` may declare a resource other than the root's. Do not
+  type them from the root there: it needs class facts in both walkers and still
+  gives a false error.
 
 ## SDC scoring and the Smart Forms adapter
 
@@ -655,10 +660,9 @@ rules together; each protects the types:
   caller's never types a value the engine's env binds. `contextOf` and
   `forEachDtoExpression` apply this for the checker, `dtoCallOptions` for strict
   evaluation, and `runtimeOptions` in `src/precompile/dto.ts` for a build;
-  `analyzeSite` cannot see what a class binds, so on a DTO site it keeps the
-  declared names without their types, except the row variables. Do not drop the
-  names: `%resource` would then read as the class's root. A name the engine only
-  declares takes the caller's declaration. The function table rides under the internal
+  `analyzeSite` cannot see what a class binds, so on a DTO site it types the row
+  variables only. A name the engine only declares takes the caller's
+  declaration. The function table rides under the internal
   `COLUMN_FUNCTIONS` symbol, not a public field, because the type layer does not
   model per-function tables. `defineDto()` / `defineView()` refuse a
   `callerEnv` name the engine's env binds. Engine `vars` stay out of the column

@@ -1341,33 +1341,31 @@ describe('analyzeSite', () => {
   })
 
   it('does not type a DTO column var from the options, because the class may bind the name', () => {
-    const variables = {
-      badge: { types: ['System.Integer'], single: true },
-      resource: { types: ['FHIR.QuestionnaireResponse'], single: true },
-    }
+    const variables = { badge: { types: ['System.Integer'], single: true } }
     const codes = (site: { expression: string; dto?: true }) =>
       analyzeSite({ ...site, inputType: 'Patient' }, { ...options, variables, reportUnchecked: true }).map(d => d.code)
     expect(codes({ expression: '%badge.upper()' })).toEqual(['operand-type'])
     expect(codes({ expression: '%badge.upper()', dto: true })).toEqual([])
-    // The declaration still says that %resource is not the class's root.
-    expect(codes({ expression: '%resource.item.linkId', dto: true })).toEqual([])
+    // Another engine of the run may bind the name.
+    expect(codes({ expression: "defineVariable('badge', 1)", dto: true })).toEqual([])
     // Every row binds these over any other value.
     expect(codes({ expression: '%rowIndex.upper()', dto: true })).toEqual(['operand-type'])
   })
 
-  it('does not judge %resource in a DTO column rooted at an element, which the class may bind', () => {
+  it('does not judge the context names and constants in a DTO column, which the class may bind', () => {
     // As the CLI does, which also reports a path it cannot check.
-    const codes = (inputType: string, expression: string) =>
-      analyzeSite({ inputType, dto: true, expression }, { ...options, reportUnchecked: true }).map(d => d.code)
-    for (const inputType of ['Patient.contact', 'HumanName', 'string']) {
+    const codes = (inputType: string, expression: string, dto?: true) =>
+      analyzeSite({ inputType, expression, ...(dto && { dto }) }, { ...options, reportUnchecked: true }).map(
+        d => d.code
+      )
+    for (const inputType of ['Patient', 'Patient.contact', 'HumanName', 'string']) {
       // `callerEnv` may declare another resource, such as a QuestionnaireResponse with its `authored`.
-      for (const expression of ['%resource.birthDate', '%rootResource.birthDate', '%resource.authored']) {
-        expect(codes(inputType, expression)).toEqual([])
+      for (const expression of ['%resource.authored', '%rootResource.authored', '%context.authored', '%loinc + 1']) {
+        expect(codes(inputType, expression, true)).toEqual([])
       }
     }
-    expect(codes('Patient.contact', '%context.birthDate')).toEqual(['unknown-element'])
-    expect(codes('Patient', '%resource.birthDate')).toEqual([])
-    expect(codes('Patient', '%resource.status')).toEqual(['unknown-element'])
+    expect(codes('Patient', '%resource.authored')).toEqual(['unknown-element'])
+    expect(codes('Patient', '%loinc + 1')).toEqual(['operand-type'])
   })
 
   it('resolves calls into the columns the site file declares', () => {

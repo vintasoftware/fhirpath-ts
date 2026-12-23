@@ -2,6 +2,7 @@ import '../functions/install.ts'
 
 import {
   bareEnvironmentName,
+  childNodes,
   EMPTY_TABLE,
   envCollection,
   mergeEnvKeys,
@@ -15,6 +16,7 @@ import {
 import { FhirPathTypeError } from '../errors.ts'
 import { functions as builtinFunctions } from '../functions/registry.ts'
 import type { ModelProvider } from '../model/provider.ts'
+import type { AstNode } from '../parser/ast.ts'
 import type { R4Bases, R4Elements } from '../r4/generated/element-tables.ts'
 import type { R4Resources, R4TypeOf } from '../r4/generated/type-maps.ts'
 import type { BareContextName } from '../typed/context-maps.ts'
@@ -39,6 +41,7 @@ import {
   type CustomFunction,
   envOverlay,
   type EvaluateOptions,
+  isResolvedCollection,
   type SingleCustomFunction,
   snapshotEnv,
 } from './compile.ts'
@@ -1378,6 +1381,44 @@ export function dtoCallOptions(
     merged.vars = { ...normalizeEnvKeys(vars), ...withoutNames(options?.vars, vars) }
   }
   return merged
+}
+
+type VarRecord = NonNullable<EvaluateOptions['vars']>
+
+/**
+ * A projection's vars, each after the vars it reads. The merge puts a DTO var in
+ * the place of the engine var it replaces, which may come before an earlier DTO
+ * var that it reads. Declaration order still holds within the DTO, and among the
+ * other vars: a var does not see a later one.
+ */
+export function orderedVars(vars: VarRecord, dtoVars: VarRecord, compile: Compiler): VarRecord {
+  const own = Object.keys(normalizeEnvKeys(dtoVars))
+  const others = Object.keys(withoutNames(vars, dtoVars))
+  const ordered: VarRecord = {}
+  const visited = new Set<string>()
+  const add = (name: string): void => {
+    if (!Object.hasOwn(vars, name) || visited.has(name)) {
+      return
+    }
+    visited.add(name)
+    const value = vars[name] as VarRecord[string]
+    const declared = own.includes(name) ? own : others
+    for (const read of variablesRead(value, compile)) {
+      if (declared.indexOf(read) < declared.indexOf(name)) {
+        add(read)
+      }
+    }
+    ordered[name] = value
+  }
+  Object.keys(vars).forEach(add)
+  return ordered
+}
+
+/** The `%name`s an expression reads; a var bound to typed values reads none. */
+function variablesRead(value: VarRecord[string], compile: Compiler): string[] {
+  const namesIn = (node: AstNode): string[] =>
+    node.kind === 'external' ? [node.name] : childNodes(node).flatMap(namesIn)
+  return isResolvedCollection(value) ? [] : namesIn(typeof value === 'string' ? compile(value).ast : value.ast)
 }
 
 /**

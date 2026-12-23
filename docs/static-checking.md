@@ -271,13 +271,9 @@ information to prove an error.
 
 - A DTO column may receive a `%name` from its class, a base class, the engine, or
   `project()`, so on a DTO site source-only checks do not report an unknown
-  variable, and use no declared type except those of `%rowIndex` and `%rowTotal`.
-  `analyzeDto()` and the CLI import pass check both.
-- `%resource` and `%rootResource` have no value in a class on an element unless
-  the class or its engine binds them (see
-  [Element contexts](api.md#element-contexts)). The source does not show every
-  binding, so source-only checks report neither the two names nor the paths from
-  them there. `analyzeDto()` and the CLI import pass do.
+  variable, and know the types of `%rowIndex` and `%rowTotal` only. A path from
+  any other name is not checked, `%context`, `%resource`, and `%rootResource`
+  included. `analyzeDto()` and the CLI import pass check them all.
 - A function declared by a DTO in another module is not visible. An unresolved
   function is reported only when its name is close to a column declared in the
   same file.

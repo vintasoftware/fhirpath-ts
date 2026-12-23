@@ -337,12 +337,11 @@ export function analyzeSite(
   // replace any of them leaves no default declaration standing.
   const declared: Record<string, DeclaredFunction> =
     site.openFunctions === true ? callFunctions : { ...site.functions, ...options?.functions, ...callFunctions }
-  // The class may bind a declared name itself, so only the row's variables keep a type. The other
-  // names stay declared: without a declaration, `%resource` would read as the class's root.
-  const untyped = Object.fromEntries(Object.keys(options?.variables ?? {}).map(name => [name, {}]))
+  // The class, its base, or its engine may bind any name but the row's, so no other name has a type.
+  // The reserved names need a declaration for that: without one, `%resource` reads as the class's root.
   const variables =
     site.dto === true
-      ? { ...untyped, ...PROJECT_ROW_VARIABLES }
+      ? { ...Object.fromEntries([...RESERVED_VARIABLE_NAMES].map(name => [name, {}])), ...PROJECT_ROW_VARIABLES }
       : sourceSiteVariables(site.variables, variablePlan, options?.variables, sourceVariables)
   // A `resourceType` literal the model does not know is not a FHIR resource.
   const inputType =

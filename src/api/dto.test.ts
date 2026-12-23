@@ -2271,6 +2271,30 @@ describe('analyzeDto', () => {
     })
   })
 
+  it.each([
+    { reads: 'an earlier DTO var', engine: { b: "'e'" }, own: { a: "'d'", b: '%a' }, yields: 'd' },
+    { reads: 'a later engine var', engine: { b: "'e'", c: "'c'" }, own: { a: '%c', b: '%a' }, yields: 'c' },
+    { reads: 'the DTO var from an engine var', engine: { x: "'e'", b: '%x' }, own: { a: "'d'", x: '%a' }, yields: 'd' },
+  ])('binds a DTO var over an engine var of its name: $reads', ({ engine: vars, own, yields }) => {
+    const engine = new FhirPathEngine({ model: r4Model, vars: vars as Record<string, string> })
+    class Row extends engine.defineView('Patient', { vars: own as Record<string, string> }) {
+      value = this.column('%b')
+    }
+    expect(analyzeDto(Row)).toEqual([])
+    for (const options of [{}, { strict: true }, { vars: { other: '%b' } }]) {
+      expect({ ...Row.from({ resourceType: 'Patient' }, options) }).toEqual({ value: yields })
+    }
+  })
+
+  it('does not bind a later DTO var early for one that has the name of an engine var', () => {
+    const engine = new FhirPathEngine({ model: r4Model, vars: { b: "'e'" } })
+    class Row extends engine.defineView('Patient', { vars: { b: '%later', later: "'d'" } }) {
+      value = this.column('%b')
+    }
+    expect(analyzeDto(Row).map(f => f.code)).toEqual(['unknown-variable'])
+    expect(() => Row.from({ resourceType: 'Patient' })).toThrow('Undefined environment variable %later')
+  })
+
   it('propagates typed caller environment through DTO vars into columns', () => {
     class VisitNoteRow extends r4.defineView('ClinicalImpression', {
       callerEnv: { carePlans: { type: 'CarePlan', collection: true } },

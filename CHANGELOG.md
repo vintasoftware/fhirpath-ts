@@ -248,8 +248,13 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   empty where the engine gives the code.
 - The source pass of `fhirpath-check` and the ESLint rule no longer check a DTO
   column's `%name` with a declaration from an engine or from the rule's
-  `variables`, because the class may bind the name itself. A valid column could be
-  reported. `analyzeDto()` and the CLI import pass check these names.
+  `variables`, nor `%context`, `%resource`, `%rootResource`, or a constant such as
+  `%loinc` with its built-in type, because the class may bind the name itself. A
+  valid column could be reported. `analyzeDto()` and the CLI import pass check
+  these names.
+- A DTO var that has the name of an engine var can read an earlier var of the
+  DTO. Every row threw `Undefined environment variable`, though `analyzeDto()`
+  accepted the class.
 - `toQuantity()` and `convertsToQuantity()` convert between calendar
   year/month units and day/time calendar words using the FHIRPath 3.0.0
   conversion table (`1 year = 365 days`, `1 month = 30 days`):

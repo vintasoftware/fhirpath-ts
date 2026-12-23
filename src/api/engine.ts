@@ -56,6 +56,7 @@ import {
   type DtoProjection,
   type DtoProjectionInput,
   isDtoClass,
+  orderedVars,
   type RegisteredDtoClass,
   type RegisteredOptions,
   subjectMatchesDto,
@@ -734,7 +735,7 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     const merged: AsyncEvaluateOptions = { ...this.defaults, ...options }
     // Strict evaluation analyzes each column against the merged env record.
     if ('functions' in options || 'vars' in options || merged.strict === true) {
-      return { merged: this.merged(dtoCallOptions(dto, options, this.compileCached)) }
+      return { merged: this.mergedForDto(dto, options) }
     }
     const { functions, vars } = this.dtoTables(dto)
     merged.functions = functions
@@ -742,6 +743,16 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
       merged.vars = vars
     }
     return { merged, env: dtoEnv(dto, options.env) }
+  }
+
+  /** `merged(dtoCallOptions(dto, options))`, with the vars in the order they can be bound. */
+  private mergedForDto(dto: DtoClass, options: EvaluateOptions): AsyncEvaluateOptions {
+    const merged = this.merged(dtoCallOptions(dto, options, this.compileCached))
+    const { vars } = dtoDefinition(dto)
+    if (this.defaults.vars !== undefined && vars !== undefined && merged.vars !== undefined) {
+      merged.vars = orderedVars(merged.vars, vars, this.compileCached)
+    }
+    return merged
   }
 
   /** The `functions` and `vars` a DTO projects with when the call passes neither, built once per engine and DTO. */
@@ -753,7 +764,7 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     }
     let tables = byDto.get(dto)
     if (tables === undefined) {
-      const merged = this.merged(dtoCallOptions(dto, {}, this.compileCached))
+      const merged = this.mergedForDto(dto, {})
       tables = {
         functions: snapshotFunctions(merged.functions ?? {}),
         vars: dtoDefinition(dto).vars === undefined ? undefined : snapshotRecord(merged.vars ?? {}),
