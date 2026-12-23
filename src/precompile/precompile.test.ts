@@ -814,6 +814,12 @@ describe('precompiled columns give the engine result', () => {
     // although an earlier name already gave the answer.
     "name.tail().combine(name.first()).exists(given.single() = 'Ames')",
     "name.tail().combine(name.first()).all(given.single() = 'Zed')",
+    // Each result is read before the next item runs, so the first name's two
+    // items are refused before single() refuses the next name.
+    "name.exists(iif(use = 'official', given, %resource.name.single().given))",
+    "name.all(iif(use = 'official', given, %resource.name.single().given))",
+    'name.family.shout().toQuantity()',
+    'name.family.shout().convertsToQuantity()',
   ])('error: %s', expression => {
     const { engine, precompiled } = both(single('Patient', expression))
     const expected = outcome(engine.Row, amy) as { name: string; message: string }

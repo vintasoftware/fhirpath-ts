@@ -955,6 +955,10 @@ engine is in the output.
 - `src/precompile/precompile.test.ts` declares each class on the engine and on
   the runtime and compares the rows. Add every new compiler rule to its corpus,
   and every refusal to its refusal table.
+- `src/precompile/drift.test.ts` compares the two on every element of the
+  types R4 resources hold and on every reference corpus expression that
+  compiles. It holds no expected values, so fix the rule it names rather than
+  the test.
 - `src/precompile/differential-fuzz.test.ts` generates classes and resources
   (`src/testing/precompile`) and holds the compiler to "refused, or equal to
   the engine", errors included. Add a new expression shape to `Writer.step`

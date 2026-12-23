@@ -250,6 +250,11 @@ describe('DTO projection', () => {
     const called = () => fp.evaluate('loud()', weighed, replaced)
     expectTypeOf(called).returns.toEqualTypeOf<string[]>()
     expect(called()).toEqual(['FINAL'])
+    // The checker reads the column with that shout() too: length() would contradict the declared type.
+    class Declared extends fp.defineView('Observation') {
+      status = this.column('status.shout()', { type: 'string' })
+    }
+    expect(analyzeDto(Declared, replaced)).toEqual([])
     // Outside a column body, a per-call function still replaces the engine's.
     expect(fp.evaluate('status.shout()', weighed, replaced)).toEqual([5])
   })

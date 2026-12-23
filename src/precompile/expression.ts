@@ -666,16 +666,13 @@ class Compiler {
         return { items: `[${self()}.length]` }
       case 'exists/1':
       case 'all/1': {
-        // The interpreter runs the criteria on every item, so an item that
-        // throws does so whatever the earlier ones gave. It reads a result as
-        // a Boolean only until the answer is known, which the helper repeats
-        // for a result that is still a collection.
-        const results = `${self()}.map(${lambda(0, (value, body) =>
+        // A result that is still a collection is left to the helper, which reads it only until the answer is known.
+        const criteria = lambda(0, (value, body) =>
           value.bool === undefined && value.tri === undefined && value.one === undefined
             ? items(value, body.span)
             : this.isTrue(value, body.span)
-        )})`
-        return { bool: `${unit.helper(node.name === 'exists' ? 'anyTrue' : 'allTrue')}(${results})` }
+        )
+        return { bool: this.invoke(node.name === 'exists' ? 'anyTrue' : 'allTrue', self(), criteria) }
       }
       case 'where/1':
         return { items: `${self()}.filter(${lambda(0, (value, body) => this.isTrue(value, body.span))})` }
