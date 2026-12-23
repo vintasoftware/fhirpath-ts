@@ -148,7 +148,8 @@ export function collection(value: unknown): unknown[] {
   return Array.isArray(value) ? value.flatMap(collection) : [value]
 }
 
-function single(items: Items): unknown {
+/** The one item of a collection; undefined when it is empty. */
+export function single(items: Items): unknown {
   if (items.length > 1) {
     throw new FhirPathRuntimeError(`Expected a collection with at most one item, but found ${items.length}`)
   }
@@ -169,25 +170,30 @@ export function truthOf(value: unknown): boolean {
   return typeof value === 'boolean' ? value : true
 }
 
+/** What a criteria gives for one item: a Boolean, or a collection still to be read as one. */
+type Criteria = (item: unknown, index: number) => boolean | Items
+
 /**
- * `exists(criteria)`, from the criteria result of every item. A result that is
- * still a collection is read as a Boolean only until one is true, as the
- * engine reads it: a later result with several items does not throw.
+ * `exists(criteria)`. The engine runs the criteria on every item, so one that
+ * throws does so whatever the earlier items gave. It reads each result as a
+ * Boolean before it goes to the next item, and only until one is true.
  */
-export function anyTrue(results: readonly (boolean | Items)[]): boolean {
+export function anyTrue(items: Items, criteria: Criteria): boolean {
   let found = false
-  for (const result of results) {
+  items.forEach((item, index) => {
+    const result = criteria(item, index)
     found = found || (typeof result === 'boolean' ? result : truth(result) === true)
-  }
+  })
   return found
 }
 
-/** `all(criteria)`, from the criteria result of every item; see `anyTrue`. */
-export function allTrue(results: readonly (boolean | Items)[]): boolean {
+/** `all(criteria)`; see `anyTrue`. */
+export function allTrue(items: Items, criteria: Criteria): boolean {
   let all = true
-  for (const result of results) {
+  items.forEach((item, index) => {
+    const result = criteria(item, index)
     all = all && (typeof result === 'boolean' ? result : truth(result) === true)
-  }
+  })
   return all
 }
 

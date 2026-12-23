@@ -8,70 +8,9 @@ import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import * as runtime from '../precompiled/index.ts'
 import { r4, r4Model } from '../r4/index.ts'
-import { type CompiledClass, DtoCompiler, HELPER_PREFIX } from './dto.ts'
+import { both, ENGINE, type From, type Lib, outcome, PRECOMPILED } from '../testing/precompiled.ts'
+import { DtoCompiler } from './dto.ts'
 import { moduleAppendix } from './modules.ts'
-
-/**
- * What a DTO module imports. Every test declares its classes twice from one
- * function: on the engine, and on the precompiled runtime that a build points
- * the same imports at.
- */
-interface Lib {
-  FhirPathEngine: typeof FhirPathEngine
-  r4Model: typeof r4Model
-  r4: typeof r4
-}
-
-const ENGINE: Lib = { FhirPathEngine, r4Model, r4 }
-const PRECOMPILED = {
-  FhirPathEngine: runtime.FhirPathEngine,
-  r4Model: runtime.r4Model,
-  r4: runtime.r4,
-} as unknown as Lib
-
-type Classes = Record<string, object>
-type From = (input: unknown, options?: unknown) => unknown
-
-/** Runs the compiled source the way a module does: each helper bound under its import name. */
-function attach(cls: object, compiled: CompiledClass): void {
-  const names = compiled.helpers.map(name => HELPER_PREFIX + name)
-  const values = compiled.helpers.map(name => (runtime as unknown as Record<string, unknown>)[name])
-  // The source is the compiler's own output for the classes of this file.
-
-  const build = new Function(...names, `return ${compiled.code}`)(...values) as Parameters<
-    typeof runtime.defineCompiled
-  >[1]
-  runtime.defineCompiled(cls, build)
-}
-
-/** Declares the classes on both sides and attaches the compiled columns to the precompiled ones. */
-function both<T extends Classes>(
-  declare: (lib: Lib) => T
-): { engine: T; precompiled: T; code: Record<keyof T, string> } {
-  const engine = declare(ENGINE)
-  const precompiled = declare(PRECOMPILED)
-  const compiler = new DtoCompiler()
-  const code: Record<string, string> = {}
-  for (const [name, cls] of Object.entries(engine)) {
-    const result = compiler.compile(cls as DtoClass)
-    expect(result.unsupported).toEqual([])
-    const compiled = result.compiled as CompiledClass
-    attach(precompiled[name] as object, compiled)
-    code[name] = compiled.code
-  }
-  return { engine, precompiled, code: code as Record<keyof T, string> }
-}
-
-/** A projection's rows as plain objects, or the error it threw. */
-function outcome(cls: object, input: unknown, options?: unknown): unknown {
-  try {
-    const result = (cls as { from: From }).from(input, options)
-    return Array.isArray(result) ? result.map((row: object) => ({ ...row })) : { ...(result as object) }
-  } catch (error) {
-    const { name, message, cause } = error as Error
-    return { name, message, cause: cause instanceof Error ? `${cause.name}: ${cause.message}` : undefined }
-  }
-}
 
 const TIER_URL = 'http://example.org/fhir/StructureDefinition/tier'
 const TAG_URL = 'http://example.org/fhir/StructureDefinition/tag'
@@ -872,6 +811,12 @@ describe('precompiled columns give the engine result', () => {
     // although an earlier name already gave the answer.
     "name.tail().combine(name.first()).exists(given.single() = 'Ames')",
     "name.tail().combine(name.first()).all(given.single() = 'Zed')",
+    // Each result is read before the next item runs, so the first name's two
+    // items are refused before single() refuses the next name.
+    "name.exists(iif(use = 'official', given, %resource.name.single().given))",
+    "name.all(iif(use = 'official', given, %resource.name.single().given))",
+    'name.family.shout().toQuantity()',
+    'name.family.shout().convertsToQuantity()',
   ])('error: %s', expression => {
     const { engine, precompiled } = both(single('Patient', expression))
     const expected = outcome(engine.Row, amy) as { name: string; message: string }

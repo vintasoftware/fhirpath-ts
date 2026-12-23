@@ -3,22 +3,16 @@
  * Kept in its own module so bundles that never call `toQuantity()` or
  * `convertsToQuantity()` pay zero bytes for UCUM unit tables.
  */
-import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
+import { FhirPathTypeError } from '../errors.ts'
 import { Decimal } from '../values/decimal.ts'
 import { coerceQuantity, convertQuantity, stringToQuantity } from '../values/quantity.ts'
 import type { QuantityValue } from '../values/typed-value.ts'
+import { single } from './helpers.ts'
 
 type Items = readonly unknown[]
 
 /** Marks `QuantityValue` instances produced by `toQuantity()` so chained calls recognize them. */
 const systemQuantities = new WeakSet<object>()
-
-function single(items: Items): unknown {
-  if (items.length > 1) {
-    throw new FhirPathRuntimeError(`Expected a collection with at most one item, found ${items.length}`)
-  }
-  return items[0]
-}
 
 function asQuantity(item: unknown): QuantityValue | undefined {
   if (typeof item === 'object' && item !== null) {

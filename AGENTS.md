@@ -901,7 +901,10 @@ engine is in the output.
   error classes would not cross between them.
 - `src/precompile/precompile.test.ts` declares each class on the engine and on
   the runtime and compares the rows. Add every new compiler rule to its corpus,
-  and every refusal to its refusal table.
+  and every refusal to its refusal table. `src/precompile/drift.test.ts` compares
+  the two on every element of the R4 resources and on every reference corpus
+  expression that compiles; it holds no expected values, so fix the rule it
+  names rather than the test.
 
 ## Evaluation caches
 
