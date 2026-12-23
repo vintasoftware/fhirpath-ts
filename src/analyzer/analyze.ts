@@ -899,8 +899,10 @@ class Analyzer {
       }
     }
     const found: string[] = []
-    // Unknown when only a subtype that the data may hold repeats the element.
-    let elementSingle: boolean | undefined = true
+    // The data may not hold every type, least of all one `typesHolding` adds, here or in an earlier
+    // step. So the element is surely a collection only when each input type that has it repeats it.
+    let repeats = false
+    let inputRepeats = true
     // Reference targets (Reference.targetProfile) accumulate so a later
     // resolve() yields their union; one unconstrained reference makes the
     // whole set unknown.
@@ -916,9 +918,8 @@ class Analyzer {
         if (!type.startsWith('System.')) {
           this.dependencies.add(`${typeLocalName(type)}.${node.name}`)
         }
-        if (element.isCollection) {
-          elementSingle = elementSingle === false || input.types.includes(type) ? false : undefined
-        }
+        repeats ||= element.isCollection
+        inputRepeats &&= element.isCollection || !input.types.includes(type)
         for (const elementType of element.types) {
           found.push(this.canonicalize(elementType))
         }
@@ -965,7 +966,7 @@ class Analyzer {
         ? singleState([asType])
         : { ...UNKNOWN, ordered: input.ordered }
     }
-    const single = singleAnd(input.single, elementSingle)
+    const single = singleAnd(input.single, !repeats || (inputRepeats ? false : undefined))
     const state: StaticState = {
       types: [...new Set(found)],
       single,

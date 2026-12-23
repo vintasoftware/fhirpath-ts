@@ -781,7 +781,7 @@ describe('lambda result typing', () => {
     expect(analyzeExpression('contained.subject', account).map(d => d.code)).toEqual(['subtype-element'])
   })
 
-  it('leaves the cardinality unknown when only a subtype repeats an element', () => {
+  it('leaves the cardinality unknown when only some types repeat an element', () => {
     // An Observation's `subject` is one Reference, and an Account's a list.
     const observation = { model: r4Model, inputType: 'Observation' }
     const expression = "$this.combine(contained).where(subject.reference.startsWith('Patient/')).id"
@@ -792,6 +792,11 @@ describe('lambda result typing', () => {
     expect(first('subject').result.single).toBeUndefined()
     expect(first('status').result.single).toBe(true)
     expect(first('category').result.single).toBe(false)
+
+    // `source` may be the element of an AuditEvent, whose `type` repeats, or a Consent's Reference.
+    const consent = { resourceType: 'Consent', sourceReference: { type: 'DocumentReference' } }
+    const type = '$this.combine(contained).first().source.type.upper()'
+    expect(r4.evaluate(type, consent, { strict: true })).toEqual(['DOCUMENTREFERENCE'])
   })
 
   it('ofType() and as() select a FHIR primitive by exact type, as at run time', () => {

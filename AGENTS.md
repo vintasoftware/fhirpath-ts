@@ -110,12 +110,13 @@ against `evaluateTyped()`; add an operand shape there when a rule changes.
 A type with subtypes that lacks an element stands for the subtypes that have it,
 once another focus type has the element: `subject` on `Account | Resource` may
 be an ActivityDefinition's CodeableConcept. The analyzer reads all of them
-(`typesHolding`), with an unknown cardinality when only a subtype repeats the
-element, and the type layer gives up (`SubtypeOnlyElement`), because listing
-subtypes would cost instantiations. The compiler reads the element under the
-JSON keys of every type the focus may hold, because each value uses a key of its
-own type, and refuses it when a key is another element of one of those types
-(`storesOther`).
+(`typesHolding`), and the type layer gives up (`SubtypeOnlyElement`), because
+listing subtypes would cost instantiations. Such a type may not be in the data,
+so an element is a collection only when every input type that has it repeats it;
+when only some do, its cardinality is unknown. The compiler reads the element
+under the JSON keys of every type the focus may hold, because each value uses a
+key of its own type, and refuses it when a key is another element of one of
+those types (`storesOther`).
 
 Normalize host declaration names through `src/typed/context-maps.ts`. Per-call
 declarations override engine defaults, matching runtime option merging.
