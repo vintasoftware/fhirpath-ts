@@ -1,4 +1,5 @@
 import { FhirPathAsyncRequiredError, FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
+import { declaredItems } from '../fhir/declared-type.ts'
 import {
   ancestors,
   isResourceJson,
@@ -11,6 +12,8 @@ import { functions as builtinFunctions } from '../functions/registry.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { terminologyServiceValue } from '../terminology/provider.ts'
+import type { ValueDeclaration } from '../values/declared-value.ts'
+import { isCopiedArray } from '../values/json-numbers.ts'
 import { SYSTEM_STRING, toCollection, type TypedValue } from '../values/typed-value.ts'
 import type { AsyncServices } from './async.ts'
 import { BUILTIN_CONSTANTS, builtInConstant } from './built-in-constants.ts'
@@ -67,9 +70,10 @@ export interface HostExpressionFunction {
    * over the caller's env for the length of the call and gone again after it
    * (see `bodyContext`). This is how a DTO's `env` reaches its own column
    * bodies without being published to every expression the engine evaluates.
-   * Already in collection form, since the same overlay serves every call.
+   * The function's declarations type its own values and those it reads from the
+   * caller's env, so a body reads one type whoever calls it.
    */
-  env?: NameTable<TypedValue[]>
+  env?: (callerEnv: NameTable<TypedValue[]>, model: ModelProvider | undefined) => NameTable<TypedValue[]>
   /**
    * Host functions the body calls, laid over the caller's the same way as `env`.
    * A DTO column carries its defining engine's functions here, so a caller's
@@ -254,6 +258,43 @@ export function recordTable<Value>(record: Readonly<Record<string, Value>>): Nam
   return { has, get: name => (has(name) ? record[name] : undefined) }
 }
 
+/** By declared name, what each collection of a caller's env became under the declaration. */
+export type TypedCollections = Map<string, WeakMap<TypedValue[], TypedValue[]>>
+
+/**
+ * `env` with each declared name typed when it is read. A name `env` does not
+ * bind stays unbound. `typed` keeps the result by the collection, not by `env`:
+ * each row of a projection has an env of its own, over the same collections.
+ */
+export function declaredTable(
+  env: NameTable<TypedValue[]>,
+  types: EnvDeclarations,
+  model: ModelProvider | undefined,
+  typed: TypedCollections
+): NameTable<TypedValue[]> {
+  return {
+    has: name => env.has(name),
+    get: name => {
+      const items = env.get(name)
+      const declaration = types[name]
+      if (items === undefined || declaration === undefined) {
+        return items
+      }
+      let known = typed.get(name)
+      if (known === undefined) {
+        known = new WeakMap()
+        typed.set(name, known)
+      }
+      let read = known.get(items)
+      if (read === undefined) {
+        read = declaredItems(name, items, declaration, model)
+        known.set(items, read)
+      }
+      return read
+    },
+  }
+}
+
 /** The table with no entries, which `overlaid` skips. */
 export const EMPTY_TABLE: NameTable<never> = new Map<string, never>()
 
@@ -282,8 +323,13 @@ export interface EvaluationContext {
    * `%rootResource` does not move it.
    */
   pathAnchors: ReadonlySet<TypedValue>
-  /** Environment variables by name (without the `%`). Values are collections. */
+  /** The host's environment variables by name (without the `%`). Values are collections. */
   env: NameTable<TypedValue[]>
+  /**
+   * The environment variables the evaluation binds itself, which `env` overrides.
+   * A function body's declarations type the host's values only.
+   */
+  seeded: NameTable<TypedValue[]>
   model: ModelProvider | undefined
   /** Fixed evaluation clock so now()/today()/timeOfDay() are stable within one evaluation. */
   now: Date
@@ -354,14 +400,15 @@ export function bareEnvironmentName(name: string): string {
  * Env records accept variable names with or without the leading `%`
  * (`{ '%loinc': … }` or `{ loinc: … }`). Normalize to bare names — the form the
  * context binds — so code that merges or overrides env records treats both
- * spellings as one namespace. Later entries win on the same bare name.
+ * spellings as one namespace. Later entries win on the same bare name. The
+ * record inherits nothing, so a name such as `toString` reads as absent.
  */
 export function normalizeEnvKeys<T>(env: Readonly<Record<string, T>> | undefined): Record<string, T> {
   return normalizedRecord(Object.entries(env ?? {}))
 }
 
 function normalizedRecord<T>(entries: readonly (readonly [string, T])[]): Record<string, T> {
-  const normalized: Record<string, T> = {}
+  const normalized = Object.create(null) as Record<string, T>
   for (const [name, value] of entries) {
     normalized[bareEnvironmentName(name)] = value
   }
@@ -370,13 +417,12 @@ function normalizedRecord<T>(entries: readonly (readonly [string, T])[]): Record
 
 /**
  * The entries `Object.entries(normalizeEnvKeys(env))` gives. Entries whose
- * names have no `%` to strip are already that, unless one is `__proto__`,
- * which a normalized record cannot hold as its own key.
+ * names have no `%` to strip are already that.
  */
 export function normalizedEntries<T>(env: Readonly<Record<string, T>>): readonly (readonly [string, T])[] {
   const entries = Object.entries(env)
   for (const [name] of entries) {
-    if (name.charCodeAt(0) === 37 || name === '__proto__') {
+    if (name.charCodeAt(0) === 37) {
       return Object.entries(normalizedRecord(entries))
     }
   }
@@ -394,11 +440,45 @@ export function typedOrJsonCollection(value: unknown): TypedValue[] | undefined 
   return value.every(isTypedValue) ? [...value] : undefined
 }
 
-/** The collection `%name` binds for an env value: typed values as they are, JSON wrapped. */
-export function envCollection(name: string, value: unknown): TypedValue[] {
-  const collection = typedOrJsonCollection(value)
-  if (collection === undefined) {
+/** Declarations of env values by name. An undefined one is no declaration, and hides one it is merged over. */
+export type EnvDeclarations = Readonly<Record<string, ValueDeclaration | undefined>>
+
+interface BoundArray {
+  declaration: ValueDeclaration | undefined
+  model: ModelProvider | undefined
+  collection: TypedValue[]
+}
+
+/**
+ * The last collection made of each array `copyEnv` made. An engine's and a DTO's
+ * `env` hold such arrays, which may be large, and each call that adds a name of
+ * its own binds them again.
+ */
+const boundArrays = new WeakMap<object, BoundArray>()
+
+/**
+ * The collection `%name` binds for an env value: typed values as they are, JSON
+ * wrapped. A declaration types JSON as the declared type, and a value that does
+ * not fit it throws. Every env value the engine binds goes through here.
+ */
+export function envCollection(
+  name: string,
+  value: unknown,
+  declaration?: ValueDeclaration,
+  model?: ModelProvider
+): TypedValue[] {
+  const fixed = isCopiedArray(value) && Object.isFrozen(declaration) ? value : undefined
+  const known = fixed && boundArrays.get(fixed)
+  if (known !== undefined && known.declaration === declaration && known.model === model) {
+    return known.collection
+  }
+  const items = typedOrJsonCollection(value)
+  if (items === undefined) {
     throw new FhirPathTypeError(`The env value %${name} mixes typed values and JSON; pass one or the other`)
+  }
+  const collection = declaration === undefined ? items : declaredItems(name, items, declaration, model)
+  if (fixed !== undefined) {
+    boundArrays.set(fixed, { declaration, model, collection })
   }
   return collection
 }
@@ -409,10 +489,15 @@ export function envCollection(name: string, value: unknown): TypedValue[] {
  * into the engine's, used both to seed a context and to build a function's own
  * overlay.
  */
-export function envCollections(env: Record<string, unknown>): NameTable<TypedValue[]> {
+export function envCollections(
+  env: Record<string, unknown>,
+  types: EnvDeclarations | undefined,
+  model: ModelProvider | undefined
+): NameTable<TypedValue[]> {
   const collections = new Map<string, TypedValue[]>()
+  const declared = normalizeEnvKeys(types)
   for (const [name, value] of normalizedEntries(env)) {
-    collections.set(name, envCollection(name, value))
+    collections.set(name, envCollection(name, value, declared[name], model))
   }
   return collections.size === 0 ? EMPTY_TABLE : collections
 }
@@ -422,7 +507,7 @@ export function mergeEnvKeys<T>(
   base: Record<string, T> | undefined,
   override: Record<string, T> | undefined
 ): Record<string, T> {
-  return { ...normalizeEnvKeys(base), ...normalizeEnvKeys(override) }
+  return Object.assign(normalizeEnvKeys(base), normalizeEnvKeys(override))
 }
 
 /** The entries of an env-shaped record, names normalized, that `bound` has no entry for. */
@@ -467,7 +552,7 @@ function ignoreTrace(): void {}
 export function contextOver(settings: ContextSettings): EvaluationContext {
   const resources = contextResources(settings.root)
   const seeded = new SeededEnv(settings.root, resources.owner)
-  const env = overlaid(overlaid(seeded, settings.tables.env()), settings.extraEnv)
+  const env = overlaid(settings.tables.env(), settings.extraEnv)
   if (settings.async?.terminology !== undefined) {
     if (env.has('terminologies'))
       throw new FhirPathTypeError('Cannot override %terminologies when a terminology provider is configured')
@@ -478,6 +563,7 @@ export function contextOver(settings: ContextSettings): EvaluationContext {
     pathAnchors: resources.anchors,
     async: settings.async,
     env,
+    seeded,
     model: settings.model,
     now: settings.now ?? new Date(),
     trace: settings.trace ?? ignoreTrace,
@@ -602,7 +688,7 @@ export function bodyContext(
 ): EvaluationContext {
   return {
     ...context,
-    env: overlaid(context.env, host.env),
+    env: host.env === undefined ? context.env : host.env(context.env, context.model),
     functions: overlaid(context.functions, host.functions),
     frame: { parent: context.frame, thisValue: input, index: undefined, total: undefined },
     variables: host.ownVariables === true ? new VariableScope() : new VariableScope(context.variables),
@@ -674,7 +760,7 @@ export function childNodes(node: AstNode): readonly AstNode[] {
 
 /** The value bound to `%name`, or undefined when nothing binds it. */
 export function lookupEnvironmentVariable(context: EvaluationContext, name: string): TypedValue[] | undefined {
-  return context.variables.get(name) ?? context.env.get(name)
+  return context.variables.get(name) ?? context.env.get(name) ?? context.seeded.get(name)
 }
 
 /** Resolve `%name`; referencing an undefined environment variable is an error (spec "Environment variables"). */

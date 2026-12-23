@@ -117,7 +117,11 @@ when only some do, its cardinality is unknown. The precompiler refuses an
 element of such a mix ([Precompiled DTOs](#precompiled-dtos)).
 
 Normalize host declaration names through `src/typed/context-maps.ts`. Per-call
-declarations override engine defaults, matching runtime option merging.
+declarations override engine defaults, matching runtime option merging. A DTO is
+the exception: in `project()` and `from()` the engine's declaration of a name
+wins over the call's, and a value that does not fit it throws, because the
+columns were typed when the class was defined
+(`DtoDefinition.columnEnvTypes`).
 Infer literal `env` values before applying `envTypes`; explicit declarations
 remain the override for widened values and Reference targets.
 
@@ -508,6 +512,26 @@ together:
   layer type `%resource` from the root's path. A resource root refuses a
   contained resource, because they type `%rootResource` as the root. These
   checks are cheaper than a flag in the type state.
+- `envCollection` is the one place where a declaration (`envTypes`, `callerEnv`,
+  a function's `envTypes`) meets an env value: the engine's tables, a DTO's
+  `columnEnv`, a projection's per-call names, and strict evaluation all call it.
+  `jsonAsType` in `src/fhir/declared-type.ts` types the value for it and for
+  `toTyped()`. The precompiled runtime shares its rules through
+  `src/values/declared-value.ts`, which must stay free of the model and of
+  `Decimal`. What an item keeps depends on `elementOrigin`, not on the brand: an
+  evaluation brands the values it returns, and an engine's env table shares them
+  with later calls.
+- A body's declaration types what the body reads, its own values and its
+  caller's (`declaredTable`), because the checkers and TypeScript infer the body
+  from it. They do not type `%context`, `%resource`, or `%rootResource` that the
+  evaluation binds (`EvaluationContext.seeded`), only a host's value of that
+  name. `walkExpressionFunction` lays a column's declarations the same way,
+  except for a name that neither the class nor the caller binds, which stays
+  undefined.
+- `DtoDefinition.columnEnvTypes` holds every declaration a column's type was
+  inferred from: the engine's, and `callerEnv` over them. A DTO's own `env` value
+  has none and hides the engine's, because the checkers type the column from that
+  value. A call's `envTypes` never replace one of them.
 - `typedOrJsonCollection` reads both the input and each `env` value: typed
   values by brand, JSON wrapped. Mixed typed and JSON values are refused there
   once, for the input (`inputCollection`) and for `env` (`envCollection`).
@@ -599,7 +623,7 @@ variables from `env`, `envTypes`, `vars`, and `varTypes`. Strict evaluation and
 the public `AnalyzeOptions` fields both call it, so a host that analyzes with
 its evaluation options gets the declarations strict evaluation would check.
 It declares a typed value from its type alone, so a host can analyze before
-data exists with values typed from `{}`; a typed `env` value is still
+data exists with objects typed from `{}`; a typed `env` value is still
 recognized by its brand, never its shape. Strict evaluation keeps the exact
 runtime types (`runtime`), and reports a `vars` expression's errors; the public
 analyzer reports only the analyzed expression's.
@@ -657,12 +681,11 @@ rules together; each protects the types:
   column's type was inferred from. The declarations follow the values:
   a declaration of a name (the engine's `envTypes` and `varTypes`, a call's, or
   the caller's `variables`) never types a value or var the DTO binds, and a
-  caller's never types a value the engine's env binds. `contextOf` and
-  `forEachDtoExpression` apply this for the checker, `dtoCallOptions` for strict
-  evaluation, and `runtimeOptions` in `src/precompile/dto.ts` for a build;
+  caller's never types a name the engine's `env` binds or its `envTypes`
+  declares. `contextOf` and `forEachDtoExpression` apply this for the checker,
+  and so for a build, and `columnEnvTypes` and `mergedForDto` for an evaluation;
   `analyzeSite` cannot see what a class binds, so on a DTO site it types the row
-  variables only. A name the engine only declares takes the caller's
-  declaration. The function table rides under the internal
+  variables only. The function table rides under the internal
   `COLUMN_FUNCTIONS` symbol, not a public field, because the type layer does not
   model per-function tables. `defineDto()` / `defineView()` refuse a
   `callerEnv` name the engine's env binds. Engine `vars` stay out of the column
@@ -777,7 +800,7 @@ public package subpath). It imports only `errors.ts`, `api/bundle.ts`,
 `isTypedValue` and the `%resource` rule), `values/json-equality.ts` (the one rule for `=` between complex
 values, shared with the evaluator), and, tree-shaken into their own helpers,
 `values/json-numbers.ts`, `values/decimal.ts`, `values/quantity.ts`,
-`values/ucum.ts`, `values/numeric.ts`, and `values/typed-value.ts`; an import of
+`values/ucum.ts`, `values/numeric.ts`, `values/declared-value.ts`, and `values/typed-value.ts`; an import of
 the parser, the evaluator, the analyzer, or a model puts them back into every
 precompiled bundle.
 `src/precompile/vite.test.ts` builds a project with Vite and fails when the
@@ -872,19 +895,19 @@ engine is in the output.
   holds nothing outside them. The subtype rule above is true of a compiled
   body only because of this check. A native function has no compiled body and
   keeps the engine's check alone.
-- The checker types some values from a declaration that the engine never
-  applies to JSON. The compiler reads every class, its own and each class it
-  calls, through one analysis with the types JSON values have
-  (`DtoCompiler.analyze` in `src/precompile/dto.ts`): a `callerEnv` or
-  `envTypes` FHIR primitive declaration is the System type `toTypedValue`
-  gives (`System.String`, `System.Boolean`, `System.Integer`, and
-  `System.Integer | System.Decimal` for a caller decimal), and the class's root
-  is its root type alone, because `host()` refuses a call on another type of its
-  kind. A member the checker refuses keeps the checker's refusal: both run
+- The compiler reads every class, its own and each class it calls, through one
+  analysis (`DtoCompiler.analyze` in `src/precompile/dto.ts`) on the class's root
+  type alone, because `host()` refuses a call on another type of its kind. A
+  member the checker refuses keeps the checker's refusal: both run
   `checkDtoExpression` in `src/analyzer/analyze-dto.ts`, so the build refuses
-  what `fhirpath-check` reports, a contradicted column type included. Datatype `callerEnv` declarations and
-  mismatched owned `env` declarations stay refused. A native function's
-  declared result stays a documented difference.
+  what `fhirpath-check` reports, a contradicted column type included. A native
+  function's declared result stays a documented difference.
+- The engine types an env value by its declaration, so the compiler reads the
+  checker's type for `%name`. The build cannot see a caller's value: it writes
+  what fits each `callerEnv` declaration (`declaredCallerEnv`), and the runtime
+  checks the call's env once, before the first row (`declaredEnv`), as
+  `projectRows` does on the engine. A
+  declaration that only the engine's parsers can check refuses the class.
 - `host()` compiles a call to a column only when the column does not depend on
   its caller. The engine runs a called column with the caller's `%context`,
   `%resource`, `%rootResource`, and env, and the body was compiled for its own
@@ -918,9 +941,7 @@ engine is in the output.
   one it binds (`definable`). A name the calling class's own `env` binds
   refuses the call at build time.
 - A refusal for an error of the checker's analysis says "the checker
-  reports", and one that only the JSON-typed analysis finds says "with the
-  types JSON values have, the checker reports", which `fhirpath-check` does
-  not repeat. A type the compiler needs goes into the analyzer for every
+  reports". A type the compiler needs goes into the analyzer for every
   caller, never into `analyzeAstStates` alone: the
   signature table types `extension()` as `FHIR.Extension`, as the runtime
   does. Its cardinality stays unset, because only the extension's definition
@@ -1003,13 +1024,21 @@ declarations with their signatures; an object inside an env value is read as
 it is. Per-call options are never cached and are read afresh on every call.
 Each cache rests on one rule:
 
-- `FhirPathEngine` snapshots and freezes its `defaults` (`env`, `vars`,
-  `functions`, plus each custom function's `signature`, local `env`, and
+- `FhirPathEngine` snapshots and freezes its `defaults` (`env`, `envTypes`,
+  `vars`, `functions`, plus each custom function's `signature`, local `env`, and
   `overloads`; internal DTO `columnFunction`s, found by their
   `COLUMN_FUNCTIONS` key, keep their identity for `columnOrigin`). `ContextFactory` caches derived `env`,
   `functions`, and `vars` tables only for records marked fixed; per-call records
   (including a per-call expression function's `env`) are converted afresh on
-  every call. `engine defaults` in `src/api/engine.test.ts` pins this.
+  every call. `envTable` keeps the table of a fixed `env` record with the
+  fixed declarations and the model that typed it, and builds it again when either
+  differs. `engine defaults` in `src/api/engine.test.ts` pins this.
+- `merged()` copies a call's `env` and `envTypes` as the defaults are copied, so
+  the items of one `filter()` share a table. `envCollection` keeps the collection
+  of an array `copyEnv` made (`isCopiedArray`), so a call that adds a name does
+  not convert a large default again. Never key it by a caller's own array, frozen
+  or not: its objects can change, and the next call may be about another patient.
+  `brandTyped` returns a new array for the same reason.
 - `planFixedColumns` in `src/api/project.ts` plans every column of a DTO once
   and reuses it across projections. `columnShaper` in `src/api/column-shape.ts`
   copies `choices` and `enum` when it plans a column, so both runtimes copy
@@ -1017,7 +1046,7 @@ Each cache rests on one rule:
   `base`, or calling its columns from another class does not plan it: the
   precompiled runtime links a called class's compiled columns (`linked`)
   apart from planning it (`planOf`).
-- `dtoEnv` in `src/api/dto.ts` reuses `envOverlay(columnEnv)` (which already
+- `dtoEnv` in `src/api/dto.ts` reuses `envTable(columnEnv, ...)` (which already
   layers the DTO's own env over the engine's) and layers any free per-call `env`
   keys under it, so projected rows and registered function calls always read the
   exact same table. `src/api/dto-env.test.ts` pins this.

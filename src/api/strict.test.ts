@@ -253,7 +253,7 @@ describe('strict evaluation', () => {
 
     const declaredOptions: EvaluateOptions = {
       env: { value: observation },
-      envTypes: { value: { type: 'Patient' } },
+      envTypes: { value: { type: 'Resource' } },
       functions: safeFunctions,
     }
     const declaredMessage = errorMessage(() => strict.evaluate('%value.safe()', undefined, declaredOptions))

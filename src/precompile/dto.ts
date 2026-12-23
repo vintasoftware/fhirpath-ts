@@ -8,27 +8,24 @@
  * A class that extends a `base` holds only what differs from the base's
  * compiled output, and inherits the rest at runtime.
  */
-import {
-  type AnalyzeOptions,
-  type AnalyzerDiagnostic,
-  CALL_CONTEXT_NAMES,
-  type DeclaredVariable,
-  type NodeStates,
-} from '../analyzer/analyze.ts'
+import { type AnalyzerDiagnostic, CALL_CONTEXT_NAMES, type NodeStates } from '../analyzer/analyze.ts'
 import { checkDtoExpression, type DtoExpression, forEachDtoExpression } from '../analyzer/analyze-dto.ts'
 import { PROJECT_ROW_VARIABLES } from '../analyzer/declarations.ts'
 import { createCachedCompiler, type CustomFunction, type SingleCustomFunction } from '../api/compile.ts'
 import { columnFunctionTable, columnOrigin, type DtoClass, type DtoDefinition, dtoDefinition } from '../api/dto.ts'
 import { builtInConstant } from '../engine/built-in-constants.ts'
-import { envCollection, normalizeEnvKeys, withoutNames } from '../engine/context.ts'
+import { normalizeEnvKeys } from '../engine/context.ts'
 import type { SourceSpan } from '../errors.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
+import type { CompiledDeclaration, DeclaredRoot } from '../precompiled/runtime.ts'
 import { canonicalFocusType, describeTypes, unsatisfiedInput } from '../values/type-compat.ts'
 import {
   SYSTEM_BOOLEAN,
   SYSTEM_DECIMAL,
   SYSTEM_INTEGER,
+  SYSTEM_LONG,
+  SYSTEM_QUANTITY,
   SYSTEM_STRING,
   systemTypeOfName,
   typeLocalName,
@@ -78,19 +75,8 @@ type Analyzed = {
   result: { types: string[] | undefined; single: boolean | undefined; ordered: boolean | undefined }
 } & ({ ast: AstNode; states: Map<AstNode, NodeStates> } | { ast?: undefined; states?: undefined; refusal: Refusal })
 
-/**
- * Analyzes one member with `checkDtoExpression`, the check `analyzeDto` runs.
- * `reporter` names the analysis in a refusal: the checker's, which
- * `fhirpath-check` repeats, or the compiler's own reading of the types JSON
- * values have at run time. That second reading leaves out the declared column
- * type, which describes the checker's types.
- */
-function analyzeMember(
-  expression: DtoExpression,
-  reporter: 'the checker' | 'with the types JSON values have, the checker'
-): Analyzed {
-  const { column: _column, ...withoutColumn } = expression
-  const checked = checkDtoExpression(reporter === 'the checker' ? expression : withoutColumn)
+/** One member as `checkDtoExpression`, the check `analyzeDto` runs, reads it. */
+function analyzeMember(expression: DtoExpression, checked = checkDtoExpression(expression)): Analyzed {
   const error = checked.diagnostics.find(diagnostic => diagnostic.severity === 'error')
   if (checked.ast === undefined) {
     // Only a syntax error leaves no tree; its message stands alone, as the parser's.
@@ -105,48 +91,15 @@ function analyzeMember(
     : {
         expression,
         result: checked.result,
-        refusal: { reason: `${reporter} reports: ${error.message}`, span: error.span },
+        refusal: { reason: `the checker reports: ${error.message}`, span: error.span },
       }
 }
 
-/**
- * The System types that the engine gives JSON primitives (`toTypedValue`). A
- * whole number is `System.Integer` and a fractional number is `System.Decimal`,
- * so a declared `decimal` or `System.Decimal` maps to both. Objects with a
- * `resourceType` get that resource type; any other object has no type.
- */
-const JSON_SYSTEM_TYPES: ReadonlySet<string> = new Set([SYSTEM_BOOLEAN, SYSTEM_STRING, SYSTEM_INTEGER, SYSTEM_DECIMAL])
+/** The System types whose values a precompiled class checks without the parsers of the engine. */
+const CHECKED_TYPES: ReadonlySet<string> = new Set([SYSTEM_BOOLEAN, SYSTEM_STRING, SYSTEM_INTEGER, SYSTEM_DECIMAL])
 
-/**
- * Maps a declared FHIR primitive or System type on a JSON `callerEnv` (or
- * `envTypes`) variable to the type(s) `toTypedValue` actually produces at
- * runtime. For `callerEnv`, `decimal` / `System.Decimal` widens to
- * `System.Integer | System.Decimal` because whole JSON numbers are Integer.
- */
-function jsonRuntimeTypes(
-  types: readonly string[],
-  model: ModelProvider,
-  resources: ReadonlySet<string>,
-  widenDecimal: boolean
-): string[] {
-  const mapped: string[] = []
-  for (const raw of types) {
-    const type = model.resolveType(raw) ?? raw
-    if (resources.has(type)) {
-      mapped.push(type)
-      continue
-    }
-    const system = systemTypeOfName(type)
-    if (system === SYSTEM_DECIMAL && widenDecimal) {
-      mapped.push(SYSTEM_INTEGER, SYSTEM_DECIMAL)
-    } else if (system !== undefined && system !== SYSTEM_DECIMAL && JSON_SYSTEM_TYPES.has(system)) {
-      mapped.push(system)
-    } else {
-      mapped.push(type)
-    }
-  }
-  return [...new Set(mapped)]
-}
+/** The types whose JSON form a build does not read as the engine does: `System.Quantity` and `System.Long`. */
+const UNREAD_TYPES: ReadonlySet<string> = new Set([SYSTEM_QUANTITY, SYSTEM_LONG])
 
 /** Whether a function's declared input types take a focus of these types. */
 function accepts(model: ModelProvider | undefined, fn: SingleCustomFunction, focus: readonly string[]): boolean {
@@ -225,6 +178,12 @@ export class DtoCompiler {
     if (rebound !== undefined) {
       return refuseClass(`its env binds %${rebound}, a built-in name that a build does not override; rename it`)
     }
+    const callerEnv = declaredCallerEnv(definition, model, type =>
+      rootOf(model.isSubtypeOf(type, resourceType), subtypesOf(type), subtypesOf(resourceType))
+    )
+    if (typeof callerEnv === 'string') {
+      return refuseClass(callerEnv)
+    }
     const base = definition.base === undefined ? undefined : this.compile(definition.base)
     if (base !== undefined && base.compiled === undefined) {
       return refuseClass(`its base ${(definition.base as DtoClass).name} is not compiled`)
@@ -232,7 +191,6 @@ export class DtoCompiler {
     const varNames = Object.keys(normalizeEnvKeys(definition.vars))
     const helpers = new Set<string>()
     const members = new Map<string, string>()
-    const resources = new Set(possible([resourceType]))
     for (const analyzed of this.analyze(cls).values()) {
       const { expression } = analyzed
       const position = expression.member.startsWith('vars.') ? varNames.indexOf(expression.member.slice(5)) : -1
@@ -241,7 +199,6 @@ export class DtoCompiler {
         boundVars: expression.column === undefined ? position : varNames.length,
         varNames,
         possible,
-        resources,
       })
       if (typeof code === 'string') {
         members.set(expression.member, code)
@@ -276,6 +233,7 @@ export class DtoCompiler {
     )
     const parts = [
       `root: ${JSON.stringify(rootOf(definition.resource, subtypesOf(rootType), subtypesOf(resourceType)))}`,
+      ...(Object.keys(callerEnv).length > 0 ? [`callerEnv: ${JSON.stringify(callerEnv)}`] : []),
       ...(ownVars.length > 0 ? [`vars: [\n${ownVars.join(',\n')}\n]`] : []),
       `columns: {\n${ownColumns.map(name => `${JSON.stringify(name)}: ${members.get(name)}`).join(',\n')}\n}`,
     ]
@@ -294,72 +252,28 @@ export class DtoCompiler {
   /**
    * Each var and column of a class as the compiler reads it, in the checker's
    * order. A member the checker refuses keeps the checker's refusal. Every
-   * other member is analyzed with the types the engine gives JSON values
-   * (`runtimeOptions`), so a type the compiler reads is one the data has.
-   * This is the compiler's only reading of a class, for its own code and for
-   * every call into it.
+   * other member is analyzed again on the class's root type alone, because the
+   * compiled code of a column runs on that type only (see `host`). This is the
+   * compiler's only reading of a class, for its own code and for every call
+   * into it.
    */
   private analyze(cls: DtoClass): ReadonlyMap<string, Analyzed> {
     const done = this.analyses.get(cls)
     if (done !== undefined) {
       return done
     }
-    // The checker's reading, only to refuse what it reports.
-    const checked = new Map<string, Analyzed>()
-    forEachDtoExpression(cls, undefined, expression => {
-      const analyzed = analyzeMember(expression, 'the checker')
-      checked.set(expression.member, analyzed)
-      return analyzed.result
-    })
-    const definition = dtoDefinition(cls)
-    const read = (expression: DtoExpression): Analyzed => {
-      const checker = checked.get(expression.member) as Analyzed
-      return checker.ast === undefined
-        ? checker
-        : analyzeMember(
-            { ...expression, options: this.runtimeOptions(definition, expression) },
-            'with the types JSON values have, the checker'
-          )
-    }
+    const { columnRoots, fhirType } = dtoDefinition(cls)
     const members = new Map<string, Analyzed>()
     forEachDtoExpression(cls, undefined, expression => {
-      const analyzed = read(expression)
-      members.set(expression.member, analyzed)
+      const { member, expression: text, options } = expression
+      const checked = analyzeMember(expression)
+      const onRoot = { member, expression: text, options: { ...options, inputType: columnRoots[member] ?? fhirType } }
+      const analyzed = checked.ast === undefined ? checked : analyzeMember(expression, checkDtoExpression(onRoot))
+      members.set(member, analyzed)
       return analyzed.result
     })
     this.analyses.set(cls, members)
     return members
-  }
-
-  /**
-   * An expression's analysis options with the types JSON values have at run
-   * time: a `callerEnv` or `envTypes` primitive declaration becomes the System
-   * type `toTypedValue` gives its JSON value (`FHIR.string` is a
-   * `System.String`).
-   */
-  private runtimeOptions(definition: DtoDefinition, { member, options }: DtoExpression): AnalyzeOptions {
-    const { model } = options
-    const callerNames = new Set(definition.callerEnvNames)
-    // A var the DTO binds keeps the type of its expression.
-    const declaredEnvNames = new Set(Object.keys(withoutNames(definition.engine.defaults.envTypes, definition.vars)))
-    let variables = options.variables
-    if (variables !== undefined && model !== undefined) {
-      const resourceType = model.resolveType('Resource')
-      const resources = new Set(
-        resourceType === undefined ? [] : [resourceType, ...(model.subtypesOf?.(resourceType) ?? [])]
-      )
-      const next: Record<string, DeclaredVariable> = {}
-      for (const [name, variable] of Object.entries(variables)) {
-        next[name] =
-          variable.types !== undefined && (callerNames.has(name) || declaredEnvNames.has(name))
-            ? { ...variable, types: jsonRuntimeTypes(variable.types, model, resources, callerNames.has(name)) }
-            : variable
-      }
-      variables = next
-    }
-    // The compiled code of a column runs on the class's root type alone (see `host`).
-    const inputType = definition.columnRoots[member] ?? definition.fhirType
-    return { ...options, inputType, ...(variables !== undefined && { variables }) }
   }
 
   private compileMember(
@@ -372,8 +286,6 @@ export class DtoCompiler {
       boundVars: number
       varNames: string[]
       possible: Unit['possible']
-      /** The model's resource types. */
-      resources: ReadonlySet<string>
     }
   ): string | Refusal {
     if (analyzed.ast === undefined) {
@@ -421,8 +333,6 @@ export class DtoCompiler {
     shared: {
       boundVars: number
       varNames: string[]
-      possible: Unit['possible']
-      resources: ReadonlySet<string>
     },
     unit: Unit
   ): string {
@@ -436,30 +346,15 @@ export class DtoCompiler {
     if (name === 'rowTotal') {
       return '[c.t]'
     }
-    // The checker types an env name from its declaration when it has one, and
-    // the engine types the value itself (`toTypedValue`), so a declaration
-    // holds only where the two agree.
+    const unread = types?.find(type => UNREAD_TYPES.has(type))
+    if (unread !== undefined) {
+      throw new Unsupported(`%${name}, declared as ${unread}`, span)
+    }
+    // An engine whose env does not fit its declarations was refused when it was constructed.
     if (definition.columnEnv !== undefined && Object.hasOwn(definition.columnEnv, name)) {
-      if (types !== undefined) {
-        const covered = new Set(shared.possible(types))
-        const held = envCollection(name, definition.columnEnv[name]).find(item => !covered.has(item.type))
-        if (held !== undefined) {
-          throw new Unsupported(
-            `%${name}, declared as ${types.join(' | ')}, which holds a value of type ${held.type}`,
-            span
-          )
-        }
-      }
       return `E${property(name)}`
     }
     const isCallerEnv = definition.callerEnvNames.includes(name)
-    if (isCallerEnv) {
-      // The build does not see a caller's value, only its declaration.
-      const declared = types?.find(type => !JSON_SYSTEM_TYPES.has(type) && !shared.resources.has(type))
-      if (declared !== undefined) {
-        throw new Unsupported(`%${name}, declared as ${declared}, a type the engine does not give a JSON value`, span)
-      }
-    }
     if (isCallerEnv || CALL_CONTEXT_NAMES.has(name)) {
       return `${unit.helper('callerEnv')}(c, ${JSON.stringify(name)})`
     }
@@ -608,15 +503,45 @@ export class DtoCompiler {
 }
 
 /**
+ * The declarations of a class's `callerEnv` names, as the runtime checks a
+ * call's values against them (`CompiledDto.callerEnv`), or why a build refuses
+ * the class.
+ */
+function declaredCallerEnv(
+  definition: DtoDefinition,
+  model: ModelProvider,
+  objectOf: (type: string) => DeclaredRoot
+): Record<string, CompiledDeclaration> | string {
+  const declared: Record<string, CompiledDeclaration> = {}
+  for (const name of definition.callerEnvNames) {
+    const declaration = definition.columnEnvTypes[name]
+    if (declaration === undefined) {
+      continue
+    }
+    const { type, collection } = declaration
+    const fits: CompiledDeclaration['fits'][number][] = []
+    for (const written of [type].flat()) {
+      const canonical = canonicalFocusType(model, written)
+      const system = canonical === undefined ? undefined : systemTypeOfName(canonical)
+      if (canonical === undefined || (system !== undefined && !CHECKED_TYPES.has(system))) {
+        return `its callerEnv declares %${name} as ${written}, a type a build does not check a value against`
+      }
+      fits.push(system ?? { type: typeLocalName(canonical), ...objectOf(canonical) })
+    }
+    if (fits.filter(fit => typeof fit !== 'string' && !fit.resource).length > 1) {
+      return `its callerEnv declares %${name} as ${[type].flat().join(' | ')}, and an object does not say which it is`
+    }
+    declared[name] = { type, ...(collection === true && { collection }), fits }
+  }
+  return declared
+}
+
+/**
  * Which subjects a class projects, as the runtime's subject check reads it (see
  * `CompiledDto.root`): the subtypes of its type, or the resources that are not
  * one, whichever list is shorter.
  */
-function rootOf(
-  resource: boolean,
-  subtypes: readonly string[],
-  resources: readonly string[]
-): { resource: boolean; only: string[] } | { resource: boolean; except: string[] } {
+function rootOf(resource: boolean, subtypes: readonly string[], resources: readonly string[]): DeclaredRoot {
   const accepted = new Set(subtypes)
   const except = resources.filter(type => !accepted.has(type)).map(typeLocalName)
   return subtypes.length > 0 && except.length <= subtypes.length

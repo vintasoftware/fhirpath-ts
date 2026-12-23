@@ -1172,18 +1172,6 @@ describe('expressions the compiler refuses', () => {
     ])
   })
 
-  // A caller env `code` reaches a column as the System.String `toTypedValue` gives it, with no `id`.
-  it('an error only the types JSON values have show', () => {
-    const engine = new FhirPathEngine({ model: r4Model })
-    class Row extends engine.defineView('Patient', { callerEnv: { c: { type: 'code' } } }) {
-      value = this.column('%c.id', { collection: true })
-    }
-    expect(analyzeDto(Row)).toEqual([])
-    expect(new DtoCompiler().compile(Row).unsupported.map(found => found.reason)).toEqual([
-      "with the types JSON values have, the checker reports: Element 'id' is not defined on System.String",
-    ])
-  })
-
   it('names the class, the member, and the expression', () => {
     const { Row } = single('Patient', 'today()')(ENGINE)
     expect(new DtoCompiler().compile(Row as DtoClass)).toEqual({
@@ -1615,6 +1603,80 @@ describe('precompiled classes', () => {
       given: ['Amy'],
       other: 'sparse',
     })
+  })
+
+  it('reads an env value as its declared type', () => {
+    const pair = both(lib => {
+      const fp = new lib.FhirPathEngine({
+        model: lib.r4Model,
+        env: { owner: { family: 'Shaw' }, rate: 2, kind: 'home', since: '2020-01-31' },
+        envTypes: {
+          owner: { type: 'HumanName' },
+          rate: { type: 'System.Decimal' },
+          kind: { type: 'code' },
+          since: { type: 'date' },
+        },
+      })
+      class Row extends fp.defineView('Patient', {
+        callerEnv: {
+          who: { type: 'HumanName' },
+          whole: { type: 'integer' },
+          part: { type: 'System.Decimal' },
+          any: { type: ['Element', 'DomainResource'], collection: true },
+        },
+      }) {
+        owner = this.column('%owner.ofType(HumanName).family')
+        rate = this.column('%rate.ofType(System.Decimal)')
+        notInteger = this.column('%rate.ofType(System.Integer)', { collection: true })
+        kind = this.column('%kind.ofType(code)')
+        since = this.column('%since.toString()')
+        family = this.column('%who.ofType(HumanName).family')
+        whole = this.column('%whole')
+        part = this.column('%part')
+        any = this.column('%any.count()')
+      }
+      return { Row }
+    })
+    const fitting = { who: { family: 'Reyes' }, whole: 3, part: 1.5, any: [{}, sparse, weight] }
+    expect(outcome(pair.precompiled.Row, amy, { env: fitting })).toEqual({
+      ...{ owner: 'Shaw', rate: 2, notInteger: [], kind: 'home', since: '2020-01-31' },
+      ...{ family: 'Reyes', whole: 3, part: 1.5, any: 3 },
+    })
+    const misfits: Record<string, unknown>[] = [
+      { who: 'Reyes' },
+      { who: sparse },
+      { who: [{}, {}] },
+      { whole: 1.5 },
+      { whole: '3' },
+      { part: '1.5' },
+      { any: ['text'] },
+      { any: [{ resourceType: 'Bundle' }] },
+    ]
+    for (const change of [{}, { part: -0 }, { who: undefined }, ...misfits]) {
+      const env = { ...fitting, ...change }
+      expect(outcome(pair.precompiled.Row, amy, { env })).toStrictEqual(outcome(pair.engine.Row, amy, { env }))
+      // An env that does not fit throws before the first row, also without one, and onRowError does not see it.
+      const read = (Row: typeof pair.engine.Row, input: unknown[]): unknown => {
+        const errors: unknown[] = []
+        const onRowError = (error: Error): 'skip' => (errors.push(error.message), 'skip')
+        return [outcome(Row, input, { env, onRowError }), errors]
+      }
+      for (const input of [[], [amy, sparse], [{ resourceType: 'Observation' }, amy]]) {
+        const built = read(pair.precompiled.Row, input)
+        expect(JSON.stringify(built)).toBe(JSON.stringify(read(pair.engine.Row, input)))
+        if (misfits.includes(change)) {
+          expect(built).toEqual([{ name: 'FhirPathTypeError', message: expect.any(String) }, []])
+        }
+      }
+      // Without onRowError, both name a wrong subject first.
+      const wrong = [{ resourceType: 'Observation' }]
+      expect(outcome(pair.precompiled.Row, wrong, { env })).toStrictEqual(outcome(pair.engine.Row, wrong, { env }))
+    }
+    for (const change of misfits) {
+      expect(outcome(pair.precompiled.Row, amy, { env: { ...fitting, ...change } })).toMatchObject({
+        message: expect.stringMatching(/does not fit its declared type|but its declaration allows one/),
+      })
+    }
   })
 
   it("reads a DTO's own var as its expression yields it, whatever the engine declares for the name", () => {
@@ -2124,8 +2186,7 @@ describe('classes the compiler refuses', () => {
   )
 
   // A column with `{ type }` or `{ enum }` compiles using its body's actual
-  // analyzed types, so calls match the engine even on `ofType()` or when the
-  // annotation uses a FHIR primitive (`{ type: 'string' }`) for a System value.
+  // analyzed types, so calls match the engine even on `ofType()`.
   const medicated = {
     resourceType: 'Patient',
     contained: [
@@ -2136,10 +2197,10 @@ describe('classes the compiler refuses', () => {
   it('compiles calls to columns with { type } or { enum } using their real body types', () => {
     const pair = both(lib => {
       const fp = new lib.FhirPathEngine({ model: lib.r4Model })
-      class ClinicDto extends fp.defineDto('Patient', { callerEnv: { clinic: { type: 'string' } } }) {
+      class ClinicDto extends fp.defineDto('Patient', { callerEnv: { clinic: { type: 'code' } } }) {
         // A call to a column declared later reads what that column's body yields too.
-        early = this.column('place().ofType(System.String)', { collection: true })
-        // A caller env string is a System.String; a call reads what the column's body yields.
+        early = this.column('place().ofType(code)', { collection: true })
+        // A caller env value has its declared type; a call reads what the column's body yields.
         place = this.column('%clinic', { type: 'string' })
       }
       class PatientDto extends fp.defineDto('Patient') {
@@ -2161,7 +2222,7 @@ describe('classes the compiler refuses', () => {
         notMeds = this.column('meds().ofType(Patient).id', { collection: true })
         self = this.column('self().id', { collection: true })
         clinic = this.column('%clinic')
-        notCode = this.column('%clinic.ofType(code)', { collection: true })
+        notCode = this.column('%clinic.ofType(System.String)', { collection: true })
         over = this.criteria('multipleBirth.ofType(integer) > %limit')
         born = this.column('birthDate.toString()')
       }
@@ -2290,48 +2351,38 @@ describe('classes the compiler refuses', () => {
     expect(outcome(Row, sparse)).toEqual({ value: ['name'] })
   })
 
-  // The engine types an env value from the value itself, never from its
-  // declaration. Datatype declarations and mismatched owned env declarations are refused.
-  const callerDeclared = 'a type the engine does not give a JSON value'
   it.each([
+    ['date', 'its callerEnv declares %day as date, a type a build does not check a value against'],
     [
-      { callerEnv: { who: { type: 'HumanName' } } },
-      {},
-      '%who.ofType(HumanName).family',
-      `%who, declared as FHIR.HumanName, ${callerDeclared}`,
+      'System.Quantity',
+      'its callerEnv declares %day as System.Quantity, a type a build does not check a value against',
     ],
+    ['Nope', 'its callerEnv declares %day as Nope, a type a build does not check a value against'],
     [
-      { callerEnv: { rate: { type: 'System.Decimal' } } },
-      {},
-      '%rate.ofType(System.Decimal)',
-      'ofType(System.Decimal) after a step that mixes its types',
+      ['CodeableConcept', 'Reference'],
+      'its callerEnv declares %day as CodeableConcept | Reference, and an object does not say which it is',
     ],
-    [
-      {},
-      { env: { who: { family: 'Shaw' } }, envTypes: { who: { type: 'HumanName' } } },
-      '%who.ofType(HumanName).family',
-      '%who, declared as FHIR.HumanName, which holds a value of type Object',
-    ],
-    [
-      {},
-      { env: { rate: 2 }, envTypes: { rate: { type: 'System.Decimal' } } },
-      '%rate.ofType(System.Decimal)',
-      '%rate, declared as System.Decimal, which holds a value of type System.Integer',
-    ],
-  ])(
-    'an env name declared as a type the engine does not give its value: %o %o',
-    (view, options, expression, reason) => {
-      const engine = new FhirPathEngine({ model: r4Model, ...options } as never)
-      const base = engine.defineView('Patient', view as never) as unknown as new () => {
-        column(path: string, options: object): unknown
-      }
-      class Row extends base {
-        value = this.column(expression, { collection: true })
-      }
-      expect(reasons(Row)).toEqual([`the compiler does not translate ${reason}`])
-      expect(outcome(Row, amy, { env: { who: { family: 'Shaw' }, kind: 'abc', rate: 2 } })).toEqual({ value: [] })
+  ])('a class with a callerEnv name declared as %s', (type, reason) => {
+    class Row extends new FhirPathEngine({ model: r4Model }).defineView('Patient', {
+      callerEnv: { day: { type: type as never } },
+    }) {
+      value = this.column('gender')
     }
-  )
+    expect(reasons(Row)).toEqual([reason])
+  })
+
+  it('an engine env value declared as a System.Quantity', () => {
+    const engine = new FhirPathEngine({
+      model: r4Model,
+      env: { dose: { value: 2, unit: 'mg' } },
+      envTypes: { dose: { type: 'System.Quantity' } },
+    })
+    class Row extends engine.defineView('Patient') {
+      value = this.column('%dose', { collection: true })
+    }
+    expect(reasons(Row)).toEqual(['the compiler does not translate %dose, declared as System.Quantity'])
+    expect(outcome(Row, amy)).toEqual({ value: [{ value: 2, unit: 'mg' }] })
+  })
 
   // In a called column the engine reads these from env, and compiled code reads the built-in value.
   it.each([

@@ -587,7 +587,7 @@ export interface OptionScopes<N> {
   vars: Record<string, SiteVariable>
   /** Final declarations only, without value-only names. */
   varDeclarations: Record<string, SiteVariable>
-  /** The site inherits the engine's default varTypes: a closed EvaluateOptions object without varTypes. */
+  /** The engine's default varTypes lie under the site's: an EvaluateOptions object whose varTypes names are all known. */
   inheritsVarDeclarations: boolean
   /**
    * The options bind variables whose names the source cannot enumerate before
@@ -649,7 +649,7 @@ export function optionScopes<N>(
     env: { ...envScope.variables, ...untyped },
     vars: varScope.variables,
     varDeclarations: Object.fromEntries(Object.entries(varScope.declarations).filter(([name]) => !(name in untyped))),
-    inheritsVarDeclarations: !analyzer && !unknownOptions && varDeclarations === undefined,
+    inheritsVarDeclarations: !analyzer && !unknownOptions && !varScope.declarationsOpen,
     openBeforeVars,
     openAfterVars:
       openBeforeVars ||

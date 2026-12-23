@@ -417,11 +417,13 @@ operations on it. Omitting `ordered` keeps the ordering unknown.
 A host that evaluates with `env` and `vars` can give the analyzer the same
 values, and it declares each variable from them. A typed value gives its type
 and never its content, so a value typed with `toTyped({}, type)` stands for
-data that does not exist yet. JSON with a `resourceType` gives that resource,
-and other JSON no type. A typed `vars` collection gives its types and size,
+an object that does not exist yet. Declare a primitive that does not exist yet
+in `envTypes`, which needs no value. JSON with a `resourceType` gives that
+resource, and other JSON no type. A typed `vars` collection gives its types and size,
 and a `vars` expression the result type the analyzer infers for it; its own
 diagnostics are not reported. `envTypes` and `varTypes` win over the values,
-and `variables` over both:
+and `variables` over both. The analyzer does not check that a value fits its
+declaration; the engine throws when it binds one that does not:
 
 ```ts
 analyzeExpression('answer.value | %qitem.linkId | %context.linkId', {
@@ -476,9 +478,8 @@ explicit analyzer options. `analyzeEngineDtos()` checks all DTOs registered on a
 engine. Both take the DTO's `env` and `vars` from that engine, so their options
 declare caller environment names in `variables` and take no `env` or `vars`. A
 function in the options adds a name the engine does not have. The engine's
-function wins over one of the same name, as it does when the column runs. So does
-a value the engine's `env` binds; a name the engine only declares, such as in
-`envTypes`, takes the type `variables` gives it.
+function wins over one of the same name, as it does when the column runs. So do
+a value the engine's `env` binds and a declaration in its `envTypes`.
 
 ## Shared expression-site rules
 

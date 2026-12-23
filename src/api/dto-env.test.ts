@@ -300,18 +300,15 @@ describe('a DTO env reaches its own columns and stops there', () => {
     const typed = r4.evaluateTyped('status', weighed)
     const mixed = [typed[0], 'json']
     expect(Layered.from(weighed, { env: { requestId: 'r-5', own: mixed } as never }).seen).toBe('engine/dto/r-5/0')
-    // A caller value that cannot convert fails each row, as the merged env did.
+    // A caller value that cannot convert fails the projection before its first row.
     const failures: unknown[] = []
-    expect(
+    expect(() =>
       Layered.from([weighed, weighed], {
         env: { requestId: mixed } as never,
         onRowError: error => (failures.push(error.cause), 'skip'),
       })
-    ).toEqual([])
-    expect(failures.map(failure => (failure as Error).message)).toEqual([
-      'The env value %requestId mixes typed values and JSON; pass one or the other',
-      'The env value %requestId mixes typed values and JSON; pass one or the other',
-    ])
+    ).toThrow('The env value %requestId mixes typed values and JSON; pass one or the other')
+    expect(failures).toEqual([])
     // Strict evaluation analyzes each column against the same three layers.
     expect(Layered.from(weighed, { strict: true, env: { requestId: 'r-6' } }).seen).toBe('engine/dto/r-6/0')
     // Every leading `%` is stripped, so a doubled prefix names the variable on every route.

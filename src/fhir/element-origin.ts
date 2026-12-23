@@ -51,13 +51,14 @@ export function childValue(value: TypedValue, parent: TypedValue, name: string, 
 
 /**
  * Brand the values an evaluation returns, so a later evaluation takes them as
- * typed input. A value read by navigation already carries its origin.
+ * typed input. A value read by navigation already carries its origin. The array
+ * is a new one, because an env table may keep the evaluation's own.
  */
-export function brandTyped(values: TypedValue[]): TypedValue[] {
+export function brandTyped(values: readonly TypedValue[]): TypedValue[] {
   for (const value of values) {
     if (!Origin.has(value)) new Origin(value, null)
   }
-  return values
+  return [...values]
 }
 
 /** True for a value an evaluation returned or `toTyped()` built, never for JSON. */

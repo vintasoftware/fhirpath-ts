@@ -91,8 +91,31 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   redeclares such a column over an expression of another type needs the field's
   type written out, or TypeScript reports TS2416. The source pass of
   `fhirpath-check` and the ESLint rule no longer read a `type` or `enum` at a
-  call, whose result is unknown to them. Environment declarations (`envTypes`,
-  `callerEnv`) are not applied to values ([#173](https://github.com/vintasoftware/fhirpath-ts/issues/173)).
+  call, whose result is unknown to them.
+- **Breaking:** the engine applies `envTypes` and `callerEnv` declarations to
+  the values it binds, as the checkers and TypeScript already read them. JSON
+  takes the declared type, as `toTyped()` gives it. With `who` declared as
+  `HumanName`, `rate: 2` as `System.Decimal`, and `kind` as `code`,
+  `%who.ofType(HumanName).family` and `%kind.ofType(code)` return their values,
+  where they were empty, and `%rate.ofType(System.Integer)` is empty, where it
+  returned `2`. A value that does not fit its declaration throws a
+  `FhirPathTypeError`: a string declared as `HumanName`, an object declared as
+  `System.String`, a resource of another type, an object declared as one of
+  several object types, or several items without `collection: true`. A function's
+  `envTypes` and a DTO's `callerEnv` also type what a body reads from its
+  caller's env. An engine default that does not fit throws when the engine
+  is constructed, and an `env` value of a projection throws before the first row:
+  `onRowError` does not receive it, nor the error of an `env` value that mixes
+  typed values and JSON, which it received for each row. To migrate, correct the declaration or the value; a string
+  declared as `string` is now a `FHIR.string`, so write `ofType(string)` for
+  `ofType(System.String)`, or declare `System.String`. Per-call `envTypes` and
+  `varTypes` now merge with the engine's by name, as documented, where they
+  replaced them. In `project()` and `from()` of a DTO or view, the engine's and
+  the class's declarations of a name win over the call's `envTypes`, because the
+  columns were typed from them. `toTyped()` also refuses a value that is not of the type, such
+  as a string typed as `HumanName` or `date`
+  ([#173](https://github.com/vintasoftware/fhirpath-ts/issues/173)). See
+  [Type context declarations](docs/api.md#type-context-declarations).
 - **Breaking:** `defineDto()` and `defineView()` refuse a `vars` name that is
   an environment value of every row: a name of the DTO's `env` or
   `callerEnv`, a name the engine's `env` binds, `%rowIndex`, `%rowTotal`, or a
@@ -240,11 +263,12 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - `analyzeDto()` and `analyzeEngineDtos()` check a column with the value the
   engine's `env` binds when their `variables` option declares the same name, as
   the column runs with that value. The option replaced it, so a valid column
-  could be reported and a wrong one accepted. It still sets the type of any
-  other name, such as one the engine only declares in `envTypes`. Projecting a
-  DTO or view with `strict: true` follows the same rule: a call's `envTypes` no
-  longer changes the type of a value that the engine's or the DTO's `env` binds,
-  nor does the engine's `envTypes` for a value of the DTO's `env`. The engine's
+  could be reported and a wrong one accepted. A name in the engine's `envTypes`
+  also keeps its declaration, and the option still sets the type of any other
+  name. Projecting a DTO or view with `strict: true` follows the same rule: a
+  call's `envTypes` no longer changes the type of such a name or of a value that
+  the DTO's `env` binds, nor does the engine's `envTypes` for a value of the
+  DTO's `env`. The engine's
   or a call's `varTypes` no longer changes the type of a var the DTO binds, and
   a call's declarations add to the engine's by name instead of replacing them.
 - A precompiled build types a var of a DTO from its expression when the engine's

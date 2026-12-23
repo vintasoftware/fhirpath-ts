@@ -5,8 +5,10 @@ import {
   COLUMN_NAMES,
   type ColumnNames,
   contextOver,
+  declaredTable,
   EMPTY_TABLE,
   envCollections,
+  type EnvDeclarations,
   type EvaluationContext,
   type HostExpressionFunction,
   type HostFunction,
@@ -18,8 +20,10 @@ import {
   type NameTable,
   type NarrativeSanitizer,
   normalizeEnvKeys,
+  overlaid,
   type RegexEngine,
   scopeFor,
+  type TypedCollections,
   typedOrJsonCollection,
 } from '../engine/context.ts'
 import { evaluateNode } from '../engine/evaluator.ts'
@@ -67,7 +71,7 @@ export type SingleCustomFunction =
       signature?: CustomFunctionSignature
       /** Environment values available only while this expression body runs. */
       env?: Record<string, unknown>
-      /** Explicit types or refinements for this function-local environment. */
+      /** Declared types of this function-local environment, as for `EvaluateOptions.envTypes`. */
       envTypes?: FhirpathTypeDeclarations
       /** Return one criteria Boolean. An empty body result becomes `false`. */
       criteria?: boolean
@@ -96,7 +100,10 @@ export interface EvaluateOptions {
   strict?: boolean
   /** Environment variables (`%name`), keyed with or without the leading `%`. */
   env?: Record<string, unknown>
-  /** Explicit types or refinements for environment values. */
+  /**
+   * Declared types of environment values. A JSON value takes the declared type,
+   * and a value that does not fit it throws.
+   */
   envTypes?: FhirpathTypeDeclarations
   /**
    * FHIRPath bindings evaluated against the input in declaration order. They
@@ -441,7 +448,7 @@ function planVars(vars: Record<string, AnyExpression | readonly TypedValue[]>): 
 /**
  * Option records that are snapshotted and frozen once built: an engine's own
  * defaults (`env`, `vars`, `functions`) and a DTO's `columnEnv` / tables.
- * `ContextFactory` and `envOverlay` keep derived tables keyed by these records;
+ * `ContextFactory` and `envTable` keep derived tables keyed by these records;
  * any record owned by a caller (such as per-call options) is read afresh on
  * every call.
  */
@@ -467,9 +474,13 @@ export function snapshotEnv(env: Readonly<Record<string, unknown>>): Record<stri
  * expression, or overload set), its `signature`, and any local `env` are copied
  * and frozen so later mutations to the caller's objects do not affect the
  * engine. Internal DTO column functions, and declarations another engine already
- * copied, keep their identity, by which the evaluator finds recursion.
+ * copied, keep their identity, by which the evaluator finds recursion. A local
+ * `env` value that does not fit its declaration throws here.
  */
-export function snapshotFunctions(functions: Readonly<Record<string, CustomFunction>>): Record<string, CustomFunction> {
+export function snapshotFunctions(
+  functions: Readonly<Record<string, CustomFunction>>,
+  model: ModelProvider | undefined
+): Record<string, CustomFunction> {
   if (fixedRecords.has(functions)) {
     return functions as Record<string, CustomFunction>
   }
@@ -477,34 +488,43 @@ export function snapshotFunctions(functions: Readonly<Record<string, CustomFunct
   for (const [name, fn] of Object.entries(functions)) {
     copy[name] =
       'overloads' in fn
-        ? Object.freeze({ overloads: Object.freeze(fn.overloads.map(snapshotSingleFunction)) })
-        : snapshotSingleFunction(fn)
+        ? Object.freeze({
+            overloads: Object.freeze(fn.overloads.map(overload => snapshotSingleFunction(overload, model))),
+          })
+        : snapshotSingleFunction(fn, model)
   }
   return snapshotRecord(copy)
 }
 
-function snapshotSingleFunction(fn: SingleCustomFunction): SingleCustomFunction {
+function snapshotSingleFunction(fn: SingleCustomFunction, model: ModelProvider | undefined): SingleCustomFunction {
   // A DTO column function is the engine's own frozen object, and `columnOrigin` reads it by identity.
   if (COLUMN_FUNCTIONS in fn || fixedRecords.has(fn)) {
     return fn
   }
-  const copy: SingleCustomFunction = {
+  const copy = {
     ...fn,
     ...(fn.signature !== undefined && { signature: frozenCopy(fn.signature) }),
     ...('env' in fn && fn.env !== undefined && { env: snapshotEnv(fn.env) }),
-  } as SingleCustomFunction
+    ...('envTypes' in fn && fn.envTypes !== undefined && { envTypes: snapshotTypes(fn.envTypes) }),
+  } as SingleCustomFunction & { env?: Record<string, unknown>; envTypes?: FhirpathTypeDeclarations }
+  if (copy.env !== undefined) envTable(copy.env, copy.envTypes, model)
   return snapshotRecord(copy)
 }
 
-/** A frozen deep copy of declaration data: plain objects, arrays, and primitives. */
+/** Snapshots a record of declarations once, so the engines that share it share the env table it types. */
+export function snapshotTypes<T>(types: Readonly<Record<string, T>>): Record<string, T> {
+  return fixedRecords.has(types) ? types : snapshotRecord(normalizeEnvKeys(frozenCopy(types)))
+}
+
+/** A frozen deep copy of declaration data: plain objects, arrays, and primitives. Data it made is kept. */
 function frozenCopy<T>(data: T): T {
-  if (typeof data !== 'object' || data === null) {
+  if (typeof data !== 'object' || data === null || fixedRecords.has(data)) {
     return data
   }
   const copy = Array.isArray(data)
     ? data.map(frozenCopy)
     : Object.fromEntries(Object.entries(data).map(([key, value]) => [key, frozenCopy(value)]))
-  return Object.freeze(copy) as T
+  return snapshotRecord(copy) as T
 }
 
 /** Host function records already converted from fixed `functions` records. */
@@ -513,8 +533,14 @@ const hostRecords = new WeakMap<object, Record<string, HostFunction>>()
 const functionTables = new WeakMap<object, NameTable<HostFunction>>()
 /** Var plans already made from fixed `vars` records. */
 const varPlans = new WeakMap<object, PlannedVar[]>()
-/** Env tables already built from fixed `env` records. */
-const envTables = new WeakMap<object, NameTable<TypedValue[]>>()
+interface EnvTable {
+  types: EnvDeclarations | undefined
+  model: ModelProvider | undefined
+  table: NameTable<TypedValue[]>
+}
+
+/** The last env table built from each fixed `env` record, with the declarations and model that typed its values. */
+const envTables = new WeakMap<object, EnvTable>()
 
 function hostRecordOf(functions: Record<string, CustomFunction>): Record<string, HostFunction> {
   const known = hostRecords.get(functions)
@@ -540,17 +566,25 @@ function varPlanOf(vars: Record<string, AnyExpression | readonly TypedValue[]>):
   return plan
 }
 
-function envTableOf(env: Record<string, unknown> | undefined): NameTable<TypedValue[]> {
-  if (env === undefined) {
-    return EMPTY_TABLE
-  }
+/**
+ * An `env` record as the collections a context binds, typed by its
+ * declarations. The table of a snapshotted record (an engine's defaults, a
+ * DTO's `columnEnv`, or an engine function's local `env`) is kept, so
+ * evaluations and the columns of one DTO share it. A caller's own record, of
+ * values or of declarations, is read afresh on every call.
+ */
+export function envTable(
+  env: Record<string, unknown>,
+  types: EnvDeclarations | undefined,
+  model: ModelProvider | undefined
+): NameTable<TypedValue[]> {
   const known = envTables.get(env)
-  if (known !== undefined) {
-    return known
+  if (known !== undefined && known.types === types && known.model === model) {
+    return known.table
   }
-  const table = envCollections(normalizeEnvKeys(env))
-  if (fixedRecords.has(env)) {
-    envTables.set(env, table)
+  const table = envCollections(env, types, model)
+  if (fixedRecords.has(env) && (types === undefined || fixedRecords.has(types))) {
+    envTables.set(env, { types, model, table })
   }
   return table
 }
@@ -576,13 +610,8 @@ export class ContextFactory implements HostTables {
   constructor(options: EvaluateOptions | undefined, env?: () => NameTable<TypedValue[]>) {
     this.#options = options
     this.#host = options?.functions === undefined ? undefined : hostRecordOf(options.functions)
-    if (env === undefined) {
-      const optionEnv = options?.env
-      this.#buildEnv = () => envTableOf(optionEnv)
-      this.#envTable = optionEnv === undefined ? EMPTY_TABLE : envTables.get(optionEnv)
-    } else {
-      this.#buildEnv = env
-    }
+    const { env: optionEnv, envTypes, model } = options ?? {}
+    this.#buildEnv = env ?? (() => (optionEnv === undefined ? EMPTY_TABLE : envTable(optionEnv, envTypes, model)))
     this.#vars = options?.vars === undefined ? undefined : varPlanOf(options.vars)
     // The types keep these options to the async entry points; an untyped caller
     // that passes one to a sync evaluation would otherwise see it ignored.
@@ -675,7 +704,7 @@ function hostExpressionFunction(custom: ColumnCustomFunction): HostExpressionFun
     declaration: custom,
     ast: typeof expression === 'string' ? parse(expression) : expression.ast,
     ...(inputTypes !== undefined && { inputTypes }),
-    ...(custom.env !== undefined && { env: envOverlay(custom.env) }),
+    ...((custom.env ?? custom.envTypes) !== undefined && { env: bodyEnv(custom.env, custom.envTypes) }),
     // Only a DTO column carries its function table.
     ...(functions !== undefined && { functions: functionsOverlay(functions), ownVariables: true }),
     ...(custom.criteria === true && { criteria: true }),
@@ -683,33 +712,28 @@ function hostExpressionFunction(custom: ColumnCustomFunction): HostExpressionFun
 }
 
 /**
- * Overlays already built, by the env record they were built from. A context
- * factory is made per evaluation and resolves every host function, so without
- * this a DTO's tables would be re-wrapped on every `evaluate()` — including
- * evaluations that never call one of its columns. The record is the DTO's
- * cached definition, one object shared by all of its columns, so the entry is
- * reached again on the next evaluation and released with the class.
+ * A function's local `env` over its caller's, both typed by the function's
+ * declarations. The local one is converted when a body first runs and kept
+ * while the calls use one model, and so is each collection of a caller's, for
+ * as long as that collection lives.
  */
-const overlays = new WeakMap<object, NameTable<TypedValue[]>>()
-
-/**
- * A snapshotted `env` record (such as a DTO's `columnEnv` or an engine function's
- * local `env`) wrapped once into a `NameTable`. Caller-owned records passed per
- * call are not cached and are converted afresh on every call.
- */
-export function envOverlay(env: Record<string, unknown>): NameTable<TypedValue[]> {
-  if (!fixedRecords.has(env)) {
-    return envCollections(normalizeEnvKeys(env))
+function bodyEnv(
+  env: Record<string, unknown> = {},
+  envTypes: EnvDeclarations | undefined
+): NonNullable<HostExpressionFunction['env']> {
+  const own = normalizeEnvKeys(env)
+  const types = normalizeEnvKeys(envTypes)
+  const readsCaller = Object.keys(types).some(name => !Object.hasOwn(own, name))
+  let built: (Omit<EnvTable, 'types'> & { typed: TypedCollections }) | undefined
+  return (callerEnv, model) => {
+    if (built === undefined || built.model !== model) {
+      built = { model, table: envTable(env, envTypes, model), typed: new Map() }
+    }
+    return overlaid(readsCaller ? declaredTable(callerEnv, types, model, built.typed) : callerEnv, built.table)
   }
-  let overlay = overlays.get(env)
-  if (overlay === undefined) {
-    overlay = envCollections(normalizeEnvKeys(env))
-    overlays.set(env, overlay)
-  }
-  return overlay
 }
 
-/** Function overlays already built, by the table they were built from (see `overlays`). */
+/** Function overlays already built, by the table they were built from. */
 const functionOverlays = new WeakMap<object, NameTable<HostFunction>>()
 
 /**

@@ -2,6 +2,7 @@ import fc from 'fast-check'
 
 import { r4Model as model } from '../../r4/index.ts'
 import { typesOverlap } from '../../values/type-compat.ts'
+import { PRIMITIVE_FOR_SYSTEM } from '../../values/typed-value.ts'
 import {
   BOOLEAN,
   type Callable,
@@ -131,16 +132,9 @@ const ENGINE_EXTERNALS: readonly Focus[] = [
 ]
 /** The caller env names, with the types a class may declare for each. */
 const CALLER_ENV = {
-  who: ['Patient', 'Resource', 'Observation'],
-  clinic: ['string', 'code'],
-  total: ['integer', 'decimal'],
-}
-/** The types the engine gives the JSON value of a declared primitive. */
-const CALLER_TYPES: Readonly<Record<string, readonly string[]>> = {
-  string: [STRING],
-  code: [STRING],
-  integer: [INTEGER],
-  decimal: [INTEGER, DECIMAL],
+  who: ['Patient', 'Resource', 'Observation', 'HumanName'],
+  clinic: ['string', 'code', 'System.String'],
+  total: ['integer', 'decimal', 'System.Integer', 'System.Decimal'],
 }
 
 /** What a class binds, and the names its columns can read. */
@@ -182,11 +176,11 @@ function bindings(
     }
     const type = pick(declared, binds >> 5)
     options.callerEnv = { ...options.callerEnv, [name]: { type } }
-    const types = CALLER_TYPES[type]
-    if (types === undefined) {
-      resource(`%${name}`, model.resolveType(type) as string)
+    const canonical = model.resolveType(type) ?? type
+    if (name === 'who') {
+      resource(`%${name}`, canonical)
     } else {
-      externals.push({ text: `%${name}`, types, many: false })
+      externals.push({ text: `%${name}`, types: [canonical], many: false })
     }
   })
   return [options, externals]
@@ -303,10 +297,11 @@ export function describeProgram({ classes }: Program): string {
 
 /** The env a call gives one class: a value of the declared type for each name the class takes from its caller. */
 export function callEnv({ options }: ClassSpec, values: CallerValues): Record<string, unknown> {
-  const held: Record<string, unknown> = { ...values, Resource: values.Observation, code: values.string }
+  const held: Record<string, unknown> = { ...values, Resource: values.Observation }
+  const twin = (type: string): string => PRIMITIVE_FOR_SYSTEM[type] ?? (type === 'code' ? 'string' : type)
   return {
     ...(values.extra !== undefined && { [values.extra]: 'a' }),
-    ...Object.fromEntries(Object.entries(options.callerEnv ?? {}).map(([name, { type }]) => [name, held[type]])),
+    ...Object.fromEntries(Object.entries(options.callerEnv ?? {}).map(([name, { type }]) => [name, held[twin(type)]])),
   }
 }
 

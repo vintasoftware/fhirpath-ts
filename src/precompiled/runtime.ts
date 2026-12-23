@@ -11,7 +11,9 @@ import { columnShaper, type PathColumn, type RowPosition } from '../api/column-s
 import { builtInConstant } from '../engine/built-in-constants.ts'
 import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
 import { isTypedValue } from '../fhir/element-origin.ts'
+import { fitDeclaration, holdsSystemType, type ValueDeclaration } from '../values/declared-value.ts'
 import { copyEnv } from '../values/json-numbers.ts'
+import { SYSTEM_DECIMAL } from '../values/typed-value.ts'
 import { collection, type Items, plain, unsigned } from './helpers.ts'
 
 /** What a compiled column reads besides its focus. */
@@ -42,14 +44,25 @@ export interface CompiledLinks {
   s(): Readonly<Record<string, CompiledColumn>>
 }
 
+/**
+ * Which objects a type takes: `resource` says that each one must state a
+ * `resourceType`, and `only` or `except` lists the `resourceType` values the
+ * type takes or refuses besides its own name.
+ */
+export type DeclaredRoot =
+  { resource: boolean; only: readonly string[] } | { resource: boolean; except: readonly string[] }
+
+/** A `callerEnv` declaration, with what fits each type it names: the values of a System type, or objects. */
+export interface CompiledDeclaration extends ValueDeclaration {
+  fits: readonly (string | (DeclaredRoot & { type: string }))[]
+}
+
 /** One class's compiled output: what the build appends to the class's module. */
 export interface CompiledDto {
-  /**
-   * Which subjects the class projects: `resource` says the root is a resource
-   * type, and `only` or `except` lists the `resourceType` values it takes or
-   * refuses besides its own type.
-   */
-  root: { resource: boolean; only: readonly string[] } | { resource: boolean; except: readonly string[] }
+  /** Which subjects the class projects. */
+  root: DeclaredRoot
+  /** The declarations of its `callerEnv` names, inherited ones included. */
+  callerEnv?: Readonly<Record<string, CompiledDeclaration>>
   /** The vars this class adds to its base's, in order. */
   vars?: readonly CompiledColumn[]
   /** The columns this class declares or redeclares. */
@@ -339,6 +352,7 @@ interface Plan {
   vars: readonly { name: string; read: CompiledColumn }[]
   functions: Readonly<Record<string, CompiledColumn>>
   check: (value: unknown, index: number) => void
+  callerEnv: CompiledDto['callerEnv']
 }
 
 /** The DTO classes from `cls` up to its first base, nearest last. */
@@ -410,16 +424,44 @@ function describeValue(value: unknown): string {
   return Array.isArray(value) ? 'an array' : `a ${typeof value}`
 }
 
+function takes(type: string, root: DeclaredRoot, resourceType: string): boolean {
+  return (
+    resourceType === type || ('only' in root ? root.only.includes(resourceType) : !root.except.includes(resourceType))
+  )
+}
+
+/** The call's env with each declared value checked, as `declaredItems` checks it on the engine. */
+function declaredEnv(
+  env: CompiledContext['e'],
+  declared: Readonly<Record<string, CompiledDeclaration>>
+): CompiledContext['e'] {
+  const typed = Object.entries(env).map(([name, items]) => {
+    const declaration = Object.hasOwn(declared, name) ? declared[name] : undefined
+    if (declaration === undefined) {
+      return [name, items]
+    }
+    const fit = (item: unknown): unknown => {
+      const found = declaration.fits.find(type => {
+        if (typeof type === 'string') return holdsSystemType(item, type)
+        if (typeof item !== 'object') return false
+        const { resourceType } = item as { resourceType?: unknown }
+        return typeof resourceType === 'string' ? takes(type.type, type, resourceType) : !type.resource
+      })
+      // The engine holds a decimal as a `Decimal`, which is never negative zero.
+      return found === undefined ? undefined : found === SYSTEM_DECIMAL ? unsigned(item) : item
+    }
+    return [name, fitDeclaration(name, items, declaration, fit)]
+  })
+  return Object.fromEntries(typed) as CompiledContext['e']
+}
+
 /** Checks one subject against the DTO type before its row is projected, as the engine does. */
-function subjectCheck(cls: DtoClass, root: CompiledDto['root']): (value: unknown, index: number) => void {
+function subjectCheck(cls: DtoClass, root: DeclaredRoot): (value: unknown, index: number) => void {
   const fhirType = cls.fhirType
-  const accepts = (resourceType: string): boolean =>
-    resourceType === fhirType ||
-    ('only' in root ? root.only.includes(resourceType) : !root.except.includes(resourceType))
   return (value, index) => {
     const resourceType =
       typeof value === 'object' && value !== null ? (value as { resourceType?: unknown }).resourceType : undefined
-    if (typeof resourceType === 'string' && !accepts(resourceType)) {
+    if (typeof resourceType === 'string' && !takes(fhirType, root, resourceType)) {
       throw new FhirPathTypeError(
         `project(): row ${index} is a ${resourceType}, but ${cls.name} declares fhirType '${fhirType}'`
       )
@@ -474,6 +516,7 @@ function planOf(cls: DtoClass): Plan {
     vars: vars.map((read, index) => ({ name: names[index] as string, read })),
     functions,
     check: subjectCheck(cls, own.root),
+    callerEnv: own.callerEnv,
   }
   plans.set(cls, plan)
   return plan
@@ -527,33 +570,31 @@ function projectRow(
   return row
 }
 
-/** The column a failing row was reading, for its ProjectionRowError. */
+/** What the rows of one projection share. */
 interface Reading {
+  /** The column a failing row was reading, for its ProjectionRowError. */
   column: string | undefined
 }
 
 function project(cls: DtoClass, input: unknown, options: ProjectOptions | undefined): unknown {
   assertSupportedOptions(options)
   const plan = planOf(cls)
-  const env = options?.env === undefined ? NO_ENV : collections(options.env, (baseOf(cls) as Base).callerEnv)
   const onRowError = options?.onRowError
-  const reading: Reading = { column: undefined }
-  if (!Array.isArray(input) && !isBundle(input)) {
-    if (onRowError === undefined) {
-      plan.check(input, 0)
-      return projectRow(plan, input, env, { index: 0, total: 1 }, reading)
-    }
-    return projectChecked(plan, input, env, { index: 0, total: 1 }, reading, onRowError)[0]
-  }
-  const subjects = toSubjects(input)
-  const total = subjects.length
+  const single = !Array.isArray(input) && !isBundle(input)
+  const subjects = single ? [input] : toSubjects(input).map(subject => subject.value)
   if (onRowError === undefined) {
-    subjects.forEach((subject, index) => plan.check(subject.value, index))
-    return subjects.map((subject, index) => projectRow(plan, subject.value, env, { index, total }, reading))
+    subjects.forEach((subject, index) => plan.check(subject, index))
   }
-  return subjects.flatMap((subject, index) =>
-    projectChecked(plan, subject.value, env, { index, total }, reading, onRowError)
-  )
+  // As on the engine, an env that does not fit fails the projection, not each row.
+  const passed = options?.env === undefined ? NO_ENV : collections(options.env, (baseOf(cls) as Base).callerEnv)
+  const env = plan.callerEnv === undefined ? passed : declaredEnv(passed, plan.callerEnv)
+  const reading: Reading = { column: undefined }
+  const total = subjects.length
+  const rows =
+    onRowError === undefined
+      ? subjects.map((subject, index) => projectRow(plan, subject, env, { index, total }, reading))
+      : subjects.flatMap((subject, index) => projectChecked(plan, subject, env, { index, total }, reading, onRowError))
+  return single ? rows[0] : rows
 }
 
 /** One row under `onRowError`: a failure becomes a ProjectionRowError the handler skips or stops on. */
