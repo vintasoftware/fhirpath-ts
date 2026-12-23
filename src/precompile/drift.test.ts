@@ -83,12 +83,13 @@ describe('every element of every type an R4 resource holds', () => {
   /** Each element, each type of a choice element, and each element one level down. */
   function pathsOf(type: string): string[] {
     return elementsOf(type).flatMap(({ name, types, isChoice }) => {
-      const steps = isChoice
-        ? types.map(choice => `ofType(${choice})`)
-        : types.filter(inner => !isPrimitive(inner)).flatMap(inner => elementsOf(inner).map(element => element.name))
       // Quoted, because a column cannot start with a bare `div`, an element of Narrative.
       const own = `\`${name}\``
-      return [own, ...steps.map(step => `${own}.${step}`)]
+      const typed = isChoice ? types.map(choice => `${own}.ofType(${choice})`) : [own]
+      const nested = types.flatMap((inner, index) =>
+        isPrimitive(inner) ? [] : elementsOf(inner).map(element => `${typed[index]}.${element.name}`)
+      )
+      return [...new Set([own, ...typed, ...nested])]
     })
   }
 
@@ -139,7 +140,7 @@ describe('every element of every type an R4 resource holds', () => {
     expect(mismatches).toEqual([])
     // Two empty rows are equal too, so the subjects must give every column a value.
     expect(unread).toEqual([])
-    expect(columns).toBeGreaterThan(32_000)
+    expect(columns).toBeGreaterThan(36_000)
   })
 })
 
