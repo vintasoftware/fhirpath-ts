@@ -657,12 +657,13 @@ export class DtoCompiler {
     }
     // The engine runs a called column with the caller's context, and the
     // column's code was compiled for its own class's. That class compiles, so
-    // the columns it calls on other classes pass this test too, and the checker
-    // refuses a call to a column that reads a var, which a called column does not see.
-    const { callerEnvNames } = dtoDefinition(origin.dto)
+    // the columns it calls on other classes pass this test too. A called column
+    // does not see its DTO's vars, so it reads a var's name from the caller's env.
+    const { callerEnvNames, vars } = dtoDefinition(origin.dto)
+    const fromCaller = new Set([...CALL_CONTEXT_NAMES, ...callerEnvNames, ...Object.keys(normalizeEnvKeys(vars))])
     for (const { expression, states: nodes } of run) {
       for (const read of nodes?.keys() ?? []) {
-        if (read.kind === 'external' && (CALL_CONTEXT_NAMES.has(read.name) || callerEnvNames.includes(read.name))) {
+        if (read.kind === 'external' && fromCaller.has(read.name)) {
           throw dependsOnCaller(node, `'${expression.member}' reads %${read.name}`)
         }
         if (read.kind === 'call' && read.name === 'defineVariable') {

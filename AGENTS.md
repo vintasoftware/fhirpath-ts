@@ -814,8 +814,9 @@ engine is in the output.
   its caller. The engine runs a called column with the caller's `%context`,
   `%resource`, `%rootResource`, and env, and the body was compiled for its own
   class's. So a column of another class may read none of these, a `callerEnv`
-  name included, and may not call `defineVariable()`, itself or in a column it
-  calls. Do not compare the caller's types with the column's to accept more
+  name or a var of its DTO included, and may not call `defineVariable()`, itself
+  or in a column it calls. The checker refuses a call to a column that reads a
+  var only where the caller's env does not bind that name. Do not compare the caller's types with the column's to accept more
   calls: that needs a proof for each name, through every column of the chain.
   `columnsRun` reads the columns of one class only, because the called class
   must compile too, and it passes the same test for the columns it calls.
@@ -826,8 +827,7 @@ engine is in the output.
 - The engine refuses a call to a running declaration
   (`activeExpressionFunctions`), so `host()` refuses a call to a column that
   calls the current one. Only columns of one class can form such a cycle: an
-  engine registers a DTO that is already defined. The checker refuses a call to
-  a column that reads a var, so the compiler has no rule of its own for it.
+  engine registers a DTO that is already defined.
 - `defineDto()`/`defineView()` refuse a `vars` name that a row's env holds,
   as the engine refuses that var on every row. A per-call `env` name is known
   only at run time: the runtime throws the engine's message on each row for

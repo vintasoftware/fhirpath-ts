@@ -226,8 +226,9 @@ refuses a call to a column that calls itself, directly or through other columns,
 even where a base case would end the recursion.
 
 A called column starts with no variables, so a build refuses a call to a column
-that reads its DTO's `vars`, also from the DTO's own columns and vars: the
-engine reports the variable as undefined there.
+that reads its DTO's `vars`, also from the DTO's own columns and vars. The
+engine reports the variable as undefined there, or reads a value of that name
+from the caller's env.
 
 A refused column fails the build with its class, field, and the reason:
 

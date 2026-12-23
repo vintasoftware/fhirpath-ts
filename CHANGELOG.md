@@ -18,7 +18,7 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   column the compiler does not translate fails the build;
   `onUnsupported: 'interpret'` keeps the engine. A call to another DTO's column
   compiles when the column does not depend on its caller: it reads no
-  `%context`, `%resource`, `%rootResource`, or `callerEnv` name, calls no
+  `%context`, `%resource`, `%rootResource`, `callerEnv` name, or var, calls no
   `defineVariable()`, and shares its name with no other function. The
   development server runs the compiled columns in the browser too, so code that
   needs the engine throws there as it does in production; `dev: false` turns

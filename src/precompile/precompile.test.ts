@@ -2316,6 +2316,14 @@ describe('classes the compiler refuses', () => {
       cause: "'value' calls defineVariable()",
       other: [sparse.id],
     },
+    // A called column does not see its DTO's var, so the engine reads the view's env.
+    {
+      body: '%key',
+      dto: { vars: { key: "'var'" } },
+      view: { env: { key: sparse.id } },
+      cause: "'value' reads %key",
+      other: [sparse.id],
+    },
     // Through a column of the same class, and through one of another class.
     { body: 'inner()', cause: "'inner' reads %resource", other: [] },
     { body: 'holder()', cause: "'holder' reads %resource", other: [weight.id], via: true },
