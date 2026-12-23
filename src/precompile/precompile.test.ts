@@ -8,7 +8,7 @@ import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import * as runtime from '../precompiled/index.ts'
 import { r4, r4Model } from '../r4/index.ts'
-import { both, ENGINE, type From, type Lib, outcome, PRECOMPILED } from '../testing/precompiled.ts'
+import { both, ENGINE, type From, type Lib, outcome, PRECOMPILED } from '../testing/precompile/harness.ts'
 import { DtoCompiler } from './dto.ts'
 import { moduleAppendix } from './modules.ts'
 
@@ -795,6 +795,9 @@ describe('precompiled columns give the engine result', () => {
     'name.family.shout().substring(1)',
     'name.first().family.substring(telecom.rank.between(1, 2))',
     'name.family.shout() in name.family',
+    // Both operands throw, and the left one runs first.
+    "name.single().family contains name.iif(true, 'Shaw')",
+    "name.iif(true, 'Shaw') in name.single().family",
     "name.family.shout() < 'B'",
     'name.family.shout() and true',
     'name.family.shout().not()',
@@ -1331,6 +1334,14 @@ describe('precompiled classes hand a decimal on as the engine does', () => {
     expect(outcome(precompiled.MeasureRow, observation)).toMatchObject({ number: 0 })
     expect(outcome(engine.QuantityDto, quantity)).toEqual({ number: 0, text: '0' })
     expect(outcome(precompiled.QuantityDto, quantity)).toEqual({ number: 0, text: '0' })
+    // A decimal DTO's own subject too, alone and in an array.
+    for (const input of [-0, [-0, 1.5]]) {
+      expect(outcome(precompiled.DecimalDto, input)).toEqual(outcome(engine.DecimalDto, input))
+    }
+    expect(outcome(precompiled.DecimalDto, -0)).toEqual({ written: '0', same: 0 })
+    // `Element` says nothing of the value, so both sides keep it as it is.
+    expect(outcome(engine.ElementDto, -0)).toMatchObject({ self: -0 })
+    expect(outcome(precompiled.ElementDto, -0)).toEqual(outcome(engine.ElementDto, -0))
   })
 
   it('a row holds the number, and a column that calls the column reads the text', () => {

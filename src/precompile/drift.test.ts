@@ -4,13 +4,11 @@ import { isDeepStrictEqual } from 'node:util'
 import { describe, expect, it } from 'vitest'
 
 import { loadInferenceInventory } from '../../scripts/inference-corpus.ts'
-import type { DtoClass } from '../api/dto.ts'
 import { parseFhirJson } from '../api/parse-fhir-json.ts'
 import { r4Model } from '../r4/index.ts'
-import { attach, both, ENGINE, type Lib, outcome, PRECOMPILED } from '../testing/precompiled.ts'
+import { both, compilePair, type Lib, outcome } from '../testing/precompile/harness.ts'
 import { testDataPath } from '../testing/test-data.ts'
 import { systemTypeOfName, typeLocalName } from '../values/typed-value.ts'
-import { DtoCompiler } from './dto.ts'
 
 /**
  * Broad comparisons of compiled columns with the engine: every element of the
@@ -181,19 +179,15 @@ describe('every expression of the reference corpora', () => {
     const mismatches: unknown[] = []
     let compiled = 0
     for (const { type, expression } of cases.values()) {
-      const declare = view(type, [expression])
-      const Engine = declare(ENGINE).Row
-      const result = new DtoCompiler().compile(Engine as DtoClass)
-      if (result.compiled === undefined) {
+      const { engine, precompiled, unsupported } = compilePair(view(type, [expression]))
+      if (unsupported.length > 0) {
         continue
       }
       compiled++
-      const Compiled = declare(PRECOMPILED).Row
-      attach(Compiled, result.compiled)
       for (const { file, inputs } of fixtures.get(type) ?? []) {
         for (const input of inputs) {
-          const expected = outcome(Engine, input)
-          const actual = outcome(Compiled, input)
+          const expected = outcome(engine.Row, input)
+          const actual = outcome(precompiled.Row, input)
           if (!isDeepStrictEqual(actual, expected)) {
             mismatches.push({ type, expression, file, engine: expected, compiled: actual })
           }
