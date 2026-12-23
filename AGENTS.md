@@ -817,10 +817,11 @@ engine is in the output.
   signature table types `extension()` as `FHIR.Extension`, as the runtime
   does. Its cardinality stays unset, because only the extension's definition
   says how many items a URL selects, so the compiled code counts at run time.
-- A rule whose result does not depend on the focus, such as an `ofType()` that no
-  type matches, still emits the focus (`nothing` in
-  `src/precompile/expression.ts`): it may throw, as `single()` does, or bind a
-  `defineVariable()` name.
+- A rule whose result does not depend on the focus still emits the focus, as
+  `(focus, result)`: it may throw, as `single()` does, or bind a
+  `defineVariable()` name. An `ofType()` that no type matches does so through
+  `nothing` in `src/precompile/expression.ts`, and `.$this` and `.$index` in the
+  rule for a dot.
 - A criteria of `exists()` or `all()` runs on every item, as in the engine,
   where an item after the deciding one can still throw (`anyTrue`, `allTrue`).
   Only the Boolean reading of a result stops once the answer is known.

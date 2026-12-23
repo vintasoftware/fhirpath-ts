@@ -255,8 +255,8 @@ class Compiler {
     return items(value, node.span)
   }
 
-  /** The value for a rule that does not read its items. A union that only `first()` can read still runs. */
-  private run(value: Value, node: AstNode): string {
+  /** The value for a rule that reads at most its first item. A union has this form even when its items cannot be compared. */
+  private head(value: Value, node: AstNode): string {
     return value.first ?? this.items(value, node)
   }
 
@@ -266,7 +266,7 @@ class Compiler {
    * `defineVariable()` name.
    */
   private nothing(focus: Value, node: AstNode): Value {
-    return { items: `${this.run(focus, node)}.slice(0, 0)` }
+    return { items: `(${this.head(focus, node)}, [])` }
   }
 
   private tri(value: Value, node: AstNode): string {
@@ -332,7 +332,7 @@ class Compiler {
         const input = this.compile(left, focus, frame, scope)
         const value = this.compile(right, input, frame, scope)
         // `$this` and `$index` do not read what is before the dot, which still runs.
-        return right.kind === 'special' ? { items: `(${this.run(input, left)}, ${this.items(value, right)})` } : value
+        return right.kind === 'special' ? { items: `(${this.head(input, left)}, ${this.items(value, right)})` } : value
       }
       case 'indexer': {
         if (node.index.kind !== 'number' || node.index.isDecimal || node.index.isLong === true) {
@@ -523,8 +523,7 @@ class Compiler {
       }
       case '|': {
         // `first()` of a union is the first operand's first item, or else the second's: nothing is compared.
-        const head = (value: Value, operand: AstNode): string => value.first ?? this.items(value, operand)
-        const first = `${this.unit.helper('firstOf')}(${head(left, node.left)}, ${head(right, node.right)})`
+        const first = `${this.unit.helper('firstOf')}(${this.head(left, node.left)}, ${this.head(right, node.right)})`
         if (all(kind => PLAIN.has(kind) || kind === 'Complex' || kind === 'Empty')) {
           const same = this.comparer('sameDecimal', kinds)
           return {
