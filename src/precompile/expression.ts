@@ -272,13 +272,14 @@ class Compiler {
   }
 
   private number(node: AstNode & { kind: 'number' }, sign = ''): string {
-    const value = Number(node.text)
+    // `-(-5)` negates a literal that has a sign already.
+    const text = sign + node.text
     // The interpreter holds a Long, such as 3000000000, as a bigint. A literal
     // a double does not hold as written would print and compare differently.
-    if (this.resultKinds(node).includes(undefined) || !Number.isFinite(value) || String(value) !== node.text) {
-      throw new Unsupported(`the number literal ${node.text}, which a JSON number does not hold as written`, node.span)
+    if (this.resultKinds(node).includes(undefined) || String(Number(text)) !== text) {
+      throw new Unsupported(`the number literal ${text}, which a JSON number does not hold as written`, node.span)
     }
-    return `[${sign}${node.text}]`
+    return `[${text}]`
   }
 
   private binary(node: AstNode & { kind: 'binary' }, focus: string, scope: Scope): string {

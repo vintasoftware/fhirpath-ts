@@ -111,6 +111,7 @@ describe('precompiled helpers', () => {
     expect(helpers.take(['a', 'b'], of())).toEqual([])
     expect(helpers.at(['a', 'b'], of())).toEqual([])
     expect(helpers.at(['a', 'b'], of(-1))).toEqual([])
+    expect(helpers.at(['a', 'b'], of(0.5))).toEqual([])
     expect(helpers.skip(['a', 'b'], of(-1))).toEqual(['a', 'b'])
     expect(helpers.take(['a', 'b'], of(-1))).toEqual([])
     expect(helpers.join(['a', 'b'], of())).toEqual(['ab'])

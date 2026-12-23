@@ -1009,6 +1009,8 @@ describe('expressions the compiler refuses', () => {
     ['12345678901234567890', /number literal/],
     ['1.50', /number literal/],
     ['3000000000', /number literal/],
+    ['-(-5)', /number literal --5/],
+    ['-(0)', /number literal -0/],
     ['name.given.combine(name.family, true)', /combine\(\) with preserveOrder/],
     ["1 'kg'", /quantity literal/],
     ['gender.extension', /'extension' read from a primitive$/],

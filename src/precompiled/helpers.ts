@@ -314,8 +314,8 @@ export function single(items: Items): Items {
 
 /** The indexer. */
 export function at(items: Items, index: Read): Items {
-  const position = integer(index())
-  return position === undefined || position < 0 ? [] : items.slice(position, position + 1)
+  const item = items[integer(index()) ?? -1]
+  return item === undefined ? [] : [item]
 }
 
 export function skip(items: Items, argument: Read): Items {
