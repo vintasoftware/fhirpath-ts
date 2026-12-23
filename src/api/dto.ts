@@ -19,6 +19,7 @@ import type { R4Resources, R4TypeOf } from '../r4/generated/type-maps.ts'
 import type { BareContextName } from '../typed/context-maps.ts'
 import type {
   EmptyFhirpathTypeContext,
+  FhirpathResultForContext,
   FhirpathTypeContextOf,
   FhirpathTypeDeclarations,
   InputOf,
@@ -311,6 +312,39 @@ type RequiredColumnResult<Expr extends string, Root extends string, Context exte
 > &
   RequiredColumn<Expr>
 
+declare const yieldedValue: unique symbol
+
+/**
+ * Marks a column whose `type` does not cover what its expression yields, such
+ * as `{ type: 'Medication' }` on `contained`. The field reads as the claimed
+ * type; a call to the column returns what the expression yields, and
+ * `ColumnFunction` reads that type here.
+ */
+export interface ClaimedColumn<Yielded> {
+  readonly [yieldedValue]?: Yielded
+}
+
+/**
+ * The field type of a column with a `type` or `enum`, marked where it claims
+ * less than the expression yields. A view's columns are never called.
+ */
+type ClaimedColumnResult<
+  Kind extends DtoKind,
+  Value,
+  Claimed,
+  Expr extends string,
+  Root extends string,
+  Context extends object,
+> = Kind extends 'dto' ? MarkedColumn<Value, FhirpathResultForContext<Expr, Root, Context>[number], Claimed> : Value
+
+type MarkedColumn<Value, Yielded, Claimed> = unknown extends Yielded
+  ? Value
+  : [Yielded] extends [Claimed]
+    ? Value
+    : Value extends null | undefined
+      ? Value
+      : Value & ClaimedColumn<Yielded>
+
 /** The element information of `Element` on `Type`, walking the model's base types. */
 type ModelElement<Type extends string, Element extends string> = Type extends keyof R4Elements
   ? Element extends keyof R4Elements[Type]
@@ -392,7 +426,18 @@ export class DtoBase<
     options: Options & KindConstraint<Kind, Options> & RequiredConstraint<Root, Expr, Options>
   ): Options extends { required: true }
     ? RequiredColumnResult<Expr, Root, Context>
-    : ColumnResult<{ path: Expr } & Options, Root, Context>
+    : Options extends { enum: readonly string[] }
+      ? ClaimedColumnResult<Kind, ColumnResult<{ path: Expr } & Options, Root, Context>, string, Expr, Root, Context>
+      : Options extends { type: infer Type extends keyof R4TypeOf }
+        ? ClaimedColumnResult<
+            Kind,
+            ColumnResult<{ path: Expr } & Options, Root, Context>,
+            R4TypeOf[Type],
+            Expr,
+            Root,
+            Context
+          >
+        : ColumnResult<{ path: Expr } & Options, Root, Context>
   protected column(path: string, options: ColumnOptions | RequiredColumnOptions = {}): unknown {
     // Projected rows construct the class too; only collection needs the spec.
     if (!collecting.has(this.constructor)) {
@@ -624,6 +669,13 @@ type TypeNamesOf<Value, TypeOf = R4TypeOf, Elements = R4Elements> = Value extend
 
 type ColumnElement<Value> = Value extends readonly (infer Item)[] ? Item : Value
 
+/** One value a call to the column returns: the expression's where the field's type claims less. */
+type YieldedElement<Value> = Value extends unknown
+  ? typeof yieldedValue extends keyof Value
+    ? Exclude<Value[typeof yieldedValue], undefined>
+    : ColumnElement<Value>
+  : never
+
 /**
  * A column as the expression-defined function registration makes it. The body
  * text is not in the class type, so the declared result is all the call has; with
@@ -631,7 +683,7 @@ type ColumnElement<Value> = Value extends readonly (infer Item)[] ? Item : Value
  */
 type ColumnFunction<Root extends string, Value> = unknown extends Value
   ? OpaqueColumnFunction<Root>
-  : TypeNamesOf<ColumnElement<Exclude<Value, null | undefined>>> extends infer Names extends string
+  : TypeNamesOf<YieldedElement<Exclude<Value, null | undefined>>> extends infer Names extends string
     ? [Names] extends [never]
       ? OpaqueColumnFunction<Root>
       : Unmapped extends Names

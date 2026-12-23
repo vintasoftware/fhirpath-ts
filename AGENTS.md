@@ -261,6 +261,15 @@ hold the shared implementation rules:
   call a typed function. Both runtime dispatch and the analyzer use it.
 - `typesOverlap` decides whether two same-name declarations can be distinguished
   during DTO registration.
+- `typesOfSameKind` lists the types `typesOverlap` admits by value kind alone.
+  `columnInputTypes` roots a column body's analysis on them, and
+  `expressionBodyInput` types a called body from the focus types dispatch
+  admits, so the checker does not call an `ofType()` empty that the engine fills.
+  Strict evaluation keeps a body's errors, so it reports the body on the declared
+  input and uses the focus only to type the call: a `Resource` column may have a
+  branch for each resource type.
+  Both rules go type by type. The engine asks only that one item fit, so in a
+  mixed collection a body may also see an item of another kind.
 - `resolveByInput` chooses the first registered declaration that accepts the
   focus.
 - `mergedDeclaration` in `src/analyzer/analyze.ts` widens source declarations
@@ -273,6 +282,19 @@ an `input-type` diagnostic.
 `typesOverlap` must ask the model even when value kinds differ.
 `FHIR.SimpleQuantity` is `Complex`, while `FHIR.Quantity` is `Quantity`, but the
 model says that they overlap.
+
+A call to a DTO column yields what the column's body yields. A column's `type` or
+`enum` is a claim about the row's value, checked by value kind, so the analyzer
+reads it at a call only when it cannot infer the body, and `columnSignature`
+widens it to that kind. The source pass does not infer the body, so
+`columnFunctionDeclaration` leaves the claim out: `type: 'string'` on `value`
+passes the check, and a call to it may yield a Quantity. Do not have it read the
+column's path instead: a view column may share its name with the registered
+column it calls (`sex = this.column('sex()')`), and the file shows only one of
+them when the DTO is imported. The type layer has only the field's type, which `ColumnFunction` maps to every FHIR type of that TypeScript
+form; `ClaimedColumn` marks a field whose claim does not cover the inferred
+expression, and carries the expression's type to the call. Mark only those
+fields: a marker on every claimed column changes field types for nothing.
 
 Built-in functions must not set `input.types`. Specification functions accept a
 wide range of inputs. `src/analyzer/signatures.test.ts` checks this rule.
@@ -750,16 +772,18 @@ engine is in the output.
   (`DtoCompiler.analyze` in `src/precompile/dto.ts`): a `callerEnv` or
   `envTypes` FHIR primitive declaration is the System type `toTypedValue`
   gives (`System.String`, `System.Boolean`, `System.Integer`, and
-  `System.Integer | System.Decimal` for a caller decimal), and a called DTO
-  column yields what its body yields, not its `{ type }` or `{ enum }`. A
-  member the checker refuses keeps the checker's refusal: both run
+  `System.Integer | System.Decimal` for a caller decimal), and the class's root
+  is its root type alone, because `host()` refuses a call on another type of its
+  kind. A member the checker refuses keeps the checker's refusal: both run
   `checkDtoExpression` in `src/analyzer/analyze-dto.ts`, so the build refuses
   what `fhirpath-check` reports, a contradicted column type included. Datatype `callerEnv` declarations and
   mismatched owned `env` declarations stay refused. A native function's
   declared result stays a documented difference.
 - An empty focus runs the first declaration of a name, whatever the static
   types select, so `host()` also compiles a call only when the call's types
-  cover what that declaration yields.
+  cover what the same call yields after `{}`, which the analyzer reads the same way.
+  What it yields on its own root is too wide: a call is typed from its focus,
+  so `gender.label()` is a `code` where the first `label` reads a `string`.
 - The engine runs a called column with the caller's `%context`, `%resource`,
   `%rootResource`, and env, and its body was compiled for its own class's.
   `contextOutside` compiles a call to another class's column only where the
@@ -776,7 +800,8 @@ engine is in the output.
   selects; the walk also covers the first declaration an empty focus runs.
   Both apply to a call within one class too. The walk reads the nodes from the
   analysis states, which hold every node of an expression the analysis
-  accepts, and follows the declarations a call may run: those that take the
+  accepts and none of a body it calls, because a called body resolves names in
+  its own class's table, and follows the declarations a call may run: those that take the
   static focus, and the first, which an empty focus runs.
 - `defineDto()`/`defineView()` refuse a `vars` name that a row's env holds,
   as the engine refuses that var on every row. A per-call `env` name is known

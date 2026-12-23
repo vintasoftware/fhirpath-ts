@@ -1,7 +1,7 @@
 /** Shared, conservative type compatibility for runtime dispatch and static checks. */
 import type { ModelProvider } from '../model/provider.ts'
 import { isFhirQuantityType } from './quantity.ts'
-import { OBJECT_TYPE, systemTypeOfName, typeLocalName } from './typed-value.ts'
+import { FHIR_PRIMITIVE_TO_SYSTEM, OBJECT_TYPE, systemTypeOfName, typeLocalName } from './typed-value.ts'
 
 /** System type names recognized by type specifiers and uppercase root selectors. */
 export const SYSTEM_TYPE_LOCAL_NAMES: ReadonlySet<string> = new Set([
@@ -74,6 +74,22 @@ export function valueKindOfTypeName(canonical: string): ValueKind {
 }
 
 /**
+ * `type` and every other type of its value kind: what a value may be when only
+ * its kind is known. Dispatch runs a column on any type of its root's kind
+ * (`typesOverlap`), and a column's `type` is checked by kind. A complex type
+ * stands for itself. Names are local for FHIR types, so a caller with a model
+ * resolves them.
+ */
+export function typesOfSameKind(type: string): string[] {
+  const kind = valueKindOfTypeName(type)
+  if (kind === 'Complex') {
+    return [type]
+  }
+  const names = [...Object.keys(FHIR_PRIMITIVE_TO_SYSTEM), 'Quantity', ...Object.keys(SYSTEM_VALUE_KINDS)]
+  return [type, ...names.filter(name => name !== type && valueKindOfTypeName(name) === kind)]
+}
+
+/**
  * The kind of one value of a type, as an operator reads the value. The
  * evaluator reads every FHIR specialization of Quantity (`Age`, `Duration`,
  * `SimpleQuantity`, ...) as a quantity (`isFhirQuantityType`), where
@@ -102,6 +118,17 @@ export function commonItemKind(types: readonly string[] | undefined): ValueKind 
     found = next
   }
   return found
+}
+
+/**
+ * A type list for a message. A column's root or claim lists its whole value
+ * kind (`typesOfSameKind`), which reads as the first type and the kind's name.
+ */
+export function describeTypes(types: readonly string[]): string {
+  const kind = types.length > 3 ? commonItemKind(types) : undefined
+  const whole =
+    kind !== undefined && Object.entries(SYSTEM_VALUE_KINDS).every(([name, of]) => of !== kind || types.includes(name))
+  return whole && kind !== 'Complex' ? `${types[0]} or another ${kind} type` : types.join(' | ')
 }
 
 /**

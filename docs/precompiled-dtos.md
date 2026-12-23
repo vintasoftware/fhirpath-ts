@@ -183,10 +183,9 @@ what a function computes, which is a System value. A compiled column is built
 for the DTO's root type, so a build refuses those calls. Root the DTO at the
 type the call holds.
 
-Calls to a DTO column with a `{ type }` or `{ enum }` option compile using the
-column body's actual analyzed types, so annotations such as `{ type: 'string' }`
-on a computed `System.String` column compile cleanly while keeping runtime
-parity on `ofType()`. Likewise, `callerEnv` declarations using FHIR primitives
+A call to a DTO column with a `{ type }` or `{ enum }` option compiles from the
+types of the column's expression, as the checker reads the call. A build refuses
+the call when the checker cannot infer the expression. `callerEnv` declarations using FHIR primitives
 (`string`, `boolean`, `integer`, `decimal`) or their `System.*` forms compile
 using the types the engine gives JSON values (`System.String`, `System.Boolean`,
 `System.Integer`, and `System.Integer | System.Decimal` for decimals). A build
@@ -196,7 +195,8 @@ carries no model type in plain JSON, and refuses an owned `env` value whose
 
 When two registered DTOs have a column of the same name, the focus type picks
 the one a call runs, and an empty focus runs the first one registered. A build
-refuses the call when that first column yields a type the picked one does not.
+refuses the call when that first column yields, on an empty focus, a type the
+picked one does not, as a column of a literal can.
 
 The engine runs a called column with the caller's `%context`, `%resource`,
 `%rootResource`, and env, and a compiled column is built for its own class's.
