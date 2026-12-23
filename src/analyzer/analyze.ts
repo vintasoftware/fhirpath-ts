@@ -1,7 +1,6 @@
 import '../functions/install.ts'
 
 import {
-  bareEnvironmentName,
   COLUMN_FUNCTIONS,
   COLUMN_NAMES,
   type ColumnNames,
@@ -542,6 +541,8 @@ class Analyzer {
   private readonly activeExpressionFunctions = new Set<string>()
   /** Inside a called DTO column's body, where the row's DTO vars are not bound. */
   private inColumnBody = false
+  /** The env the function bodies being walked lay over the host's, by bare name. */
+  private bodyEnv: ReadonlyMap<string, AnalyzerVariableState> = new Map()
   /** The reports, at a call, of a DTO var a called column reads, so a call to that call keeps the var message. */
   private readonly dtoVarReads = new WeakSet<AnalyzerDiagnostic>()
   /** Inside repeatedItems()'s exploratory walks, which read an unknown element as empty, as the runtime does. */
@@ -712,8 +713,8 @@ class Analyzer {
     if (defined !== undefined) {
       return defined
     }
-    const declared = this.declaredVariables.get(node.name)
-    if (declared !== undefined && !(this.inColumnBody && VAR_DECLARATION in declared)) {
+    const declared = this.declaredVariable(node.name)
+    if (declared !== undefined) {
       return this.declaredVariableState(declared, node.name)
     }
     switch (node.name) {
@@ -739,6 +740,16 @@ class Analyzer {
       this.report('unknown-variable', `Undefined environment variable %${node.name}`, node.span, 'error', node.name)
     }
     return UNKNOWN
+  }
+
+  /**
+   * The declaration `%name` reads where no defineVariable() binds it: the env
+   * of the function bodies around it, then the host's. A called DTO column's
+   * body reads no var declaration.
+   */
+  private declaredVariable(name: string): AnalyzerVariableState | undefined {
+    const declared = this.bodyEnv.get(name) ?? this.declaredVariables.get(name)
+    return declared !== undefined && this.inColumnBody && VAR_DECLARATION in declared ? undefined : declared
   }
 
   private walkSpecial(node: AstNode & { kind: 'special' }): StaticState {
@@ -1121,12 +1132,10 @@ class Analyzer {
     // A DTO column starts with no variables (`ownVariables`), so caller defineVariable()
     // bindings cannot shadow its own env or supply names it does not bind.
     const functionScope: VariableScope = ownVariables ? { vars: new Map(), hasDynamic: false } : forkScope(callerScope)
-    for (const [declaredName, variable] of Object.entries(declaration.variables ?? {})) {
-      const bare = bareEnvironmentName(declaredName)
-      // defineVariable() values have priority over environment overlays at runtime.
-      if (!functionScope.vars.has(bare)) {
-        functionScope.vars.set(bare, this.declaredVariableState(variable, bare))
-      }
+    // The body's env lies over its caller's, which a column it calls reads too (`bodyContext`).
+    const callerEnv = this.bodyEnv
+    if (declaration.variables !== undefined) {
+      this.bodyEnv = new Map([...callerEnv, ...Object.entries(normalizeEnvKeys(declaration.variables))])
     }
     const diagnosticCount = this.diagnostics.length
     const inColumnBody = this.inColumnBody
@@ -1152,6 +1161,7 @@ class Analyzer {
       this.frames.pop()
       this.activeExpressionFunctions.delete(name)
       this.inColumnBody = inColumnBody
+      this.bodyEnv = callerEnv
     }
   }
 
@@ -1569,7 +1579,7 @@ class Analyzer {
       return
     }
     const name = nameNode.value
-    if (RESERVED_VARIABLE_NAMES.has(name) || this.declaredVariables.has(name)) {
+    if (RESERVED_VARIABLE_NAMES.has(name) || this.declaredVariable(name) !== undefined) {
       this.report('variable-override', `Cannot override the environment variable %${name}`, nameNode.span)
       return
     }
