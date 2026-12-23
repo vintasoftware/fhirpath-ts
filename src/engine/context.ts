@@ -1,5 +1,12 @@
 import { FhirPathAsyncRequiredError, FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
-import { ancestors, isTypedValue, owningResource, rootResourceOf } from '../fhir/element-origin.ts'
+import {
+  ancestors,
+  isResourceJson,
+  isTypedValue,
+  noOwningResource,
+  owningResource,
+  rootResourceOf,
+} from '../fhir/element-origin.ts'
 import { functions as builtinFunctions } from '../functions/registry.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
@@ -532,17 +539,19 @@ export function hostFunctionTable(functions: Record<string, HostFunction>): Name
 
 /**
  * `%resource` and `%rootResource` for an input, which is all typed values or
- * all JSON. JSON input is its own resource. Typed input reads them from its
- * ancestry: `%resource` is the owning resource, so a Bundle entry's resource
+ * all JSON. A JSON resource is its own `%resource`. Typed input reads them from
+ * its ancestry: `%resource` is the owning resource, so a Bundle entry's resource
  * and not the Bundle, and `%rootResource` is the container of a contained one.
- * Unattached typed input has neither. Strict evaluation reads the same answer.
+ * JSON without a `resourceType` and unattached typed input have neither. Strict
+ * evaluation reads the same answer.
  */
 export function contextResources(root: TypedValue[]): {
   owner: { resource: TypedValue[]; rootResource: TypedValue[] } | undefined
   anchors: ReadonlySet<TypedValue>
 } {
   if (!root.some(isTypedValue)) {
-    return { owner: { resource: root, rootResource: root }, anchors: new Set(root) }
+    const owned = root.every(item => isResourceJson(item.value))
+    return { owner: owned ? { resource: root, rootResource: root } : undefined, anchors: new Set(root) }
   }
   const owners = root.map(owningResource)
   const owner = owners[0]
@@ -663,10 +672,7 @@ export function resolveEnvironmentVariable(context: EvaluationContext, name: str
     return [{ type: SYSTEM_STRING, value: constant }]
   }
   if (name === 'resource' || name === 'rootResource') {
-    throw new FhirPathTypeError(
-      `%${name} is not available: the input is an unattached typed value with no owning resource. ` +
-        "Type it with toTyped(value, type, { in: resource }), or set it in 'env'"
-    )
+    throw new FhirPathTypeError(noOwningResource(name))
   }
   // Only a provider binds the spec's terminology service (see contextOver).
   if (name === 'terminologies') throw missingTerminology(context, '%terminologies')

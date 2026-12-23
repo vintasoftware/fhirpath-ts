@@ -114,6 +114,7 @@ const documentation: readonly DocumentExpectation[] = [
       valid('Patient.name.family', 'name.family'),
       valid('given', "extension('http://example.org/nickname').value", 'value'),
       valid("QuestionnaireResponse.item.where(linkId = 'meds')", 'item.answer.value', '%resource.status'),
+      valid('code.text', '%resource.status'),
       valid('answer.value'),
       valid('answer.value'),
       valid(
