@@ -768,6 +768,23 @@ describe('the walkers agree on a site’s context', () => {
       expected: [],
     },
     {
+      name: 'a DTO that binds %resource, %context, or a constant itself',
+      code: [
+        "import { r4 } from 'fhirpath-ts/r4'",
+        "class Answers extends r4.defineView('Patient', {",
+        "  callerEnv: { resource: { type: 'QuestionnaireResponse' } },",
+        "  vars: { items: '%resource.item' },",
+        '}) {',
+        "  answers = this.column('%resource.item.linkId', { collection: true })",
+        '}',
+        "class Limits extends r4.defineView('Patient', { env: { context: { limit: 1 }, loinc: 5 } }) {",
+        "  limit = this.column('%context.limit')",
+        "  next = this.column('%loinc + 1')",
+        '}',
+      ].join('\n'),
+      expected: [],
+    },
+    {
       name: 'project vars see env, row values, and only earlier vars',
       code: [
         "import { r4 } from 'fhirpath-ts/r4'",

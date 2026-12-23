@@ -2,6 +2,7 @@ import '../functions/install.ts'
 
 import {
   bareEnvironmentName,
+  childNodes,
   EMPTY_TABLE,
   envCollection,
   type EnvDeclarations,
@@ -11,10 +12,12 @@ import {
   normalizeEnvKeys,
   overlaid,
   RESERVED_VARIABLE_NAMES,
+  withoutNames,
 } from '../engine/context.ts'
 import { FhirPathTypeError } from '../errors.ts'
 import { functions as builtinFunctions } from '../functions/registry.ts'
 import type { ModelProvider } from '../model/provider.ts'
+import type { AstNode } from '../parser/ast.ts'
 import type { R4Bases, R4Elements } from '../r4/generated/element-tables.ts'
 import type { R4Resources, R4TypeOf } from '../r4/generated/type-maps.ts'
 import type { BareContextName } from '../typed/context-maps.ts'
@@ -40,6 +43,7 @@ import {
   type CustomFunction,
   envTable,
   type EvaluateOptions,
+  isResolvedCollection,
   type SingleCustomFunction,
   snapshotEnv,
   snapshotTypes,
@@ -1402,15 +1406,74 @@ export function dtoCallOptions(
   ) as FhirpathTypeDeclarations
   if (vars !== undefined) {
     // DTO vars keep their declaration order; a caller var adds only names the DTO leaves free.
-    const own = normalizeEnvKeys(vars)
-    merged.vars = {
-      ...own,
-      ...Object.fromEntries(
-        Object.entries(normalizeEnvKeys(options?.vars)).filter(([name]) => !Object.hasOwn(own, name))
-      ),
-    }
+    merged.vars = { ...normalizeEnvKeys(vars), ...withoutNames(options?.vars, vars) }
   }
   return merged
+}
+
+type VarRecord = NonNullable<EvaluateOptions['vars']>
+
+/**
+ * A projection's vars, each after the vars it reads. The merge puts a DTO var in
+ * the place of the engine var it replaces, which may come before an earlier DTO
+ * var that it reads. Declaration order still holds within the DTO, and among the
+ * other vars: a var does not see a later one.
+ */
+export function orderedVars(
+  vars: VarRecord,
+  dtoVars: VarRecord,
+  functions: Record<string, CustomFunction>,
+  compile: Compiler
+): VarRecord {
+  const own = Object.keys(normalizeEnvKeys(dtoVars))
+  const others = Object.keys(withoutNames(vars, dtoVars))
+  const ordered: VarRecord = {}
+  const visited = new Set<string>()
+  const add = (name: string): void => {
+    if (!Object.hasOwn(vars, name) || visited.has(name)) {
+      return
+    }
+    visited.add(name)
+    const value = vars[name] as VarRecord[string]
+    const declared = own.includes(name) ? own : others
+    for (const read of isResolvedCollection(value) ? [] : variablesRead(value, functions, compile)) {
+      if (declared.indexOf(read) < declared.indexOf(name)) {
+        add(read)
+      }
+    }
+    ordered[name] = value
+  }
+  Object.keys(vars).forEach(add)
+  return ordered
+}
+
+/**
+ * The `%name`s an expression needs from the variables, itself or in a function
+ * it calls. A function's own `env` gives its body a value for a name, which a var
+ * bound first would hide. A called DTO column sees no variable.
+ */
+function variablesRead(
+  expression: AnyExpression,
+  functions: Record<string, CustomFunction>,
+  compile: Compiler
+): Set<string> {
+  const read = new Set<string>()
+  const visit = (node: AstNode, running: readonly string[], local: readonly string[]): void => {
+    childNodes(node).forEach(child => visit(child, running, local))
+    if (node.kind === 'external' && !local.includes(node.name)) {
+      read.add(node.name)
+    } else if (node.kind === 'call' && Object.hasOwn(functions, node.name) && !running.includes(node.name)) {
+      const declared = functions[node.name] as CustomFunction
+      for (const fn of 'overloads' in declared ? declared.overloads : [declared]) {
+        if (fn.expression !== undefined && !(COLUMN_FUNCTIONS in fn)) {
+          const names = Object.keys(normalizeEnvKeys(fn.env))
+          visit(compile(fn.expression).ast, [...running, node.name], [...local, ...names])
+        }
+      }
+    }
+  }
+  visit(compile(expression).ast, [], [])
+  return read
 }
 
 /**

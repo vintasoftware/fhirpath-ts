@@ -260,6 +260,29 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - `analyzeDto()` and `analyzeEngineDtos()` check a column with the engine's
   function when their `functions` option declares one of the same name. That is
   the function the column runs with; the option used to replace it.
+- `analyzeDto()` and `analyzeEngineDtos()` check a column with the value the
+  engine's `env` binds when their `variables` option declares the same name, as
+  the column runs with that value. The option replaced it, so a valid column
+  could be reported and a wrong one accepted. A name in the engine's `envTypes`
+  also keeps its declaration, and the option still sets the type of any other
+  name. Projecting a DTO or view with `strict: true` follows the same rule: a
+  call's `envTypes` no longer changes the type of such a name or of a value that
+  the DTO's `env` binds, nor does the engine's `envTypes` for a value of the
+  DTO's `env`. The engine's
+  or a call's `varTypes` no longer changes the type of a var the DTO binds, and
+  a call's declarations add to the engine's by name instead of replacing them.
+- A precompiled build types a var of a DTO from its expression when the engine's
+  `envTypes` has the same name. `%sex.ofType(code)` on a var `sex: 'gender'` was
+  empty where the engine gives the code.
+- The source pass of `fhirpath-check` and the ESLint rule no longer check a DTO
+  column's `%name` with a declaration from an engine or from the rule's
+  `variables`, nor `%context`, `%resource`, `%rootResource`, or a constant such as
+  `%loinc` with its built-in type, because the class may bind the name itself. A
+  valid column could be reported. `analyzeDto()` and the CLI import pass check
+  these names.
+- A DTO var that has the name of an engine var can read an earlier var of the
+  DTO. Every row threw `Undefined environment variable`, though `analyzeDto()`
+  accepted the class. A DTO var can also read a var the projecting call passes.
 - `toQuantity()` and `convertsToQuantity()` convert between calendar
   year/month units and day/time calendar words using the FHIRPath 3.0.0
   conversion table (`1 year = 365 days`, `1 month = 30 days`):

@@ -1,4 +1,4 @@
-import { mergeEnvKeys, type NameTable } from '../engine/context.ts'
+import { mergeEnvKeys, type NameTable, withoutNames } from '../engine/context.ts'
 import { FhirPathTypeError } from '../errors.ts'
 import { type JsonElement, jsonElement, toFhirJson } from '../fhir/fhir-json.ts'
 import type { ModelProvider } from '../model/provider.ts'
@@ -58,6 +58,7 @@ import {
   type DtoProjection,
   type DtoProjectionInput,
   isDtoClass,
+  orderedVars,
   type RegisteredDtoClass,
   type RegisteredOptions,
   subjectMatchesDto,
@@ -741,7 +742,7 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     const merged: AsyncEvaluateOptions = { ...this.defaults, ...options }
     // Strict evaluation analyzes each column against the merged env record.
     if ('functions' in options || 'vars' in options || merged.strict === true) {
-      return { merged: this.merged(dtoCallOptions(dto, options, this.compileCached)) }
+      return { merged: this.mergedForDto(dto, options) }
     }
     const { functions, vars } = this.dtoTables(dto)
     merged.functions = functions
@@ -749,6 +750,21 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
       merged.vars = vars
     }
     return { merged, env: dtoEnv(dto, options, merged.model) }
+  }
+
+  /**
+   * `merged(dtoCallOptions(dto, options))`, with the vars in the order they can
+   * be bound. No `varTypes` entry types a var of the DTO's own: the merge by name
+   * brings the engine's back, so they are dropped after it.
+   */
+  private mergedForDto(dto: DtoClass, options: EvaluateOptions): AsyncEvaluateOptions {
+    const merged = this.merged(dtoCallOptions(dto, options, this.compileCached))
+    const { vars } = dtoDefinition(dto)
+    if (vars !== undefined && merged.vars !== undefined) {
+      merged.vars = orderedVars(merged.vars, vars, merged.functions ?? {}, this.compileCached)
+      merged.varTypes = withoutNames(merged.varTypes, vars)
+    }
+    return merged
   }
 
   /** The `functions` and `vars` a DTO projects with when the call passes neither, built once per engine and DTO. */
@@ -760,7 +776,7 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     }
     let tables = byDto.get(dto)
     if (tables === undefined) {
-      const merged = this.merged(dtoCallOptions(dto, {}, this.compileCached))
+      const merged = this.mergedForDto(dto, {})
       tables = {
         functions: snapshotFunctions(merged.functions ?? {}, merged.model),
         vars: dtoDefinition(dto).vars === undefined ? undefined : snapshotRecord(merged.vars ?? {}),

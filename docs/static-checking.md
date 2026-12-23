@@ -269,13 +269,11 @@ cannot run. Export the class to enable the full check.
 Source analysis avoids a diagnostic when the source does not contain enough
 information to prove an error.
 
-- A DTO column may receive `%vars` from a base class or from `project()`, so
-  source-only checks do not report unknown variables on DTO sites.
-- `%resource` and `%rootResource` have no value in a class on an element unless
-  the class or its engine binds them (see
-  [Element contexts](api.md#element-contexts)). The source does not show every
-  binding, so source-only checks report neither the two names nor the paths from
-  them there. `analyzeDto()` and the CLI import pass do.
+- A DTO column may receive a `%name` from its class, a base class, the engine, or
+  `project()`, so on a DTO site source-only checks do not report an unknown
+  variable, and know the types of `%rowIndex` and `%rowTotal` only. A path from
+  any other name is not checked, `%context`, `%resource`, and `%rootResource`
+  included. `analyzeDto()` and the CLI import pass check them all.
 - A function declared by a DTO in another module is not visible. An unresolved
   function is reported only when its name is close to a column declared in the
   same file.
@@ -480,7 +478,8 @@ explicit analyzer options. `analyzeEngineDtos()` checks all DTOs registered on a
 engine. Both take the DTO's `env` and `vars` from that engine, so their options
 declare caller environment names in `variables` and take no `env` or `vars`. A
 function in the options adds a name the engine does not have. The engine's
-function wins over one of the same name, as it does when the column runs.
+function wins over one of the same name, as it does when the column runs. So do
+a value the engine's `env` binds and a declaration in its `envTypes`.
 
 ## Shared expression-site rules
 

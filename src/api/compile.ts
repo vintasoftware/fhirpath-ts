@@ -415,7 +415,7 @@ function assertDeclaredRoot(root: TypedValue[], inputType: string, model: ModelP
 }
 
 /** A pre-resolved `vars` value; Array.isArray alone cannot exclude readonly arrays for the checker. */
-function isResolvedCollection<T>(value: T | readonly TypedValue[]): value is readonly TypedValue[] {
+export function isResolvedCollection<T>(value: T | readonly TypedValue[]): value is readonly TypedValue[] {
   return Array.isArray(value)
 }
 
