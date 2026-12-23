@@ -130,8 +130,8 @@ export interface ProjectOptions extends EvaluateOptions {
   /**
    * Called once per failed row with the error, which says where the row failed
    * and carries the row's subject. Without it, the first row error throws as
-   * it is and no rows come back. Errors that do not depend on a row, such as a
-   * column that does not compile, still throw before any row is read.
+   * it is and no rows come back. A column that does not compile, or an `env`
+   * value that does not fit its declaration, throws before any row is read.
    */
   onRowError?: (error: ProjectionRowError) => RowErrorAction
 }
