@@ -4,7 +4,7 @@ A DTO or view column is a FHIRPath expression, so a browser bundle that
 projects DTOs carries the parser, the evaluator, and the R4 model: about 84 KiB
 compressed. The `fhirpath-ts/vite` plugin removes that cost from a production
 build. It compiles every column to JavaScript while the bundle is built, and
-points the DTO modules at a runtime of about 3 KiB compressed. The classes, the
+points the DTO modules at a runtime of about 5 KiB compressed. The classes, the
 `from()` calls, and the projected rows stay the same.
 
 Compiled columns also run faster. A column navigates plain JSON directly, with
@@ -132,8 +132,7 @@ an application whose browser code reaches FHIRPath only through DTOs.
 The compiler translates an expression only when the analyzer's types prove the
 JavaScript gives the engine's result. It covers:
 
-- navigation, choice elements, `ofType()`, indexers with an Integer literal,
-  and `extension(url)`;
+- navigation, choice elements, `ofType()`, indexers, and `extension(url)`;
 - `where`, `select`, `exists`, `all`, `empty`, `count`, `first`, `last`, `tail`,
   `skip`, `take`, `single`, `distinct`, `combine`, `union`, `not`, `iif`, and
   `defineVariable`;
@@ -160,13 +159,21 @@ functions, and results as its JSON value. So do the types FHIR derives from
 Quantity, such as Age, Duration, and SimpleQuantity. `toString()` compiles on
 FHIR temporal elements, and `toQuantity()` / `convertsToQuantity()` compile on
 Quantities and convertible primitives. A `System.Quantity` that `toQuantity()`
-builds reaches a row as `{ value, unit }`, and the compiler refuses one as the
-input or an argument of a native host function. The compiler refuses comparison,
-arithmetic, `distinct()`, and unions of temporals or Quantities, and date, time,
-and quantity literals. A union that `first()` reads, as in `(a | b).first()`,
-compares nothing and compiles. It also refuses arithmetic on numbers, a decimal
-where FHIRPath takes an Integer, such as the count of `take()`, `is`, `as`,
-regular expression functions, and any other function not listed above.
+builds reaches a row, or a native host function, as `{ value, unit }`.
+
+The compiler refuses:
+
+- comparison, arithmetic, `distinct()`, and unions of temporals or Quantities,
+  and date, time, and quantity literals. A union that `first()` reads, as in
+  `(a | b).first()`, compares nothing and compiles. Any other step after such a
+  union is refused, even one that is always empty, such as `ofType(string)`;
+- a value of unknown type where the type changes the answer, as in a
+  comparison or a string function. A native host function without a
+  `signature.result`, and a `callerEnv` name without a type, give one;
+- arithmetic on numbers, and a decimal where FHIRPath takes an Integer, such as
+  the count of `take()` or an index;
+- `is`, `as`, regular expression functions, and any other function not listed
+  above.
 
 A type stands for its subtypes too. A column of a DTO rooted at `Element` is
 called on strings, dates, decimals, and Quantities, and only the data says
@@ -268,6 +275,8 @@ types. These cases differ:
 - A decimal too large for a JavaScript number, such as `1e999`, parses to
   `Infinity`. The engine gives that value no type: its `toString()` is empty
   and it equals nothing. A compiled column reads it as the number.
+- An integer written `-0`, which FHIR does not allow, reads as `0` in a choice
+  element that may also hold a decimal, such as an extension's `value`.
 - An element that has only its `_name` sibling, with no value, is absent. The
   engine reads it as a valueless primitive that carries extensions.
 - A view on an abstract type such as `Resource` projects a subject whose
@@ -290,18 +299,22 @@ column
 `family = this.column("name.where(use = 'official').first().family")`:
 
 ```js
-import { defineCompiled as $fp_defineCompiled, equalTo as $fp_equalTo, nav as $fp_nav } from 'virtual:fhirpath-ts/precompiled'
+import {
+  defineCompiled as $fp_defineCompiled,
+  equal as $fp_equal,
+  first as $fp_first,
+  nav as $fp_nav,
+  where as $fp_where,
+} from 'virtual:fhirpath-ts/precompiled'
 
 $fp_defineCompiled(PatientRow, $ => {
-  const E = $.e, F = $.f
+  const E = $.e, F = $.f, K1 = ['official']
   return {
     root: { resource: true, only: [] },
     columns: {
       family: (a, c) =>
         $fp_nav(
-          $fp_nav(a, 'name')
-            .filter(x1 => $fp_equalTo($fp_nav([x1], 'use'), 'official') === true)
-            .slice(0, 1),
+          $fp_first($fp_where($fp_nav(a, 'name'), (x1, i2) => $fp_equal($fp_nav(x1, 'use'), () => K1))),
           'family'
         ),
     },
@@ -311,6 +324,7 @@ $fp_defineCompiled(PatientRow, $ => {
 
 `a` is the subject as a collection, and `c` holds the row's variables. `E` and
 `F` are the engine's `env` values and functions, read when the class first
-projects. A bundler drops the helpers no column imports; a column that reads a
-decimal element imports the engine's `Decimal` class, about 1 KiB compressed. A
-class with a `base` holds only the columns that differ from the base's.
+projects. Every value is an array, and each function and operator is a call to
+one helper, which runs its arguments when the engine would. A bundler drops the
+helpers no column imports. A class with a `base` holds only the columns that
+differ from the base's.

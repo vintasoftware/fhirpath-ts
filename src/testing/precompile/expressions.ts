@@ -309,6 +309,7 @@ export class Writer {
       () => to(`take(${argument('Numeric')})`),
       () => to(`skip(${argument('Numeric')})`),
       () => ({ ...focus, text: `${text}[${n % 3}]`, many: false }),
+      () => ({ ...focus, text: `${text}[${argument('Numeric')}]`, many: false }),
       () => to('single()', { many: false }),
     ]
     const lambdas: (() => Focus)[] = [
@@ -407,6 +408,7 @@ export class Writer {
     if (kind === 'Quantity') {
       same.push(
         () => yields(`${one}.toQuantity(${pick(['', "'kg'", "'g'"], n)}).value`, DECIMAL),
+        () => yields(`${one}.toQuantity(${pick(['', "'g'"], n)}).seen()`, STRING),
         () => yields(`${one}.convertsToQuantity(${pick(['', "'kg'"], n)})`, BOOLEAN)
       )
     }

@@ -775,6 +775,18 @@ engine is in the output.
   throws `Unsupported`. Do not add a rule that guesses a type or falls back at
   run time: a wrong column would differ from the engine only in a production
   build.
+- Every compiled sub-expression is an array, and every built-in is a call to one
+  helper in `src/precompiled`: a function to the helper of its name, an operator
+  to the one `OPERATORS` names. The helper takes its arguments, and an
+  operator's right operand, as functions, and runs them where the engine does.
+  So the order of evaluation and of errors is written once, in the helper. Do
+  not emit a shorter form for a special case, or evaluate an argument in the
+  emitted code: `exists()`, `all()`, and `contains` each differed from the engine
+  when the compiler wrote part of the rule.
+- `FUNCTIONS` and `OPERATORS` in `src/precompile/expression.ts` are the one list
+  of what compiles. An entry says how the helper reads its input and arguments
+  (`READINGS`), and a value compiles there only when every kind it may have is
+  in that reading. A value the helper only passes on needs no reading.
 - An element is read only from a focus of one static type (`identifier` and
   `choiceOfType` in `src/precompile/expression.ts`). Its subtypes write the
   element under the same JSON keys. Do not read one from a mix of types: a type
@@ -791,8 +803,7 @@ engine is in the output.
   temporal prints its text, and `toQuantity()` and `convertsToQuantity()`
   build a `System.Quantity` with `src/precompiled/quantity.ts`, whose `.value`
   and `.unit` a column may read. A `System.Quantity` reaches a row as
-  `{ value, unit }` (`plainQuantity`) and is refused as a native function's
-  input or argument. The compiler
+  `{ value, unit }`, and a native function receives it so (`plain`). The compiler
   asks `isFhirQuantityType` which types are quantities, as the engine does:
   Age, Duration, and SimpleQuantity are `Complex` to `valueKindOfTypeName`,
   and compared as JSON they would differ from the engine.
@@ -805,16 +816,14 @@ engine is in the output.
   kept, or else the JavaScript number, which equals the engine's `Decimal` of
   it. Neither is negative zero (`unsigned`), and `projectRow` reads the subject
   of a DTO rooted at `decimal` through the same function, because the engine
-  types that subject as a decimal. A value of kind `Decimal` is therefore a
-  number or a `Decimal`, and a rule that reads one handles both or refuses:
-  equality and membership pass
-  `sameDecimal`, ordering passes `orderDecimal`, and `toString()` prints
-  either. A kept decimal turns back into its number where the engine unwraps
-  one (`numbers`): in a row, which is why the compiled output has `rows`
-  beside `columns` (a call to the column still gets the decimals), and in
-  what a native host function receives. `Unit.carry()` records where one can
-  enter a member, so only those members pay for the conversion. Only a helper
-  that a decimal column calls may import `Decimal`. The compiler keeps a
+  types that subject as a decimal. A number in a helper is therefore a
+  JavaScript number or a `Decimal`, and a helper that reads one handles both
+  (`compareDecimals`, `decimalOf`). `plain` turns a kept decimal back into its
+  number where the engine unwraps one: in `projectRow`, for every column, and in
+  what a native host function receives. A call to a column still gets the
+  decimals. Do not track which columns can hold one to leave `Decimal` out of a
+  bundle: it saves about 1 KiB in an application with no decimal, and that
+  tracking had to be right at every rule. The compiler keeps a
   decimal apart from an Integer (`Kind`): a count or a position refuses a
   decimal, because the engine throws on one. `docs/precompiled-dtos.md` lists
   the decimals that still differ.
@@ -836,9 +845,8 @@ engine is in the output.
   subtypes: a column of a DTO rooted at `Element` is called on strings,
   decimals, and Quantities, and one rooted at `string` on a `code`. Every rule
   that reads what a value is in JSON reads `Unit.possible(types)`: its kind
-  (`kindOf`), whether its `id` and `extension` sit in a `_name` sibling
-  (`primitive`), whether a kept decimal can arrive (`mayBeDecimal`), what
-  `ofType()` keeps, and which host declaration fits. A rule that reads
+  (`kindsOf`), whether its `id` and `extension` sit in a `_name` sibling
+  (`primitive`), what `ofType()` keeps, and which host declaration fits. A rule that reads
   `state.types` alone states why a subtype cannot change its answer.
 - The engine checks a host function's declared input type against the items,
   and throws when none fits. The compiler has only the static types, so a call
@@ -910,7 +918,7 @@ engine is in the output.
   `nothing` in `src/precompile/expression.ts`, and `.$this` and `.$index` in the
   rule for a dot.
 - A criteria of `exists()` or `all()` runs on every item, as in the engine,
-  where an item after the deciding one can still throw (`anyTrue`, `allTrue`).
+  where an item after the deciding one can still throw.
   Only the Boolean reading of a result stops once the answer is known.
 - The runtime reads JSON only. It refuses a typed `env` value by name
   (`collections` in `src/precompiled/runtime.ts`): read as JSON, its wrapper
