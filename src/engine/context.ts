@@ -6,6 +6,7 @@ import type { AstNode } from '../parser/ast.ts'
 import { terminologyServiceValue } from '../terminology/provider.ts'
 import { SYSTEM_STRING, toCollection, type TypedValue } from '../values/typed-value.ts'
 import type { AsyncServices } from './async.ts'
+import { BUILTIN_CONSTANTS, builtInConstant } from './built-in-constants.ts'
 
 /**
  * The runtime side of a native host-supplied function: arity and implementation.
@@ -307,12 +308,6 @@ export interface EvaluationContext {
   narrativeSanitizer: NarrativeSanitizer | undefined
   frame: Frame
 }
-
-const BUILTIN_CONSTANTS: ReadonlyMap<string, string> = new Map([
-  ['ucum', 'http://unitsofmeasure.org'],
-  ['sct', 'http://snomed.info/sct'],
-  ['loinc', 'http://loinc.org'],
-])
 
 /**
  * Names a host variable or `defineVariable()` can never take: the environment
@@ -670,12 +665,9 @@ export function resolveEnvironmentVariable(context: EvaluationContext, name: str
   if (value !== undefined) {
     return value
   }
-  // FHIR-defined families: %`vs-[name]` and %`ext-[name]` expand to HL7 urls.
-  if (name.startsWith('vs-')) {
-    return [{ type: SYSTEM_STRING, value: `http://hl7.org/fhir/ValueSet/${name.slice(3)}` }]
-  }
-  if (name.startsWith('ext-')) {
-    return [{ type: SYSTEM_STRING, value: `http://hl7.org/fhir/StructureDefinition/${name.slice(4)}` }]
+  const constant = builtInConstant(name)
+  if (constant !== undefined) {
+    return [{ type: SYSTEM_STRING, value: constant }]
   }
   if (name === 'resource' || name === 'rootResource') {
     throw new FhirPathTypeError(

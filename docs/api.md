@@ -1255,7 +1255,8 @@ non-method field of a registered DTO as a column.
 
 Names are scoped by input type. A CodeableConcept DTO and a Coding DTO may both
 declare `displayText`, and one may call the other's. The call focus selects the
-matching declaration.
+matching declaration. A [precompiled build](precompiled-dtos.md) refuses such a
+call, so give each column its own name there.
 
 Registration fails when two declarations with the same name cannot be
 distinguished. This includes two DTOs on the same FHIR type, overlapping input
