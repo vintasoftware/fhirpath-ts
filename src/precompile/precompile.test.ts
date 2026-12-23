@@ -731,6 +731,24 @@ describe('precompiled columns give the engine result', () => {
     expect(outcome(precompiled.Row, amy, options)).toEqual({ limit: '1.5', dose: '2.5', inside: '3.50' })
   })
 
+  // The documented difference: the engine reads such a contained item as untyped JSON.
+  it.each([
+    ['contained.id', ['p', 'x'], ['p', 'x']],
+    ['contained.ofType(Resource).id', ['p', 'x'], ['p']],
+    ['contained.Resource.id', ['p', 'x'], ['p']],
+    ['contained.meta.ofType(Meta).versionId', ['1', '2'], ['1']],
+    ['contained.meta.extension.value', ['a', 'b'], ['a']],
+  ])('reads a contained item of no type the model defines as a Resource: %s', (expression, compiled, interpreted) => {
+    const { engine, precompiled } = both(single('Patient', expression))
+    const meta = (versionId: string, valueString: string) => ({ versionId, extension: [{ url: 'urn:x', valueString }] })
+    const known = { resourceType: 'Patient', id: 'p', meta: meta('1', 'a') }
+    for (const untyped of [{}, { resourceType: 'Citation' }]) {
+      const patient = { resourceType: 'Patient', contained: [known, { ...untyped, id: 'x', meta: meta('2', 'b') }] }
+      expect(outcome(precompiled.Row, patient)).toEqual({ value: compiled })
+      expect(outcome(engine.Row, patient)).toEqual({ value: interpreted })
+    }
+  })
+
   // The documented difference: the engine gives a decimal that no double holds no type.
   it.each([
     ['value.ofType(Quantity).value', { value: [Infinity] }, { value: [Infinity] }],
@@ -876,6 +894,7 @@ function refusal(type: string, expression: string): string | undefined {
 // Types write different elements under one JSON key: `effectivePeriod` is an
 // element of Library and a type of an Observation's `effective`. So a build
 // reads an element from one type, which each narrowed expression here selects.
+// A type covers those derived from it: ofType(Quantity) also keeps an Age.
 describe('an element read from a value of more than one type', () => {
   const quantity = { value: 80.5, unit: 'kg' }
   const subjects: Record<string, object> = {
@@ -937,13 +956,43 @@ describe('an element read from a value of more than one type', () => {
   ])('%s: %s in %s; %s compiles', (type, element, mixed, narrowed) => {
     expect(refusal(type, mixed)).toBe(
       `the compiler does not translate '${element}' read from a value of more than one type; ` +
-        'select one with ofType(), as value.ofType(Quantity).unit does'
+        'read it from one type at a time, as value.ofType(Quantity).unit or name.period.combine(telecom.period) does'
     )
     const { engine, precompiled } = both(single(type, narrowed))
     const subject = { resourceType: type, ...subjects[type] }
     const expected = outcome(engine.Row, subject) as { value: unknown[] }
     expect(expected.value.length).toBeGreaterThan(0)
     expect(outcome(precompiled.Row, subject)).toEqual(expected)
+  })
+})
+
+describe('an element read from a type and the types derived from it', () => {
+  const kg = { value: 80.5, unit: 'kg' }
+  const extension = [
+    { url: 'urn:x', valueAge: { value: 40, unit: 'a' } },
+    { url: 'urn:x', valueQuantity: kg },
+  ]
+  const contained = [{ resourceType: 'Location', id: 'ward', name: 'Ward' }]
+  it.each([
+    ['Observation', 'extension.value.ofType(Quantity).unit', ['a', 'kg']],
+    ['Observation', 'extension.value.ofType(Quantity).value', [40, 80.5]],
+    ['Task', 'input.value.ofType(Quantity).unit', ['kg']],
+    ['Patient', '$this.combine(contained).id', ['root', 'ward']],
+    ['Patient', 'contained.combine($this).ofType(Resource).id', ['ward', 'root']],
+    ['Patient', '$this.combine(contained).Resource.id', ['root', 'ward']],
+  ])('%s: %s', (type, expression, value) => {
+    const { engine, precompiled } = both(single(type, expression))
+    const subject = { resourceType: type, id: 'root', extension, contained, input: [{ valueQuantity: kg }] }
+    expect(outcome(engine.Row, subject)).toEqual({ value })
+    expect(outcome(precompiled.Row, subject)).toEqual({ value })
+  })
+
+  // R4 has a Quantity of its own, which a System.Quantity does not derive from.
+  it.each([
+    'value.ofType(Quantity).toQuantity().combine(value.ofType(Quantity)).value',
+    'value.ofType(Quantity).combine(value.ofType(Quantity).toQuantity()).value',
+  ])('refuses a computed quantity joined with an element: %s', expression => {
+    expect(refusal('Observation', expression)).toMatch(/'value' read from a value of more than one type;/)
   })
 })
 

@@ -787,9 +787,9 @@ engine is in the output.
   of what compiles. An entry says how the helper reads its input and arguments
   (`READINGS`), and a value compiles there only when every kind it may have is
   in that reading. A value the helper only passes on needs no reading.
-- An element is read only from a focus of one static type (`identifier` and
-  `choiceOfType` in `src/precompile/expression.ts`). Its subtypes write the
-  element under the same JSON keys. Do not read one from a mix of types: a type
+- An element is read only from a focus that one static type covers, itself and
+  its subtypes (`identifier` in `src/precompile/expression.ts`; `choiceOfType`
+  takes a single type). They write the element under the same JSON keys. Do not read one from a mix of types: a type
   may stand for resources that only the data names, store another element under
   the same key, or have elements the model does not give, and rules that
   compared the keys of each type returned rows the engine does not.
@@ -963,9 +963,10 @@ engine is in the output.
 - `src/precompile/precompile.test.ts` declares each class on the engine and on
   the runtime and compares the rows. Add every new compiler rule to its corpus,
   and every refusal to its refusal table.
-- `src/precompile/drift.test.ts` compares the two on every element of the R4
-  resources and on every reference corpus expression that compiles. It holds no
-  expected values, so fix the rule it names rather than the test.
+- `src/precompile/drift.test.ts` compares the two on every element of the
+  types R4 resources hold and on every reference corpus expression that
+  compiles. It holds no expected values, so fix the rule it names rather than
+  the test.
 - `src/precompile/differential-fuzz.test.ts` generates classes and resources
   (`src/testing/precompile`) and holds the compiler to "refused, or equal to
   the engine", errors included. Add a new expression shape to `Writer.step`

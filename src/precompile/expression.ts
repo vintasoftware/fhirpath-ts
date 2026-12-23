@@ -350,9 +350,8 @@ class Compiler {
 
   /**
    * Element navigation, or the root rule that a type name keeps the items of
-   * that type. The focus must have one static type: its subtypes write the
-   * element under the same JSON keys, and another type may write another
-   * element there.
+   * that type. One type must cover the focus: its subtypes write the element
+   * under the same JSON keys, and another type may write another element there.
    */
   private identifier(node: AstNode & { kind: 'identifier' }, focus: string): string {
     const { model } = this.unit
@@ -363,12 +362,18 @@ class Compiler {
     if (types.length === 0) {
       return nothing(focus)
     }
-    const [type] = types
-    if (type === undefined || types.length > 1) {
-      throw new Unsupported(
-        `'${node.name}' read from a value of more than one type; select one with ofType(), as value.ofType(Quantity).unit does`,
+    // ofType(Quantity) also keeps an Age, so its result has several types and Quantity covers them.
+    const type = types.find(candidate => {
+      const covered = this.unit.possible([candidate])
+      return types.every(other => covered.includes(other))
+    })
+    const mixed = (): Unsupported =>
+      new Unsupported(
+        `'${node.name}' read from a value of more than one type; read it from one type at a time, as value.ofType(Quantity).unit or name.period.combine(telecom.period) does`,
         node.span
       )
+    if (type === undefined) {
+      throw mixed()
     }
     if (type === 'System.Quantity') {
       if (node.name === 'value' || node.name === 'unit') {
@@ -387,9 +392,9 @@ class Compiler {
       throw new Unsupported(`'${node.name}' read from ${primitive}`, node.span)
     }
     const element = model.getElement(type, node.name)
-    /* v8 ignore next 3 -- the checker reports an element that the focus type does not define */
     if (element === undefined) {
-      throw new Unsupported(`'${node.name}', which the model does not define on the focus`, node.span)
+      // Only some of the types derived from this one have the element.
+      throw mixed()
     }
     const keys = element.isChoice ? element.types.map(choice => choiceKey(node.name, choice)) : [node.name]
     return this.navigate(focus, keys, node)
