@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -777,29 +777,39 @@ describe('names a DTO column reads in the source pass of fhirpath-check', () => 
     ]
   }
 
-  beforeAll(() => {
+  /** Runs `fhirpath-check` on the calls, in a directory that is gone when it returns. */
+  function checked(calls: string[]): { stdout: string; stderr: string } {
     const directory = mkdtempSync(join(tmpdir(), 'fhirpath-check-column-names-'))
-    const packageRoot = resolve(import.meta.dirname, '../..')
-    mkdirSync(join(directory, 'node_modules'))
-    symlinkSync(packageRoot, join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
-    writeFileSync(
-      join(directory, 'names.dto.ts'),
-      [
-        "import { FhirPathEngine } from 'fhirpath-ts'",
-        "import { r4Model } from 'fhirpath-ts/r4'",
-        ...CASES.flatMap(dtoSource),
-      ].join('\n')
-    )
+    try {
+      const packageRoot = resolve(import.meta.dirname, '../..')
+      mkdirSync(join(directory, 'node_modules'))
+      symlinkSync(packageRoot, join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
+      writeFileSync(
+        join(directory, 'names.dto.ts'),
+        [
+          "import { FhirPathEngine } from 'fhirpath-ts'",
+          "import { r4Model } from 'fhirpath-ts/r4'",
+          ...CASES.flatMap(dtoSource),
+        ].join('\n')
+      )
+      writeFileSync(join(directory, 'use.ts'), [...header, ...calls].join('\n'))
+      return spawnSync(process.execPath, [join(packageRoot, 'src/cli/fhirpath-check.ts'), 'use.ts'], {
+        encoding: 'utf8',
+        cwd: directory,
+      })
+    } finally {
+      // Removes the symlink and leaves the package it points at.
+      rmSync(directory, { recursive: true, force: true })
+    }
+  }
+
+  beforeAll(() => {
     const calls = cells.map(({ route, cell }) => {
       const { of, input } = route.expression as NonNullable<Route['expression']>
       const passed = JSON.stringify(route.options(cell))
       return `dtos.engine${cell.id}.evaluate(${JSON.stringify(of(cell, cell.id))}, ${input.toLowerCase()}, ${passed})`
     })
-    writeFileSync(join(directory, 'use.ts'), [...header, ...calls].join('\n'))
-    const { stdout, stderr } = spawnSync(process.execPath, [join(packageRoot, 'src/cli/fhirpath-check.ts'), 'use.ts'], {
-      encoding: 'utf8',
-      cwd: directory,
-    })
+    const { stdout, stderr } = checked(calls)
     // Without the import pass, the calls would be checked without their engines.
     expect(`${stdout}${stderr}`).toContain(`analyzed ${CASES.length * 3} DTO(s) from 1 module(s)`)
     for (const [, line, message] of stderr.matchAll(/^use\.ts:(\d+):\d+ \[[\w:-]+\] (.*)$/gm)) {
