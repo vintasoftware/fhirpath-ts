@@ -69,9 +69,9 @@ function check(programArb: fc.Arbitrary<Program>, compiling: number): void {
         }
       }
     }),
-    // CI budget: 700 fresh random programs of up to nine classes per property
-    // (unseeded, so coverage accumulates across runs); a one-off 40k-run sweep
-    // of each property passed before merge.
+    // 700 programs of up to nine classes for each property, unseeded, so the
+    // runs of every CI job add up. A rare case needs thousands: raise this for
+    // one run after a change to the compiler (AGENTS.md, "Precompiled DTOs").
     { numRuns: 700 }
   )
   expect(compiled / classes).toBeGreaterThan(compiling)
