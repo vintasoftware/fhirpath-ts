@@ -406,8 +406,7 @@ export class DtoCompiler {
         return name
       },
       external: (node, types) => this.external(definition, node, types, shared, unit),
-      host: (node, call, input, args) =>
-        this.host(cls, definition, model, node, call, shared.possible, analyzed, unit, input, args),
+      host: (node, call, input, args) => this.host(cls, definition, analyzed, unit, node, call, input, args),
     }
     try {
       const column = expression.column
@@ -482,20 +481,20 @@ export class DtoCompiler {
     throw new Unsupported(`%${name}, which the class does not bind`, span)
   }
 
-  /** The declaration a host call runs, chosen from the focus types as the runtime chooses from the focus. */
+  /** A call to a host function or a column. Its declaration is chosen from the focus types, as the runtime chooses from the focus. */
   private host(
     cls: DtoClass,
     definition: DtoDefinition,
-    model: ModelProvider,
-    node: AstNode & { kind: 'call' },
-    states: NodeStates,
-    possible: Unit['possible'],
     /** The member the call is in. */
     current: Analyzed,
     unit: Unit,
+    node: AstNode & { kind: 'call' },
+    states: NodeStates,
+    /** The compiled focus and arguments. */
     input: string,
     args: readonly string[]
   ): string {
+    const { model, possible } = unit
     const focus = states.input.types
     const table = columnFunctionTable(cls, this.parseCache)
     const entry: CustomFunction | undefined = table[node.name]
