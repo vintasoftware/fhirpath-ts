@@ -688,6 +688,24 @@ describe('precompiled columns give the engine result', () => {
     expect(outcome(precompiled.Row, amy, options)).toEqual({ limit: '1.5', dose: '2.5', inside: '3.50' })
   })
 
+  // The documented difference: the engine reads such a contained item as untyped JSON.
+  it.each([
+    ['contained.id', ['p', 'x'], ['p', 'x']],
+    ['contained.ofType(Resource).id', ['p', 'x'], ['p']],
+    ['contained.Resource.id', ['p', 'x'], ['p']],
+    ['contained.meta.ofType(Meta).versionId', ['1', '2'], ['1']],
+    ['contained.meta.extension.value', ['a', 'b'], ['a']],
+  ])('reads a contained item of no type the model defines as a Resource: %s', (expression, compiled, interpreted) => {
+    const { engine, precompiled } = both(single('Patient', expression))
+    const meta = (versionId: string, valueString: string) => ({ versionId, extension: [{ url: 'urn:x', valueString }] })
+    const known = { resourceType: 'Patient', id: 'p', meta: meta('1', 'a') }
+    for (const untyped of [{}, { resourceType: 'Citation' }]) {
+      const patient = { resourceType: 'Patient', contained: [known, { ...untyped, id: 'x', meta: meta('2', 'b') }] }
+      expect(outcome(precompiled.Row, patient)).toEqual({ value: compiled })
+      expect(outcome(engine.Row, patient)).toEqual({ value: interpreted })
+    }
+  })
+
   // The documented difference: the engine gives a decimal that no double holds no type.
   it.each([
     ['value.ofType(Quantity).value', { value: [Infinity] }, { value: [Infinity] }],

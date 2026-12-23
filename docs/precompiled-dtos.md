@@ -272,6 +272,12 @@ types. These cases differ:
   engine reads it as a valueless primitive that carries extensions.
 - A view on an abstract type such as `Resource` projects a subject whose
   `resourceType` the model does not define. The engine refuses that subject.
+- An item of a `Resource` element, such as `contained`, may have no
+  `resourceType`, or one the model does not define. A compiled column reads it
+  as a `Resource`. The engine reads it as untyped JSON: `contained.id` gives its
+  id, but `ofType()` keeps neither it nor an element read from it, as in
+  `contained.ofType(Resource)` or `contained.meta.ofType(Meta)`, and a choice
+  element below it is empty.
 - A native host function must return what its `signature.result` declares,
   because the compiler reads the declared type.
 - `from()` supports `env` and `onRowError` only; passing any other evaluation
