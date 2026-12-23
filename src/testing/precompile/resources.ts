@@ -246,6 +246,7 @@ export interface CallerValues {
   string: string
   integer: number
   decimal: number
+  HumanName: object
   /** A name that the call's env also holds, which a var or a `defineVariable()` may bind. */
   extra: string | undefined
 }
@@ -256,6 +257,7 @@ export const callerValuesArb: fc.Arbitrary<CallerValues> = fc.record({
   string: stringArb,
   integer: integerArb,
   decimal: fc.constantFrom(1.5, 2),
+  HumanName: nameArb,
   extra: fc.oneof(
     { weight: 5, arbitrary: fc.constant(undefined) },
     { weight: 1, arbitrary: fc.constantFrom('bound', 'var0') }

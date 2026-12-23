@@ -29,7 +29,9 @@ import {
   type CustomFunction,
   type declaredRoot,
   type Declaring,
+  envTable,
   type EvaluateOptions,
+  frozenCopy,
   type InferredExpressionResult,
   type PromisedAsyncOptions,
   type SingleCustomFunction,
@@ -348,6 +350,11 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     if (base.env !== undefined) base.env = snapshotEnv(base.env)
     if (base.functions !== undefined) base.functions = snapshotFunctions(base.functions)
     if (base.vars !== undefined) base.vars = snapshotRecord(base.vars)
+    if (base.envTypes !== undefined) {
+      base.envTypes = frozenCopy(base.envTypes)
+      // Reports a default that does not fit its declaration here, not at the first evaluation.
+      if (base.env !== undefined) envTable(base.env, base.envTypes, base.model)
+    }
     this.baseDefaults = Object.freeze(base)
     const built = withDtos(this.baseDefaults, this.dtos, this.compileCached)
     if (built !== this.baseDefaults && built.functions !== undefined) {
@@ -741,7 +748,7 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     if (vars !== undefined) {
       merged.vars = vars
     }
-    return { merged, env: dtoEnv(dto, options.env) }
+    return { merged, env: dtoEnv(dto, options, merged.model) }
   }
 
   /** The `functions` and `vars` a DTO projects with when the call passes neither, built once per engine and DTO. */
@@ -797,6 +804,12 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     const merged = { ...this.defaults, ...precompiled }
     if (this.defaults.env && precompiled.env) {
       merged.env = mergeEnvKeys(this.defaults.env, precompiled.env)
+    }
+    if (this.defaults.envTypes && precompiled.envTypes) {
+      merged.envTypes = mergeEnvKeys(this.defaults.envTypes, precompiled.envTypes)
+    }
+    if (this.defaults.varTypes && precompiled.varTypes) {
+      merged.varTypes = mergeEnvKeys(this.defaults.varTypes, precompiled.varTypes)
     }
     if (this.defaults.vars && precompiled.vars) {
       merged.vars = mergeEnvKeys(this.defaults.vars, precompiled.vars)

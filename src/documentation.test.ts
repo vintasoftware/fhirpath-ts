@@ -131,6 +131,7 @@ const documentation: readonly DocumentExpectation[] = [
       valid('Patient.name.given', 'Patient.name.given', 'Patient.name.given', 'Patient.name.given'),
       valid('Observation.value.value.precision()', 'Observation.value.toString()'),
       valid(),
+      valid('%who.ofType(HumanName).family'),
       valid('%report.status'),
       valid('%threshold + 1'),
       valid('birthDate <= today()'),

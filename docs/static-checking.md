@@ -423,7 +423,8 @@ data that does not exist yet. JSON with a `resourceType` gives that resource,
 and other JSON no type. A typed `vars` collection gives its types and size,
 and a `vars` expression the result type the analyzer infers for it; its own
 diagnostics are not reported. `envTypes` and `varTypes` win over the values,
-and `variables` over both:
+and `variables` over both. The analyzer does not check that a value fits its
+declaration; the engine throws when it binds one that does not:
 
 ```ts
 analyzeExpression('answer.value | %qitem.linkId | %context.linkId', {

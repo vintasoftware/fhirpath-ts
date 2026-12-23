@@ -192,13 +192,14 @@ type the call holds.
 
 A call to a DTO column with a `{ type }` or `{ enum }` option compiles from the
 types of the column's expression, as the checker reads the call. A build refuses
-the call when the checker cannot infer the expression. `callerEnv` declarations using FHIR primitives
-(`string`, `boolean`, `integer`, `decimal`) or their `System.*` forms compile
-using the types the engine gives JSON values (`System.String`, `System.Boolean`,
-`System.Integer`, and `System.Integer | System.Decimal` for decimals). A build
-refuses `callerEnv` declared as a FHIR datatype (such as `HumanName`), which
-carries no model type in plain JSON, and refuses an owned `env` value whose
-`envTypes` declaration does not match its value.
+the call when the checker cannot infer the expression.
+
+An `env` value has the type that `callerEnv` or the engine's `envTypes` declares,
+as on the engine, and a `callerEnv` value that does not fit throws the engine's
+error. A build refuses a class whose `callerEnv` declares a date, date-time,
+time, `System.Long`, or `System.Quantity`, whose values the runtime does not
+check, and a column that reads an engine `env` value declared as one of the last
+two.
 
 The engine runs a called column with the caller's `%context`, `%resource`,
 `%rootResource`, and env, and a compiled column is built for its own class. So a
@@ -256,6 +257,8 @@ types. These cases differ:
 - A value whose JSON type does not match its element's type, such as the text
   `"2"` in an integer element, is read as it is. The engine types it from the
   model first, so its result for such data can differ.
+- `-0` in the engine's `env`, declared as a decimal, stays `-0`. The engine
+  reads a decimal zero.
 - A number that an array holds directly is read as the JavaScript number,
   where the array is an `env` value or what a native host function returns.
   The engine reads the text that `parseFhirJson()` kept for it. A number in an

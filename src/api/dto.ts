@@ -4,6 +4,7 @@ import {
   bareEnvironmentName,
   EMPTY_TABLE,
   envCollection,
+  type EnvDeclarations,
   mergeEnvKeys,
   type NameTable,
   normalizedEntries,
@@ -25,6 +26,7 @@ import type {
   InputOf,
   MergeFhirpathTypeContexts,
 } from '../typed/infer.ts'
+import type { ValueDeclaration } from '../values/declared-value.ts'
 import { canonicalFocusType, typesOverlap } from '../values/type-compat.ts'
 import type { TypedValue } from '../values/typed-value.ts'
 import { type BundleLike, toSubjects } from './bundle.ts'
@@ -36,7 +38,7 @@ import {
   type ColumnCustomFunction,
   type Compiler,
   type CustomFunction,
-  envOverlay,
+  envTable,
   type EvaluateOptions,
   type SingleCustomFunction,
   snapshotEnv,
@@ -784,6 +786,8 @@ export interface DtoDefinition {
    * column apply them over the caller's.
    */
   readonly columnEnv: Record<string, unknown> | undefined
+  /** The engine's declaration of each `columnEnv` value; undefined for one without, and for the DTO's own. */
+  readonly columnEnvTypes: EnvDeclarations
   readonly vars: Record<string, AnyExpression | readonly TypedValue[]> | undefined
   /** Env names the projecting call supplies (see DtoOptions.callerEnv). */
   readonly callerEnvNames: readonly string[]
@@ -935,6 +939,13 @@ function baseDefinition(
   }
   const { model } = engine.defaults
   const mergedColumnEnv = compact({ ...engineEnv, ...snapshottedEnv })
+  const engineEnvTypes = normalizeEnvKeys(engine.defaults.envTypes)
+  const columnEnvTypes = Object.fromEntries(
+    Object.keys(mergedColumnEnv ?? {}).map(name => [
+      name,
+      Object.hasOwn(snapshottedEnv ?? {}, name) ? undefined : engineEnvTypes[name],
+    ])
+  )
   return {
     engine,
     kind,
@@ -942,6 +953,7 @@ function baseDefinition(
     resource: model !== undefined && derivesFrom(model, fhirType, 'Resource'),
     env: snapshottedEnv,
     columnEnv: mergedColumnEnv === undefined ? undefined : snapshotEnv(mergedColumnEnv),
+    columnEnvTypes,
     vars: compact({ ...inherited?.vars, ...vars }),
     callerEnvNames,
     callerEnvTypes: compact({ ...inherited?.callerEnvTypes, ...(callerEnvIsNames ? undefined : callerEnv) }),
@@ -1264,7 +1276,7 @@ function columnFunction(
   dto: DtoDefinition,
   functions: Record<string, CustomFunction>
 ): ColumnCustomFunction {
-  const { fhirType, columnEnv: env } = dto
+  const { fhirType, columnEnv: env, columnEnvTypes: envTypes } = dto
   const { vars: engineVars, varTypes: engineVarTypes } = dto.engine.defaults
   const names = Object.freeze({
     // The names the analyzer declares as vars on the class's rows (`contextOf` and
@@ -1278,12 +1290,13 @@ function columnFunction(
     ]),
     callerEnv: dto.callerEnvNames,
   })
+  const bound = env !== undefined && { env, envTypes: envTypes as FhirpathTypeDeclarations }
   if ('test' in spec) {
     return Object.freeze({
       expression: compile(spec.test),
       criteria: true,
       signature: criteriaSignature(fhirType),
-      ...(env !== undefined && { env }),
+      ...bound,
       [COLUMN_FUNCTIONS]: functions,
       [COLUMN_NAMES]: names,
     })
@@ -1292,7 +1305,7 @@ function columnFunction(
   return Object.freeze({
     expression: compile(spec.path),
     ...(signature !== undefined && { signature }),
-    ...(env !== undefined && { env }),
+    ...bound,
     [COLUMN_FUNCTIONS]: functions,
     [COLUMN_NAMES]: names,
   })
@@ -1350,6 +1363,21 @@ function describeValue(value: unknown): string {
 }
 
 /**
+ * The declarations of the env names a projection binds, those its definition
+ * fixed over the call's: a column's type was inferred from them.
+ */
+export function dtoEnvTypes(
+  { engine, columnEnvTypes, callerEnvTypes }: DtoDefinition,
+  callTypes: EnvDeclarations | undefined
+): Record<string, ValueDeclaration | undefined> {
+  return {
+    ...mergeEnvKeys<ValueDeclaration | undefined>(callTypes, engine.defaults.envTypes),
+    ...columnEnvTypes,
+    ...normalizeEnvKeys(callerEnvTypes),
+  }
+}
+
+/**
  * Merges DTO options with call options. Definition values win, so projected and
  * registered columns read the same env and functions, and a column's inferred
  * type cannot be changed by a caller's value of the same name.
@@ -1368,6 +1396,11 @@ export function dtoCallOptions(
   if (env !== undefined) {
     merged.env = mergeEnvKeys(options?.env, env)
   }
+  // A declared name the call does not supply stays unbound, so strict evaluation reports it.
+  const bound = normalizeEnvKeys(merged.env)
+  merged.envTypes = Object.fromEntries(
+    Object.entries(dtoEnvTypes(definition, options?.envTypes)).filter(([name]) => Object.hasOwn(bound, name))
+  ) as FhirpathTypeDeclarations
   if (vars !== undefined) {
     // DTO vars keep their declaration order; a caller var adds only names the DTO leaves free.
     const own = normalizeEnvKeys(vars)
@@ -1384,20 +1417,26 @@ export function dtoCallOptions(
 /**
  * The env table a DTO projection reads, as a function that builds it for one
  * call. The DTO's snapshotted `columnEnv` (which already layers the DTO's own
- * env over the engine's) is converted once (`envOverlay`), matching function
+ * env over the engine's) is converted once (`envTable`), matching function
  * calls; any name left free reads the call's `env` afresh on every call.
  */
-export function dtoEnv(dto: DtoClass, callEnv: Record<string, unknown> | undefined): () => NameTable<TypedValue[]> {
-  const { columnEnv } = dtoDefinition(dto)
+export function dtoEnv(
+  dto: DtoClass,
+  { env: callEnv, envTypes }: EvaluateOptions,
+  model: ModelProvider | undefined
+): () => NameTable<TypedValue[]> {
+  const definition = dtoDefinition(dto)
+  const { columnEnv, columnEnvTypes } = definition
   return () => {
-    const fixed = columnEnv === undefined ? EMPTY_TABLE : envOverlay(columnEnv)
+    const fixed = columnEnv === undefined ? EMPTY_TABLE : envTable(columnEnv, columnEnvTypes, model)
     if (callEnv === undefined) {
       return fixed
     }
+    const types = dtoEnvTypes(definition, envTypes)
     let free: Map<string, TypedValue[]> | undefined
     for (const [name, value] of normalizedEntries(callEnv)) {
       if (!fixed.has(name)) {
-        ;(free ??= new Map()).set(name, envCollection(name, value))
+        ;(free ??= new Map()).set(name, envCollection(name, value, types[name], model))
       }
     }
     return free === undefined ? fixed : overlaid(free, fixed)

@@ -725,6 +725,10 @@ describe('README usage recipes', () => {
     const name: HumanName = { given: ['Peter', 'James'] }
     expect(r4.compile('given', 'HumanName').evaluate(r4.toTyped(name, 'HumanName'))).toEqual(['Peter', 'James'])
     expect(r4.evaluate('HumanName.given', name)).toEqual([])
+    const declaredEnv = { env: { who: { family: 'Doe' } }, envTypes: { who: { type: 'HumanName' } } } as const
+    const family = r4.evaluate('%who.ofType(HumanName).family', undefined, declaredEnv)
+    expectTypeOf(family).toEqualTypeOf<string[]>()
+    expect(family).toEqual(['Doe'])
 
     const nickname: Extension = { url: 'http://example.org/nickname', valueString: 'Pete' }
     const patient: Patient = { resourceType: 'Patient', extension: [nickname] }

@@ -135,7 +135,7 @@ export function runtimeAnalyzerEnvironmentVariables(
   model: ModelProvider | undefined
 ): Record<string, AnalyzerVariableState> {
   return collectAnalyzerVariables(values, declarations, (name, value, declaration) =>
-    runtimeAnalyzerVariable(envCollection(name, value), model, declaration)
+    runtimeAnalyzerVariable(envCollection(name, value, declaration, model), model, declaration)
   )
 }
 

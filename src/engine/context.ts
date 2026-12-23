@@ -1,4 +1,5 @@
 import { FhirPathAsyncRequiredError, FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
+import { declaredItems } from '../fhir/declared-type.ts'
 import {
   ancestors,
   isResourceJson,
@@ -11,6 +12,7 @@ import { functions as builtinFunctions } from '../functions/registry.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { terminologyServiceValue } from '../terminology/provider.ts'
+import type { ValueDeclaration } from '../values/declared-value.ts'
 import { SYSTEM_STRING, toCollection, type TypedValue } from '../values/typed-value.ts'
 import type { AsyncServices } from './async.ts'
 import { BUILTIN_CONSTANTS, builtInConstant } from './built-in-constants.ts'
@@ -67,9 +69,9 @@ export interface HostExpressionFunction {
    * over the caller's env for the length of the call and gone again after it
    * (see `bodyContext`). This is how a DTO's `env` reaches its own column
    * bodies without being published to every expression the engine evaluates.
-   * Already in collection form, since the same overlay serves every call.
+   * Built with the caller's model, which types the declared values.
    */
-  env?: NameTable<TypedValue[]>
+  env?: (model: ModelProvider | undefined) => NameTable<TypedValue[]>
   /**
    * Host functions the body calls, laid over the caller's the same way as `env`.
    * A DTO column carries its defining engine's functions here, so a caller's
@@ -394,13 +396,25 @@ export function typedOrJsonCollection(value: unknown): TypedValue[] | undefined 
   return value.every(isTypedValue) ? [...value] : undefined
 }
 
-/** The collection `%name` binds for an env value: typed values as they are, JSON wrapped. */
-export function envCollection(name: string, value: unknown): TypedValue[] {
+/** Declarations of env values by name. An undefined one is no declaration, and hides one it is merged over. */
+export type EnvDeclarations = Readonly<Record<string, ValueDeclaration | undefined>>
+
+/**
+ * The collection `%name` binds for an env value: typed values as they are, JSON
+ * wrapped. A declaration types JSON as the declared type, and a value that does
+ * not fit it throws. Every env value the engine binds goes through here.
+ */
+export function envCollection(
+  name: string,
+  value: unknown,
+  declaration?: ValueDeclaration,
+  model?: ModelProvider
+): TypedValue[] {
   const collection = typedOrJsonCollection(value)
   if (collection === undefined) {
     throw new FhirPathTypeError(`The env value %${name} mixes typed values and JSON; pass one or the other`)
   }
-  return collection
+  return declaration === undefined ? collection : declaredItems(name, collection, declaration, model)
 }
 
 /**
@@ -409,10 +423,15 @@ export function envCollection(name: string, value: unknown): TypedValue[] {
  * into the engine's, used both to seed a context and to build a function's own
  * overlay.
  */
-export function envCollections(env: Record<string, unknown>): NameTable<TypedValue[]> {
+export function envCollections(
+  env: Record<string, unknown>,
+  types: EnvDeclarations | undefined,
+  model: ModelProvider | undefined
+): NameTable<TypedValue[]> {
   const collections = new Map<string, TypedValue[]>()
+  const declared = normalizeEnvKeys(types)
   for (const [name, value] of normalizedEntries(env)) {
-    collections.set(name, envCollection(name, value))
+    collections.set(name, envCollection(name, value, declared[name], model))
   }
   return collections.size === 0 ? EMPTY_TABLE : collections
 }
@@ -593,7 +612,7 @@ export function bodyContext(
 ): EvaluationContext {
   return {
     ...context,
-    env: overlaid(context.env, host.env),
+    env: overlaid(context.env, host.env?.(context.model)),
     functions: overlaid(context.functions, host.functions),
     frame: { parent: context.frame, thisValue: input, index: undefined, total: undefined },
     variables: host.ownVariables === true ? new VariableScope() : new VariableScope(context.variables),

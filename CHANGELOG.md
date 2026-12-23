@@ -85,8 +85,25 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   redeclares such a column over an expression of another type needs the field's
   type written out, or TypeScript reports TS2416. The source pass of
   `fhirpath-check` and the ESLint rule no longer read a `type` or `enum` at a
-  call, whose result is unknown to them. Environment declarations (`envTypes`,
-  `callerEnv`) are not applied to values ([#173](https://github.com/vintasoftware/fhirpath-ts/issues/173)).
+  call, whose result is unknown to them.
+- **Breaking:** the engine applies `envTypes` and `callerEnv` declarations to
+  the values it binds, as the checkers and TypeScript already read them. JSON
+  takes the declared type, as `toTyped()` gives it. With `who` declared as
+  `HumanName`, `rate: 2` as `System.Decimal`, and `kind` as `code`,
+  `%who.ofType(HumanName).family` and `%kind.ofType(code)` return their values,
+  where they were empty, and `%rate.ofType(System.Integer)` is empty, where it
+  returned `2`. A value that does not fit its declaration throws a
+  `FhirPathTypeError`: a string declared as `HumanName`, an object declared as
+  `System.String`, a resource of another type, or several items without
+  `collection: true`. An engine default that does not fit throws when the engine
+  is constructed. To migrate, correct the declaration or the value; a string
+  declared as `string` is now a `FHIR.string`, so write `ofType(string)` for
+  `ofType(System.String)`, or declare `System.String`. Per-call `envTypes` and
+  `varTypes` now merge with the engine's by name, as documented, where they
+  replaced them. `toTyped()` also refuses a value that is not of the type, such
+  as a string typed as `HumanName` or `date`
+  ([#173](https://github.com/vintasoftware/fhirpath-ts/issues/173)). See
+  [Type context declarations](docs/api.md#type-context-declarations).
 - **Breaking:** `defineDto()` and `defineView()` refuse a `vars` name that is
   an environment value of every row: a name of the DTO's `env` or
   `callerEnv`, a name the engine's `env` binds, `%rowIndex`, `%rowTotal`, or a

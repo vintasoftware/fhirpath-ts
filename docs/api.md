@@ -26,8 +26,8 @@ r4.first('Patient.name.family', patient)
 ```
 
 Create an engine when the application needs its own defaults. The engine copies
-and freezes them when it is constructed: the `env`, `vars`, and `functions`
-records, each array in `env`, and each function declaration with its signature.
+and freezes them when it is constructed: the `env`, `envTypes`, `vars`, and
+`functions` records, each array in `env`, and each function declaration with its signature.
 A later change to those objects has no effect. The copy is shallow: an object
 inside an env value, such as a resource, is read as it is at evaluation. Pass
 per-call options or build a new engine for dynamic values:
@@ -624,7 +624,8 @@ call to a column that is always empty, because the caller's `%resource`,
 
 `toTyped()` types a JSON value the host found itself. With `{ in: resource }`
 it finds the value inside that resource by object identity, so the value keeps
-its ancestry. It throws when the value is not of the given type, is not in the
+its ancestry. It throws when the value is not of the given type (by the rules of
+[declared `env` values](#type-context-declarations)), is not in the
 resource, appears there more than once, or is a primitive:
 
 ```ts
@@ -887,14 +888,14 @@ r4.evaluate('Observation.value.toString()', observation) // ["1.50 'mg'"]
 ## Options
 
 Engine construction and evaluation calls share most options. Per-call values
-replace engine defaults, except `env`, `vars`, and `functions`, which merge by
-name.
+replace engine defaults, except `env`, `envTypes`, `vars`, `varTypes`, and
+`functions`, which merge by name.
 
 | Option | Meaning |
 | --- | --- |
 | `model` | A `ModelProvider`; use `r4Model` for FHIR R4 |
 | `env` | Plain host values available as `%name` |
-| `envTypes` | Explicit types or refinements for `env` values |
+| `envTypes` | Declared types of `env` values, applied when they are bound; see [Type context declarations](#type-context-declarations) |
 | `vars` | FHIRPath bindings evaluated against the input |
 | `varTypes` | Static declarations or explicit overrides for `vars` |
 | `now` | Clock for `now()`, `today()`, and `timeOfDay()` |
@@ -935,7 +936,35 @@ engine calls when a wrapper needs the same literal checks and widening rules.
 Literal expressions infer primitive, resource, collection, and structural types
 from `env`. Literal `vars` expressions can carry those types through property
 navigation. Use `envTypes` or `varTypes` when a value is widened, ambiguous, or
-needs an explicit override. Declarations do not create or validate values.
+needs an explicit override. Declarations do not create values.
+
+The engine applies a declaration in `envTypes` or `callerEnv` when it binds the
+value. JSON takes the declared type, as `toTyped(value, type)` gives it, so a
+`HumanName` reads its elements by the model, `2` declared as `System.Decimal` is
+a Decimal, and a string declared as `code` is a code:
+
+```ts
+r4.evaluate('%who.ofType(HumanName).family', undefined, {
+  env: { who: { family: 'Doe' } },
+  envTypes: { who: { type: 'HumanName' } },
+}) // ['Doe']
+```
+
+A value that does not fit throws a `FhirPathTypeError` that names the variable
+and its declared type, whether or not the expression reads it. An engine default
+that does not fit throws when the engine is constructed. These do not fit:
+
+- a JSON value of another kind, such as a string declared as `HumanName`, `1.5`
+  declared as `integer`, or text that is not a date declared as `date`;
+- a resource of another type. A subtype fits, and it keeps its own type;
+- a typed value whose type is neither the declared one nor a subtype of it;
+- several items, unless the declaration sets `collection: true`.
+
+With several types, each item takes the first one it fits. The check covers the
+value itself, not the elements inside an object or the format of a string such
+as a `code`. Declare a `System.Quantity` for `{ value, unit }`. A declared name
+without a value stays undefined. Without a model, only declarations of `System`
+types apply. `varTypes` declares types for the checkers only.
 
 ```ts
 import type { EvaluateOptions } from 'fhirpath-ts'
@@ -1363,7 +1392,9 @@ class LabResultRow extends r4.defineView('ServiceRequest', {
 `callerEnv` tells TypeScript and the analyzer which names the call provides. Use
 an array of names when their structure is intentionally opaque, or a declaration
 map when FHIRPath navigates through them. It does not create values. Pass them to
-`project()` through `env`. A name cannot be both in `env` and in `callerEnv`, and
+`project()` through `env`, where the engine
+[applies the declarations](#type-context-declarations). A declaration of the
+class or of its engine wins over one in the call's `envTypes`. A name cannot be both in `env` and in `callerEnv`, and
 it cannot be a name the engine's `env` binds.
 
 FHIRPath does not let a variable override an environment value, so a `vars`
@@ -1386,7 +1417,8 @@ column reads. `analyzeDto()` and `fhirpath-check` report a call to a column that
 reads a DTO var. A column that reads a `callerEnv` name reads it from its
 caller's env, so a class that calls the column declares that name in its own
 `callerEnv` (or binds it in its `env`), and an expression that calls it passes
-the name in its `env`; the checker reports the call otherwise. The same holds for
+the name in its `env`, with its type in `envTypes`: a called column reads the
+value with the type its caller declares; the checker reports the call otherwise. The same holds for
 `%rowIndex` and `%rowTotal` in a column called outside a projection, where no
 row binds them.
 A DTO's `env` is copied when the class is defined, as an engine's is, and its
