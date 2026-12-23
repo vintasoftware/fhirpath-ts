@@ -39,6 +39,15 @@ function projection(cls: object, subjects: unknown, env: unknown): { rows: unkno
   return { rows: outcome(cls, subjects, { env, onRowError }), errors }
 }
 
+/**
+ * Programs of up to nine classes for each property, unseeded, so the runs of
+ * every CI job add up. A rare case needs thousands: raise this for one run
+ * after a change to the compiler (AGENTS.md, "Precompiled DTOs").
+ */
+const RUNS = 700
+/** A program takes about 4 ms on a laptop. The allowance follows `RUNS`, so a longer run does not time out. */
+const TIMEOUT = 60_000 + RUNS * 20
+
 /** Checks generated programs, and that more than the `compiling` share of their classes compile. */
 function check(programArb: fc.Arbitrary<Program>, compiling: number): void {
   let classes = 0
@@ -64,18 +73,15 @@ function check(programArb: fc.Arbitrary<Program>, compiling: number): void {
         }
       }
     }),
-    // 700 programs of up to nine classes for each property, unseeded, so the
-    // runs of every CI job add up. A rare case needs thousands: raise this for
-    // one run after a change to the compiler (AGENTS.md, "Precompiled DTOs").
-    { numRuns: 700 }
+    { numRuns: RUNS }
   )
   expect(compiled / classes).toBeGreaterThan(compiling)
 }
 
 describe('compiled columns give what the engine gives', () => {
-  it('in views that call no column', () => check(viewProgramArb, 0.7), 60_000)
+  it('in views that call no column', () => check(viewProgramArb, 0.7), TIMEOUT)
 
-  it('in registered DTOs and views that call their columns', () => check(calledProgramArb, 0.4), 60_000)
+  it('in registered DTOs and views that call their columns', () => check(calledProgramArb, 0.4), TIMEOUT)
 
-  it('with env, caller env, vars, and the projected resource', () => check(boundProgramArb, 0.35), 60_000)
+  it('with env, caller env, vars, and the projected resource', () => check(boundProgramArb, 0.35), TIMEOUT)
 })

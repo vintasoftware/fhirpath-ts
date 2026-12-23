@@ -891,10 +891,9 @@ engine is in the output.
   subjects of its root type, a datatype DTO included, so `subjectsArb` is typed
   by `Root`: a root added to the generators needs subjects. A class the
   compiler refuses passes, so each property also fails when too few classes
-  compile. A run in
-  CI is 700 programs, which misses a rare case: after changing `host()`, a
-  coverage check, or a decimal or Quantity rule, run it once with `numRuns` at
-  10,000 or more.
+  compile. A run in CI is 700 programs, which misses a rare case: after
+  changing `host()`, a coverage check, or a decimal or Quantity rule, run it
+  once with `RUNS` at 10,000 or more. The timeout follows `RUNS`.
 - A step whose types prove it keeps nothing still runs its focus, which can
   throw (`Compiler.none`).
 
