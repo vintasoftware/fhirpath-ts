@@ -6,8 +6,7 @@ import type { ModelProvider } from '../model/provider.ts'
 // imports only the root entry, such as one whose engine comes from another package,
 // then name R4 types as `fhirpath-ts/r4` exports. Without it, TypeScript finds no
 // exported name (TS2742).
-import type { R4Resources, R4TypeOf } from '../r4/index.ts'
-import type { MergeContextMaps } from '../typed/context-maps.ts'
+import type { R4TypeOf } from '../r4/index.ts'
 import type {
   DeclaredRootInput,
   EmptyFhirpathTypeContext,
@@ -53,12 +52,10 @@ import {
   dtoDefinition,
   type DtoDefinitionOptions,
   dtoEnv,
-  type DtoKind,
   type DtoOptions,
   type DtoProjection,
   type DtoProjectionInput,
   isDtoClass,
-  type ListedCallerEnv,
   type RegisteredDtoClass,
   type RegisteredOptions,
   subjectMatchesDto,
@@ -211,17 +208,9 @@ export type EngineProjection<Columns extends ProjectionColumns, Input, Defaults,
   EngineProjectionContext<Defaults, Options>
 >
 
-/**
- * What columns of a DTO or view defined on an engine see: the engine's context,
- * then the DTO's own.
- */
-export type EngineDtoContext<
-  Defaults,
-  Options,
-  Root extends string = never,
-  Kind extends DtoKind = 'dto',
-> = MergeFhirpathTypeContexts<
-  EngineColumnContext<FhirpathTypeContextOf<Defaults>, Root, Kind, Options>,
+/** What columns of a DTO or view defined on an engine see: the engine's context, then the DTO's own. */
+export type EngineDtoContext<Defaults, Options> = MergeFhirpathTypeContexts<
+  EngineColumnContext<FhirpathTypeContextOf<Defaults>>,
   DtoContext<Options>
 >
 
@@ -230,35 +219,9 @@ export type EngineDtoContext<
  * fixes, and functions. Engine `vars` are left out: a column reads them only on
  * its class's rows, because a call to a registered column binds no variable.
  */
-type EngineColumnContext<Context, Root extends string, Kind extends DtoKind, Options> = Context extends {
-  env: infer Env
-  functions: infer Functions
-}
-  ? {
-      env: [Root] extends [keyof R4Resources]
-        ? Env
-        : MergeContextMaps<MergeContextMaps<SubjectVariables<Root, Kind>, ListedCallerEnv<Options>>, Env>
-      vars: EmptyFhirpathTypeContext
-      functions: Functions
-    }
+type EngineColumnContext<Context> = Context extends { env: infer Env; functions: infer Functions }
+  ? { env: Env; vars: EmptyFhirpathTypeContext; functions: Functions }
   : never
-
-/**
- * `%resource` and `%rootResource` on a root that is not a resource. A view only
- * projects JSON, which is its own `%resource`. A DTO column on a backbone
- * element also reads the resource or an element around it, when another class
- * calls the column.
- */
-type SubjectVariables<Root extends string, Kind extends DtoKind> = Kind extends 'view'
-  ? { resource: { type: Root }; rootResource: { type: Root } }
-  : Root extends `${infer _Owner extends keyof R4Resources & string}.${string}`
-    ? { resource: { type: PathTypes<Root> } }
-    : EmptyFhirpathTypeContext
-
-/** Each type on a type's path: `A`, `A.b`, and `A.b.c` for `A.b.c`. */
-type PathTypes<Path extends string> = Path extends `${infer Head}.${infer Rest}`
-  ? Head | `${Head}.${PathTypes<Rest>}`
-  : Path
 
 /**
  * The base class `engine.defineView(root, options)` returns, with `Fields` for
@@ -273,7 +236,7 @@ export type ViewBaseClass<
   Fields extends object = object,
 > =
   Engine extends FhirPathEngine<infer Defaults>
-    ? DtoBaseClass<Root, EngineDtoContext<Defaults, Options, Root, 'view'>, Fields, 'view', DtoContext<Options>>
+    ? DtoBaseClass<Root, EngineDtoContext<Defaults, Options>, Fields, 'view', DtoContext<Options>>
     : never
 
 /** What `dtoOptions` reuses across calls: a DTO's merged `functions` and, when it declares any, `vars`. */
@@ -423,17 +386,11 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
   defineDto<const Root extends FhirTypeName, const Options extends DtoOptions = EmptyFhirpathTypeContext>(
     fhirType: Root,
     options?: Options & { base?: never }
-  ): DtoBaseClass<Root, EngineDtoContext<Defaults, Options, Root, 'dto'>, object, 'dto', DtoContext<Options>>
+  ): DtoBaseClass<Root, EngineDtoContext<Defaults, Options>, object, 'dto', DtoContext<Options>>
   defineDto<const Root extends FhirTypeName, const Options extends DtoBaseOptions>(
     fhirType: Root,
     options: Options & BaseConstraint<'dto', Root, Options>
-  ): DtoBaseClass<
-    Root,
-    EngineDtoContext<Defaults, Options, Root, 'dto'>,
-    BaseFields<Options['base']>,
-    'dto',
-    DtoContext<Options>
-  >
+  ): DtoBaseClass<Root, EngineDtoContext<Defaults, Options>, BaseFields<Options['base']>, 'dto', DtoContext<Options>>
   defineDto(fhirType: string, options?: DtoDefinitionOptions): DtoBaseClass<string, object> {
     this.assertBaseLineage('defineDto', fhirType, options)
     return createDtoBase(this.untyped(), 'dto', fhirType, options)
@@ -447,17 +404,11 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
   defineView<const Root extends FhirTypeName, const Options extends DtoOptions = EmptyFhirpathTypeContext>(
     fhirType: Root,
     options?: Options & { base?: never }
-  ): DtoBaseClass<Root, EngineDtoContext<Defaults, Options, Root, 'view'>, object, 'view', DtoContext<Options>>
+  ): DtoBaseClass<Root, EngineDtoContext<Defaults, Options>, object, 'view', DtoContext<Options>>
   defineView<const Root extends FhirTypeName, const Options extends DtoBaseOptions>(
     fhirType: Root,
     options: Options & BaseConstraint<'view', Root, Options>
-  ): DtoBaseClass<
-    Root,
-    EngineDtoContext<Defaults, Options, Root, 'view'>,
-    BaseFields<Options['base']>,
-    'view',
-    DtoContext<Options>
-  >
+  ): DtoBaseClass<Root, EngineDtoContext<Defaults, Options>, BaseFields<Options['base']>, 'view', DtoContext<Options>>
   defineView(fhirType: string, options?: DtoDefinitionOptions): DtoBaseClass<string, object> {
     this.assertBaseLineage('defineView', fhirType, options)
     return createDtoBase(this.untyped(), 'view', fhirType, options)

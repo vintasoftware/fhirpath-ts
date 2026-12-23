@@ -903,9 +903,6 @@ class Compiler {
     let keys: string[] | undefined
     for (const type of types) {
       const element = model.getElement(type, left.name)
-      if (element === undefined && onOnePath(types)) {
-        continue
-      }
       if (element === undefined || !element.isChoice) {
         return undefined
       }
@@ -918,7 +915,7 @@ class Compiler {
       }
       keys = found
     }
-    if (keys === undefined || this.storesOther(types, left.name, keys)) {
+    if (keys === undefined) {
       return undefined
     }
     return keys.length === 0 ? this.nothing(focus, left) : { items: this.read(focus, left.name, keys, left, call) }
@@ -936,18 +933,6 @@ class Compiler {
       return keys.some(key => !own.includes(key) && jsonElement(model, type, key) !== undefined)
     })
   }
-}
-
-/**
- * Whether the types are an element and what is around it, as a DTO column's
- * `%resource` holds (`dtoResource`): `A`, `A.b`, and `A.b.c`. Each is one
- * concrete type, so `choiceOfType` can read what only some of them have. In any
- * other mix, a type may be one that only the data names, as `contained` holds,
- * or have elements the model does not give, as a `System.Quantity` does.
- */
-function onOnePath(types: readonly string[]): boolean {
-  const inner = types.reduce((longest, type) => (type.length > longest.length ? type : longest))
-  return types.every(type => type === inner || inner.startsWith(`${type}.`))
 }
 
 /** A System type or a FHIR primitive: a value with no elements to navigate in JSON. */
