@@ -34,7 +34,7 @@ export interface ColumnSpec {
 }
 export interface ClassSpec {
   name: string
-  root: string
+  root: Root
   kind: 'dto' | 'view'
   options: {
     env?: Record<string, unknown>
@@ -51,7 +51,7 @@ export interface Program {
 }
 
 interface ClassPlan {
-  root: string
+  root: Root
   columns: { name: string; criteria: boolean; typed: boolean; plan: Plan }[]
   /** Which env and caller env names the class binds, one bit for each. */
   binds: number
@@ -79,14 +79,16 @@ const DTO_ROOTS = [
   'Address',
   'CodeableConcept',
   'Observation',
-]
-const VIEW_ROOTS = ['Patient', 'Observation', 'Resource', 'Condition']
+] as const
+const VIEW_ROOTS = ['Patient', 'Observation', 'Resource', 'Condition'] as const
+/** A type a generated class is rooted at. `subjectsArb` gives subjects for each one. */
+export type Root = (typeof DTO_ROOTS)[number] | (typeof VIEW_ROOTS)[number]
 /** Few names, so that columns of different types share one and become overloads. */
 const COLUMN_NAMES = ['label', 'main', 'other']
 
 const seldom = fc.nat({ max: 4 }).map(n => n === 4)
 
-function classPlanArb(roots: readonly string[], maxColumns: number): fc.Arbitrary<ClassPlan> {
+function classPlanArb(roots: readonly Root[], maxColumns: number): fc.Arbitrary<ClassPlan> {
   return fc.record({
     root: fc.constantFrom(...roots),
     columns: fc.uniqueArray(

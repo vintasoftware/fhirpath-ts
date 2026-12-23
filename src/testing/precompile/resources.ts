@@ -1,5 +1,7 @@
 import fc from 'fast-check'
 
+import type { Root } from './programs.ts'
+
 /**
  * Generated resources for the precompiler's differential test. They hold the
  * shapes that a compiled column could read differently from the engine:
@@ -88,31 +90,33 @@ function withoutValueless(value: object): object {
   )
 }
 
-const { extensions: extensionsArb, name: nameArb } = fc.letrec<{ extensions: object[]; name: object }>(tie => ({
-  extensions: fc.array(
-    fc
-      .tuple(
-        fc.constantFrom(...EXTENSION_URLS),
-        fc.oneof(
-          { depthIdentifier: 'extension', maxDepth: 1 },
-          fc.record({ valueString: stringArb }),
-          fc.record({ valueCode: codeArb }),
-          fc.record({ valueInteger: integerArb }),
-          fc.record({ valuePositiveInt: fc.constantFrom(1, 2) }),
-          fc.record({ valueDecimal: decimalArb }),
-          fc.record({ valueBoolean: fc.boolean() }),
-          fc.record({ valueQuantity: quantityArb }),
-          fc.record({ valueAge: quantityArb }),
-          fc.record({ valueDuration: quantityArb }),
-          fc.record({ valueDateTime: dateTimeArb }),
-          fc.record({ valueUri: fc.constantFrom('http://example.org/a', 'a') }),
-          fc.record({ valueCodeableConcept: conceptArb }),
-          fc.record({ valueHumanName: tie('name') })
-        )
+const {
+  extension: extensionArb,
+  extensions: extensionsArb,
+  name: nameArb,
+} = fc.letrec<{ extension: object; extensions: object[]; name: object }>(tie => ({
+  extensions: fc.array(tie('extension'), { maxLength: 3, depthIdentifier: 'extension' }),
+  extension: fc
+    .tuple(
+      fc.constantFrom(...EXTENSION_URLS),
+      fc.oneof(
+        { depthIdentifier: 'extension', maxDepth: 1 },
+        fc.record({ valueString: stringArb }),
+        fc.record({ valueCode: codeArb }),
+        fc.record({ valueInteger: integerArb }),
+        fc.record({ valuePositiveInt: fc.constantFrom(1, 2) }),
+        fc.record({ valueDecimal: decimalArb }),
+        fc.record({ valueBoolean: fc.boolean() }),
+        fc.record({ valueQuantity: quantityArb }),
+        fc.record({ valueAge: quantityArb }),
+        fc.record({ valueDuration: quantityArb }),
+        fc.record({ valueDateTime: dateTimeArb }),
+        fc.record({ valueUri: fc.constantFrom('http://example.org/a', 'a') }),
+        fc.record({ valueCodeableConcept: conceptArb }),
+        fc.record({ valueHumanName: tie('name') })
       )
-      .map(([url, value]) => ({ url, ...value })),
-    { maxLength: 3, depthIdentifier: 'extension' }
-  ),
+    )
+    .map(([url, value]) => ({ url, ...value })),
   name: withRepeating(
     optional({
       family: stringArb,
@@ -201,15 +205,39 @@ const conditionArb: fc.Arbitrary<object> = fc
   )
   .map(([required, ...others]) => Object.assign({}, required, ...others) as object)
 
-const some = (resource: fc.Arbitrary<object>): fc.Arbitrary<object[]> =>
-  fc.array(resource, { minLength: 1, maxLength: 3 })
+const some = <T>(subject: fc.Arbitrary<T>): fc.Arbitrary<T[]> => fc.array(subject, { minLength: 1, maxLength: 3 })
 
-/** Subjects to project, by resource type. */
-export const subjectsArb: fc.Arbitrary<Record<'Patient' | 'Observation' | 'Condition', object[]>> = fc.record({
+const resourceSubjectsArb = fc.record({
   Patient: some(patientArb),
   Observation: some(observationArb),
   Condition: some(conditionArb),
 })
+const datatypeSubjectsArb = fc.record({
+  HumanName: some(nameArb),
+  Address: some(addressArb),
+  Quantity: some(quantityArb),
+  Age: some(quantityArb),
+  CodeableConcept: some(conceptArb),
+  Extension: some(extensionArb),
+  string: some(stringArb),
+  code: some(codeArb),
+  integer: some(integerArb),
+  decimal: some(decimalArb),
+})
+
+/**
+ * Subjects to project, by the root type of the class that projects them. A
+ * class on `Resource` takes every resource, and one on `Element` every
+ * datatype value.
+ */
+export const subjectsArb: fc.Arbitrary<Readonly<Record<Root, unknown[]>>> = fc
+  .tuple(resourceSubjectsArb, datatypeSubjectsArb)
+  .map(([resources, datatypes]) => ({
+    ...resources,
+    ...datatypes,
+    Resource: Object.values(resources).flat(),
+    Element: Object.values<unknown[]>(datatypes).flat(),
+  }))
 
 /** A value for each type that a class may declare for a caller env name. */
 export interface CallerValues {

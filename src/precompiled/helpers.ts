@@ -52,7 +52,7 @@ export function nav(items: Items, name: string): unknown[] {
 }
 
 /** A decimal is never negative zero in the interpreter, which holds it as a `Decimal`. */
-function unsigned(value: unknown): unknown {
+export function unsigned(value: unknown): unknown {
   return value === 0 ? 0 : value
 }
 

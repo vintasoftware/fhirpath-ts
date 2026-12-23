@@ -1227,6 +1227,14 @@ describe('precompiled classes hand a decimal on as the engine does', () => {
     expect(outcome(precompiled.MeasureRow, observation)).toMatchObject({ number: 0 })
     expect(outcome(engine.QuantityDto, quantity)).toEqual({ number: 0, text: '0' })
     expect(outcome(precompiled.QuantityDto, quantity)).toEqual({ number: 0, text: '0' })
+    // A decimal DTO's own subject too, alone and in an array.
+    for (const input of [-0, [-0, 1.5]]) {
+      expect(outcome(precompiled.DecimalDto, input)).toEqual(outcome(engine.DecimalDto, input))
+    }
+    expect(outcome(precompiled.DecimalDto, -0)).toEqual({ written: '0', same: 0 })
+    // `Element` says nothing of the value, so both sides keep it as it is.
+    expect(outcome(engine.ElementDto, -0)).toMatchObject({ self: -0 })
+    expect(outcome(precompiled.ElementDto, -0)).toEqual(outcome(engine.ElementDto, -0))
   })
 
   it('a row holds the number, and a column that calls the column reads the text', () => {

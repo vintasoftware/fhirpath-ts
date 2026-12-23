@@ -410,10 +410,15 @@ functions, so they cannot disagree on which properties are children.
 deduplicates by it; a rule added to `jsonEquals` goes into the key too.
 
 Input and `env` values are built by host code, which can hold what JSON
-cannot. A property that holds `undefined` is no child, as `getProperty` reads
-it, and a hole in an array is an `undefined` item. Compare an object's keys as
-a set and an array by index: `Object.keys(a).every(...)` and `a.every(...)`
-read only what the left side holds, so the answer depends on the side.
+cannot. A property that holds `undefined` is no child, as `JSON.stringify`
+writes it, and a hole in an array is an `undefined` item. A property that
+holds `null` stays a child, as in fhirpath.js, although navigation reads
+nothing from it. Compare an object's keys as a set and an array by index:
+`Object.keys(a).every(...)` and `a.every(...)` read only what the left side
+holds, so the answer depends on the side. Keep `sameChildren` free of a set
+and of filtered key arrays: it runs for every pair of objects `=` and `~`
+compare, and a compiled `distinct()` compares each object with every one it
+kept (`distinct` in `src/precompiled/helpers.ts`).
 
 `src/engine/operators/equality-properties.test.ts` holds the laws: one answer
 from either side, a value equal to its other spellings, `|` keeping one item
@@ -732,8 +737,11 @@ engine is in the output.
 - A decimal element is read as the engine reads it (`decimals` in
   `src/precompiled/helpers.ts`): the `Decimal` of the text `parseFhirJson()`
   kept, or else the JavaScript number, which equals the engine's `Decimal` of
-  it. A value of kind `Decimal` is therefore a number or a `Decimal`, and a
-  rule that reads one handles both or refuses: equality and membership pass
+  it. Neither is negative zero (`unsigned`), and `projectRow` reads the subject
+  of a DTO rooted at `decimal` through the same function, because the engine
+  types that subject as a decimal. A value of kind `Decimal` is therefore a
+  number or a `Decimal`, and a rule that reads one handles both or refuses:
+  equality and membership pass
   `sameDecimal`, ordering passes `orderDecimal`, and `toString()` prints
   either. A kept decimal turns back into its number where the engine unwraps
   one (`numbers`): in a row, which is why the compiled output has `rows`
@@ -879,8 +887,11 @@ engine is in the output.
 - `src/precompile/differential-fuzz.test.ts` generates classes and resources
   (`src/testing/precompile`) and holds the compiler to "refused, or equal to
   the engine", errors included. Add a new expression shape to `Writer.step`
-  and the data it reads to `resources.ts`. A class the compiler refuses
-  passes, so each property also fails when too few classes compile. A run in
+  and the data it reads to `resources.ts`. Every class that compiles projects
+  subjects of its root type, a datatype DTO included, so `subjectsArb` is typed
+  by `Root`: a root added to the generators needs subjects. A class the
+  compiler refuses passes, so each property also fails when too few classes
+  compile. A run in
   CI is 700 programs, which misses a rare case: after changing `host()`, a
   coverage check, or a decimal or Quantity rule, run it once with `numRuns` at
   10,000 or more.

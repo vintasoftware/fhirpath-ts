@@ -416,18 +416,22 @@ describe('equality (=, !=)', () => {
     expect(evaluate("child.exclude(child.where(id = '1')).id", data)).toEqual(['2'])
   })
 
-  it('compares a value host code built as navigation reads it, from either side', () => {
+  it('compares a value host code built by the properties JSON.stringify would write, from either side', () => {
     // Host code can build what JSON cannot: a property that holds `undefined`,
-    // an array with a hole, a property that sits on a prototype.
+    // an array with a hole, a property that sits on a prototype, and one that
+    // is not enumerable.
     const hole = new Array<unknown>(2)
     hole[1] = 1
+    const hidden = Object.defineProperty({ gender: 'female', birthDate: '1970-01-01' }, 'active', { value: true })
     const cases: [a: unknown, b: unknown, equal: boolean][] = [
       [{ gender: undefined }, { active: true }, false],
       [{ gender: undefined }, { birthDate: undefined }, true],
       [{ resourceType: 'Patient', gender: undefined }, { resourceType: 'Patient' }, true],
+      [{ gender: null }, {}, false],
       [hole, [2, 1], false],
       [hole, [undefined, 1], true],
       [{ toString: Object.prototype.toString }, { active: true }, false],
+      [{ active: true, gender: 'female' }, hidden, false],
     ]
     for (const [a, b, equal] of cases) {
       expect(jsonEquals(a, b)).toBe(equal)

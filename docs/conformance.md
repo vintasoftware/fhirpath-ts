@@ -164,11 +164,12 @@ from fhirpath.js remain:
   any two value-less primitives as equivalent.
 - `~` ignores element ids. fhirpath.js compares them in both `=` and `~`.
 - A property that holds `undefined` is no child element. Host code can build
-  such an object, though JSON cannot hold one, and navigation gives nothing for
-  the property, so `=`, `~`, and the functions above compare the object as if
+  such an object, though JSON cannot hold one: `JSON.stringify` leaves the
+  property out. So `=`, `~`, and the functions above compare the object as if
   the property were absent: `{ resourceType: 'Patient', gender: undefined }`
   equals `{ resourceType: 'Patient' }`. fhirpath.js navigates the two objects
-  alike and returns false for `=`.
+  alike and returns false for `=`. A property that holds `null`, which JSON
+  can hold, is compared as a child by both engines.
 
 ## Deviations from the specification
 
@@ -266,9 +267,10 @@ Generated tests cover behavior that a fixed example list may miss:
   answer alike from either side, a value equals its other spellings, `|` keeps
   one item exactly when `=` is true, and `toString()` prints text that reads
   back as an equal value.
-- generated DTO classes and resources run on the engine and on the
-  [precompiled](precompiled-dtos.md) runtime: a class the compiler accepts gives
-  the engine's rows, and the engine's error where the engine throws.
+- generated DTO classes run on the engine and on the
+  [precompiled](precompiled-dtos.md) runtime, over generated resources and
+  datatype values: a class the compiler accepts gives the engine's rows, and
+  the engine's error where the engine throws.
 
 A table in `src/api/dto-called-column-names.test.ts` crosses each kind of name
 a DTO column can read with each way the column runs, and holds the runtime,

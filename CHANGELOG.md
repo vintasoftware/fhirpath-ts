@@ -250,8 +250,8 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   compares as before.
 - `=`, `~`, and the functions that deduplicate with them compare a value built
   by host code the same way from either side. An object with a property that
-  holds `undefined` compares as if the property were absent, as navigation
-  reads it, so `{ gender: undefined }` equals `{}`; it equaled
+  holds `undefined` compares as if the property were absent, as
+  `JSON.stringify` writes it, so `{ gender: undefined }` equals `{}`; it equaled
   `{ active: true }` on the left of `=` and not on the right. An array with a
   hole compares the hole as an `undefined` item; the hole was skipped on the
   left only. See

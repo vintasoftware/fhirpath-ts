@@ -11,6 +11,7 @@ import { columnShaper, type PathColumn, type RowPosition } from '../api/column-s
 import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
 import { isTypedValue } from '../fhir/element-origin.ts'
 import { copyEnv } from '../values/json-numbers.ts'
+import { unsigned } from './helpers.ts'
 
 /** What a compiled column reads besides its focus. */
 export interface CompiledContext {
@@ -510,7 +511,9 @@ function projectRow(
   at: RowPosition,
   reading: Reading
 ): object {
-  const root = asCollection(subject)
+  const items = asCollection(subject)
+  // The engine types the subject of a decimal DTO as a decimal, which is never negative zero.
+  const root = plan.cls.fhirType === 'decimal' ? items.map(unsigned) : items
   const context: CompiledContext = { r: root, v: [], e: env, i: at.index, t: at.total }
   for (const { name, read } of plan.vars) {
     // The engine refuses a var that the call's env names as it binds that var.

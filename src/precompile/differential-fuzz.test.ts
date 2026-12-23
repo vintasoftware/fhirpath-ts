@@ -23,9 +23,9 @@ import { callerValuesArb, resourceText, subjectsArb } from '../testing/precompil
  * engine throws. A class the compiler refuses passes, so each property also
  * checks that enough classes compile.
  *
- * Only a class on a resource type is projected. A datatype DTO's own `from()`
- * reads its subject without the model on the engine, a difference that
- * `docs/precompiled-dtos.md` describes. Its columns run where others call them.
+ * Every class that compiles projects subjects of its root type: a view or a
+ * resource DTO takes resources, and a datatype DTO takes values of its datatype,
+ * primitives included. A DTO's columns also run where other classes call them.
  */
 
 /** The rows of a projection, and the error of each subject that has none. */
@@ -46,26 +46,21 @@ function check(programArb: fc.Arbitrary<Program>, compiling: number): void {
   fc.assert(
     fc.property(programArb, subjectsArb, callerValuesArb, (program, subjects, values) => {
       const { engine, precompiled, code } = compilePair(declareProgram(program))
-      const compare = (spec: ClassSpec, input: object[]): void => {
-        const text = resourceText([input, callEnv(spec, values)])
+      const compare = (spec: ClassSpec): void => {
+        const text = resourceText([subjects[spec.root], callEnv(spec, values)])
         for (const read of [JSON.parse, parseFhirJson]) {
-          const [resources, env] = read(text) as [unknown, unknown]
+          const [input, env] = read(text) as [unknown, unknown]
           expect(
-            projection(precompiled[spec.name] as object, resources, env),
+            projection(precompiled[spec.name] as object, input, env),
             `${spec.name}, input read by ${read.name}\n${describeProgram(program)}\n${text}\n${code[spec.name]}`
-          ).toStrictEqual(projection(engine[spec.name] as object, resources, env))
+          ).toStrictEqual(projection(engine[spec.name] as object, input, env))
         }
       }
       for (const spec of program.classes) {
         classes++
-        if (code[spec.name] === undefined) {
-          continue
-        }
-        compiled++
-        if (spec.root === 'Resource') {
-          compare(spec, Object.values(subjects).flat())
-        } else if (Object.hasOwn(subjects, spec.root)) {
-          compare(spec, subjects[spec.root as keyof typeof subjects])
+        if (code[spec.name] !== undefined) {
+          compiled++
+          compare(spec)
         }
       }
     }),
