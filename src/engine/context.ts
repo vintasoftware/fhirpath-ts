@@ -258,23 +258,39 @@ export function recordTable<Value>(record: Readonly<Record<string, Value>>): Nam
   return { has, get: name => (has(name) ? record[name] : undefined) }
 }
 
-/** `env` with each declared name typed when it is first read. A name `env` does not bind stays unbound. */
+/** By declared name, what each collection of a caller's env became under the declaration. */
+export type TypedCollections = Map<string, WeakMap<TypedValue[], TypedValue[]>>
+
+/**
+ * `env` with each declared name typed when it is read. A name `env` does not
+ * bind stays unbound. `typed` keeps the result by the collection, not by `env`:
+ * each row of a projection has an env of its own, over the same collections.
+ */
 export function declaredTable(
   env: NameTable<TypedValue[]>,
   types: EnvDeclarations,
-  model: ModelProvider | undefined
+  model: ModelProvider | undefined,
+  typed: TypedCollections
 ): NameTable<TypedValue[]> {
-  const typed = new Map<string, TypedValue[]>()
   return {
     has: name => env.has(name),
     get: name => {
+      const items = env.get(name)
       const declaration = types[name]
-      let items = typed.get(name) ?? env.get(name)
-      if (items !== undefined && declaration !== undefined && !typed.has(name)) {
-        items = declaredItems(name, items, declaration, model)
-        typed.set(name, items)
+      if (items === undefined || declaration === undefined) {
+        return items
       }
-      return items
+      let known = typed.get(name)
+      if (known === undefined) {
+        known = new WeakMap()
+        typed.set(name, known)
+      }
+      let read = known.get(items)
+      if (read === undefined) {
+        read = declaredItems(name, items, declaration, model)
+        known.set(items, read)
+      }
+      return read
     },
   }
 }

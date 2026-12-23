@@ -29,7 +29,8 @@ Create an engine when the application needs its own defaults. The engine copies
 and freezes them when it is constructed: the `env`, `envTypes`, `vars`, and
 `functions` records, each array in `env`, and each function declaration with its signature.
 A later change to those objects has no effect. The copy is shallow: an object
-inside an env value, such as a resource, is read as it is at evaluation. Pass
+inside an env value, such as a resource, is read as it is at evaluation, except
+one declared as a `System.Quantity`, which is read once. Pass
 per-call options or build a new engine for dynamic values:
 
 ```ts

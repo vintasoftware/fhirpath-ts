@@ -23,6 +23,7 @@ import {
   overlaid,
   type RegexEngine,
   scopeFor,
+  type TypedCollections,
   typedOrJsonCollection,
 } from '../engine/context.ts'
 import { evaluateNode } from '../engine/evaluator.ts'
@@ -713,8 +714,8 @@ function hostExpressionFunction(custom: ColumnCustomFunction): HostExpressionFun
 /**
  * A function's local `env` over its caller's, both typed by the function's
  * declarations. The local one is converted when a body first runs and kept
- * while the calls use one model, and so is each caller's, for as long as that
- * caller's env lives.
+ * while the calls use one model, and so is each collection of a caller's, for
+ * as long as that collection lives.
  */
 function bodyEnv(
   env: Record<string, unknown> = {},
@@ -723,20 +724,12 @@ function bodyEnv(
   const own = normalizeEnvKeys(env)
   const types = normalizeEnvKeys(envTypes)
   const readsCaller = Object.keys(types).some(name => !Object.hasOwn(own, name))
-  let built: (Omit<EnvTable, 'types'> & { bodies: WeakMap<object, NameTable<TypedValue[]>> }) | undefined
+  let built: (Omit<EnvTable, 'types'> & { typed: TypedCollections }) | undefined
   return (callerEnv, model) => {
     if (built === undefined || built.model !== model) {
-      built = { model, table: envTable(env, envTypes, model), bodies: new WeakMap() }
+      built = { model, table: envTable(env, envTypes, model), typed: new Map() }
     }
-    if (!readsCaller) {
-      return overlaid(callerEnv, built.table)
-    }
-    let body = built.bodies.get(callerEnv)
-    if (body === undefined) {
-      body = overlaid(declaredTable(callerEnv, types, model), built.table)
-      built.bodies.set(callerEnv, body)
-    }
-    return body
+    return overlaid(readsCaller ? declaredTable(callerEnv, types, model, built.typed) : callerEnv, built.table)
   }
 }
 

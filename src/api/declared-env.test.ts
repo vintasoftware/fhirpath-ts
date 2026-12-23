@@ -207,7 +207,7 @@ describe('a declared env value', () => {
     expect(evaluate("%doses > 5 'mg'").map(({ value }) => value)).toEqual([true])
   })
 
-  it("types a caller's value once for all the calls of a column", () => {
+  it("types a caller's value once for all the calls of a column, in one evaluation and in a projection", () => {
     const codes = Array.from({ length: 2000 }, (_, index) => `code-${index}`)
     class Coded extends r4.defineDto('Observation', { callerEnv: { codes: { type: 'code', collection: true } } }) {
       leading = this.column('%codes.first()')
@@ -219,6 +219,18 @@ describe('a declared env value', () => {
     })
     expect(items).toHaveLength(3)
     expect(items.every(item => item === items[0])).toBe(true)
+
+    // Each row has an env of its own, with its %rowIndex, over the same list.
+    class Rows extends engine.defineView('Observation', { callerEnv: ['codes'] }) {
+      leading = this.column("leading().trace('read')")
+    }
+    const read: unknown[] = []
+    engine.project([observation, observation, observation], Rows, {
+      env: { codes },
+      trace: (_name, values) => read.push(...values),
+    })
+    expect(read).toHaveLength(3)
+    expect(new Set(read).size).toBe(1)
   })
 
   it("does not type the input's %context, %resource, or %rootResource by a body's declaration", () => {
