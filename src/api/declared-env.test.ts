@@ -382,6 +382,15 @@ describe('a declared env value', () => {
       kind = this.column('%kind.ofType(code)')
       note = this.column('%note.ofType(code)')
     }
+    // The engine's value without a declaration was typed from the value too.
+    const binding = new FhirPathEngine({ model: r4Model, env: { label: 'abc' } })
+    class Bound extends binding.defineView('Patient') {
+      label = this.column('%label.upper()')
+    }
+    for (const strict of [false, true]) {
+      expect(Bound.from(patient, { strict, envTypes: { label: { type: 'integer' } } })).toEqual({ label: 'ABC' })
+    }
+
     // The same holds for a name the engine only declares.
     const declaring = new FhirPathEngine({ model: r4Model, envTypes: { note: { type: 'code' } } })
     class Named extends declaring.defineView('Patient', { callerEnv: ['note'] }) {

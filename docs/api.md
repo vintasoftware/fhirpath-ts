@@ -465,10 +465,11 @@ const rows = r4.project(patients, columns, {
 
 The error's message names only the row and column. `subject` is not
 enumerable, so logging or serializing the error leaves the resource out; the
-engine never logs or keeps it. Errors that do not depend on a row still throw
-before any row is read, and `onRowError` does not receive them: a column that does
-not compile, or an `env` value that does not fit
-[its declaration](#type-context-declarations). DTO `from()` takes the same option.
+engine never logs or keeps it. A column that does not compile, or
+an `env` value that does not fit [its declaration](#type-context-declarations),
+throws before any row is read, and `onRowError` does not receive it. Some other
+errors that every row repeats do reach it, such as a `vars` name that `env` binds.
+DTO `from()` takes the same option.
 
 `project()` creates application data. Structure-to-structure transformation is
 the job of StructureMap and the FHIR Mapping Language.
@@ -981,7 +982,8 @@ type changes no type. `varTypes` declares types for the checkers only.
 A function's `envTypes` also type the values its body reads from the caller's
 env, and a DTO's `callerEnv` those a called column reads. So a body reads one
 type whoever calls it, and a caller's value that does not fit throws when the
-body reads it, which in a projection is an error of the row.
+body reads it, which in a projection is an error of the row. The own `env` of a
+function that a call passes is also checked only when its body runs.
 
 TypeScript infers a literal that a call passes for a name the engine declares
 from the literal. This is the declared type's value too, except for

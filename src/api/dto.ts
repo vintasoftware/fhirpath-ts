@@ -789,8 +789,9 @@ export interface DtoDefinition {
   readonly columnEnv: Record<string, unknown> | undefined
   /**
    * The declarations the columns' types were inferred from: the engine's, and
-   * the class's in `callerEnv` over them. A DTO's own value is typed from the
-   * value, so its name holds undefined, which hides the engine's declaration.
+   * the class's in `callerEnv` over them. The type of a DTO's own value, and of
+   * one the engine binds without a declaration, was inferred from the value, so
+   * its name holds undefined, which hides any other declaration.
    */
   readonly columnEnvTypes: EnvDeclarations
   readonly vars: Record<string, AnyExpression | readonly TypedValue[]> | undefined
@@ -945,7 +946,7 @@ function baseDefinition(
   const { model } = engine.defaults
   const mergedColumnEnv = compact({ ...engineEnv, ...snapshottedEnv })
   const callerEnvTypes = compact({ ...inherited?.callerEnvTypes, ...(callerEnvIsNames ? undefined : callerEnv) })
-  const undeclared = Object.fromEntries(Object.keys(snapshottedEnv ?? {}).map(name => [name, undefined]))
+  const untyped = (env: object | undefined) => Object.fromEntries(Object.keys(env ?? {}).map(name => [name, undefined]))
   return {
     engine,
     kind,
@@ -954,8 +955,9 @@ function baseDefinition(
     env: snapshottedEnv,
     columnEnv: mergedColumnEnv === undefined ? undefined : snapshotEnv(mergedColumnEnv),
     columnEnvTypes: snapshotTypes<ValueDeclaration | undefined>({
+      ...untyped(engineEnv),
       ...normalizeEnvKeys(engine.defaults.envTypes),
-      ...undeclared,
+      ...untyped(snapshottedEnv),
       ...normalizeEnvKeys(callerEnvTypes),
     }),
     vars: compact({ ...inherited?.vars, ...vars }),

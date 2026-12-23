@@ -590,11 +590,10 @@ function project(cls: DtoClass, input: unknown, options: ProjectOptions | undefi
   const env = plan.callerEnv === undefined ? passed : declaredEnv(passed, plan.callerEnv)
   const reading: Reading = { column: undefined }
   const total = subjects.length
-  const rows = subjects.flatMap((subject, index) =>
+  const rows =
     onRowError === undefined
-      ? projectRow(plan, subject, env, { index, total }, reading)
-      : projectChecked(plan, subject, env, { index, total }, reading, onRowError)
-  )
+      ? subjects.map((subject, index) => projectRow(plan, subject, env, { index, total }, reading))
+      : subjects.flatMap((subject, index) => projectChecked(plan, subject, env, { index, total }, reading, onRowError))
   return single ? rows[0] : rows
 }
 
