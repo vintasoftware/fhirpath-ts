@@ -177,6 +177,12 @@ export type EvaluationValueOption = 'env' | 'envTypes' | 'vars' | 'varTypes'
 export interface ProjectedAnalyzeOptions extends AnalyzeOptions {
   /** JSON of an element does not say which resource holds it, so `%resource` and `%rootResource` are unavailable on one. */
   projected?: boolean
+  /**
+   * The class, its base, or its engine may bind any name, out of sight. A name
+   * without a declaration is then unknown, also one with a built-in meaning,
+   * such as `%resource` or `%loinc`.
+   */
+  openNames?: boolean
 }
 
 /** Internal strict-analysis options whose variables may retain exact runtime focus types. */
@@ -302,9 +308,9 @@ export function analyzeExpression(expression: string, options?: AnalyzeOptions):
  * (`openFunctions`) may replace any default function, so it is analyzed with
  * only the call's own function names and reports no unknown function.
  * DTO sites may also receive variables and functions from base classes, other
- * modules, or `project()`. Such sites take no type from a declared variable but
- * the row's, omit diagnostics about unknown and untyped variables, and report an
- * unknown function only when it resembles a local column. A DTO
+ * modules, or `project()`. Such sites know the type of the row's variables only,
+ * omit unknown-variable diagnostics, and report an unknown function only when it
+ * resembles a local column. A DTO
  * without a known root receives syntax checks only. Use `analyzeDto` when the
  * class and engine are loaded.
  */
@@ -337,11 +343,10 @@ export function analyzeSite(
   // replace any of them leaves no default declaration standing.
   const declared: Record<string, DeclaredFunction> =
     site.openFunctions === true ? callFunctions : { ...site.functions, ...options?.functions, ...callFunctions }
-  // The class, its base, or its engine may bind any name but the row's, so no other name has a type.
-  // The reserved names need a declaration for that: without one, `%resource` reads as the class's root.
+  // A row binds its own variables over anything a class binds (`openNames`).
   const variables =
     site.dto === true
-      ? { ...Object.fromEntries([...RESERVED_VARIABLE_NAMES].map(name => [name, {}])), ...PROJECT_ROW_VARIABLES }
+      ? PROJECT_ROW_VARIABLES
       : sourceSiteVariables(site.variables, variablePlan, options?.variables, sourceVariables)
   // A `resourceType` literal the model does not know is not a FHIR resource.
   const inputType =
@@ -352,7 +357,7 @@ export function analyzeSite(
       : site.inputType
   const merged: ProjectedAnalyzeOptions = {
     ...options,
-    projected: site.dto === true,
+    openNames: site.dto === true,
     ...(inputType !== undefined && {
       inputType: site.dto === true ? columnInputTypes(options?.model, inputType) : inputType,
     }),
@@ -395,8 +400,8 @@ export function analyzeSite(
   }
   const columns = Object.keys(site.functions ?? {})
   return diagnostics.filter(diagnostic => {
-    // For `datatype-root`, see `checkDtoExpression`. Only a variable leaves navigation unchecked here.
-    if (['unknown-variable', 'unchecked-navigation', 'datatype-root'].includes(diagnostic.code)) {
+    // For `datatype-root`, see `checkDtoExpression`.
+    if (diagnostic.code === 'unknown-variable' || diagnostic.code === 'datatype-root') {
       return false
     }
     if (diagnostic.code !== 'unknown-function') {
@@ -585,6 +590,7 @@ class Analyzer {
   private readonly root: AnalyzerRoot
   private readonly runtime: boolean
   private readonly projected: boolean
+  private readonly openNames: boolean
   /** The focus `$this` reads, innermost last; the root focus is always the first. */
   private readonly frames: StaticState[]
   /** Depths of `frames` entries pushed for a sort() key, where `$index` is undefined. */
@@ -635,6 +641,7 @@ class Analyzer {
     this.model = options?.model
     this.runtime = root !== undefined
     this.projected = options !== undefined && 'projected' in options && options.projected === true
+    this.openNames = options !== undefined && 'openNames' in options && options.openNames === true
     this.reportUnchecked = options?.reportUnchecked === true
     const inputType = options?.inputType
     // The root focus is a real collection, so its order is defined even when
@@ -784,6 +791,9 @@ class Analyzer {
     const declared = this.declaredVariable(node.name)
     if (declared !== undefined) {
       return this.declaredVariableState(declared, node.name)
+    }
+    if (this.openNames) {
+      return UNKNOWN
     }
     switch (node.name) {
       case 'context':

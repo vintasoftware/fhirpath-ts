@@ -1391,7 +1391,12 @@ type VarRecord = NonNullable<EvaluateOptions['vars']>
  * var that it reads. Declaration order still holds within the DTO, and among the
  * other vars: a var does not see a later one.
  */
-export function orderedVars(vars: VarRecord, dtoVars: VarRecord, compile: Compiler): VarRecord {
+export function orderedVars(
+  vars: VarRecord,
+  dtoVars: VarRecord,
+  functions: Record<string, CustomFunction>,
+  compile: Compiler
+): VarRecord {
   const own = Object.keys(normalizeEnvKeys(dtoVars))
   const others = Object.keys(withoutNames(vars, dtoVars))
   const ordered: VarRecord = {}
@@ -1403,7 +1408,7 @@ export function orderedVars(vars: VarRecord, dtoVars: VarRecord, compile: Compil
     visited.add(name)
     const value = vars[name] as VarRecord[string]
     const declared = own.includes(name) ? own : others
-    for (const read of variablesRead(value, compile)) {
+    for (const read of isResolvedCollection(value) ? [] : variablesRead(value, functions, compile)) {
       if (declared.indexOf(read) < declared.indexOf(name)) {
         add(read)
       }
@@ -1414,11 +1419,30 @@ export function orderedVars(vars: VarRecord, dtoVars: VarRecord, compile: Compil
   return ordered
 }
 
-/** The `%name`s an expression reads; a var bound to typed values reads none. */
-function variablesRead(value: VarRecord[string], compile: Compiler): string[] {
-  const namesIn = (node: AstNode): string[] =>
-    node.kind === 'external' ? [node.name] : childNodes(node).flatMap(namesIn)
-  return isResolvedCollection(value) ? [] : namesIn(typeof value === 'string' ? compile(value).ast : value.ast)
+/** The `%name`s an expression reads, itself or in a function it calls. A called DTO column sees no variable. */
+function variablesRead(
+  expression: AnyExpression,
+  functions: Record<string, CustomFunction>,
+  compile: Compiler
+): Set<string> {
+  const read = new Set<string>()
+  const called = new Set<string>()
+  const visit = (node: AstNode): void => {
+    childNodes(node).forEach(visit)
+    if (node.kind === 'external') {
+      read.add(node.name)
+    } else if (node.kind === 'call' && Object.hasOwn(functions, node.name) && !called.has(node.name)) {
+      called.add(node.name)
+      const declared = functions[node.name] as CustomFunction
+      for (const fn of 'overloads' in declared ? declared.overloads : [declared]) {
+        if (fn.expression !== undefined && !(COLUMN_FUNCTIONS in fn)) {
+          visit(compile(fn.expression).ast)
+        }
+      }
+    }
+  }
+  visit(compile(expression).ast)
+  return read
 }
 
 /**

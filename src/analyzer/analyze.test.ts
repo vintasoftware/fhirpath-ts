@@ -1359,12 +1359,18 @@ describe('analyzeSite', () => {
         d => d.code
       )
     for (const inputType of ['Patient', 'Patient.contact', 'HumanName', 'string']) {
-      // `callerEnv` may declare another resource, such as a QuestionnaireResponse with its `authored`.
-      for (const expression of ['%resource.authored', '%rootResource.authored', '%context.authored', '%loinc + 1']) {
+      // `callerEnv` may declare another resource, and `env` any value.
+      for (const expression of [
+        '%resource.nope',
+        '%rootResource.nope',
+        '%context.nope',
+        '%loinc + 1',
+        '%`ext-a`.nope',
+      ]) {
         expect(codes(inputType, expression, true)).toEqual([])
       }
     }
-    expect(codes('Patient', '%resource.authored')).toEqual(['unknown-element'])
+    expect(codes('Patient', '%resource.nope')).toEqual(['unknown-element'])
     expect(codes('Patient', '%loinc + 1')).toEqual(['operand-type'])
   })
 

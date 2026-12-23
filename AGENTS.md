@@ -326,7 +326,7 @@ DTO `vars` win over per-call vars for the same reason, and because
 `DtoContext` infers column types from the DTO's own bindings. Keep the runtime
 precedence in `dtoCallOptions` and the type-level merge in `DtoContext` equal.
 A DTO var may replace an engine var, so `orderedVars` binds each after the vars
-it reads. No fixed order works: the DTO var may read a later engine var, and
+it reads, itself or in a function it calls. No fixed order works: the DTO var may read a later engine var, and
 another engine var may read the one it replaces. An ordinary call keeps the
 place of the engine's var, as `sourceSiteVariables` does.
 
@@ -534,11 +534,11 @@ together:
   call from a class on the resource gives a column the resource, and one name
   would have two types. The TypeScript types keep the owning resource's type, as
   `ResourceVariableState` gives it, and leave the error to the checkers.
-  `analyzeSite` leaves the reserved names (`RESERVED_VARIABLE_NAMES`) unchecked
-  on every DTO site: the source does not show what the engine's `env` or a base
-  binds, and `callerEnv` may declare a resource other than the root's. Do not
-  type them from the root there: it needs class facts in both walkers and still
-  gives a false error.
+  `analyzeSite` leaves the two names, and every other name but the row's
+  variables, unchecked on a DTO site (`openNames`): the source does not show what
+  the engine's `env` or a base binds, and `callerEnv` may declare a resource other
+  than the root's. Do not type them there: it needs class facts in both walkers
+  and still gives a false error.
 
 ## SDC scoring and the Smart Forms adapter
 

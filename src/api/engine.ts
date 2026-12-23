@@ -749,8 +749,8 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
   private mergedForDto(dto: DtoClass, options: EvaluateOptions): AsyncEvaluateOptions {
     const merged = this.merged(dtoCallOptions(dto, options, this.compileCached))
     const { vars } = dtoDefinition(dto)
-    if (this.defaults.vars !== undefined && vars !== undefined && merged.vars !== undefined) {
-      merged.vars = orderedVars(merged.vars, vars, this.compileCached)
+    if (vars !== undefined && merged.vars !== undefined) {
+      merged.vars = orderedVars(merged.vars, vars, merged.functions ?? {}, this.compileCached)
     }
     return merged
   }

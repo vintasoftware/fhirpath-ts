@@ -2275,8 +2275,13 @@ describe('analyzeDto', () => {
     { reads: 'an earlier DTO var', engine: { b: "'e'" }, own: { a: "'d'", b: '%a' }, yields: 'd' },
     { reads: 'a later engine var', engine: { b: "'e'", c: "'c'" }, own: { a: '%c', b: '%a' }, yields: 'c' },
     { reads: 'the DTO var from an engine var', engine: { x: "'e'", b: '%x' }, own: { a: "'d'", x: '%a' }, yields: 'd' },
+    { reads: 'an earlier DTO var in a function', engine: { b: "'e'" }, own: { a: "'d'", b: 'readA()' }, yields: 'd' },
   ])('binds a DTO var over an engine var of its name: $reads', ({ engine: vars, own, yields }) => {
-    const engine = new FhirPathEngine({ model: r4Model, vars: vars as Record<string, string> })
+    const engine = new FhirPathEngine({
+      model: r4Model,
+      vars: vars as Record<string, string>,
+      functions: { readA: { expression: '%a' } },
+    })
     class Row extends engine.defineView('Patient', { vars: own as Record<string, string> }) {
       value = this.column('%b')
     }
@@ -2284,6 +2289,15 @@ describe('analyzeDto', () => {
     for (const options of [{}, { strict: true }, { vars: { other: '%b' } }]) {
       expect({ ...Row.from({ resourceType: 'Patient' }, options) }).toEqual({ value: yields })
     }
+  })
+
+  it.each([undefined, { unrelated: "'e'" }])("binds a call's var before the DTO var that reads it", vars => {
+    const engine = new FhirPathEngine({ model: r4Model, ...(vars && { vars: vars as Record<string, string> }) })
+    class Row extends engine.defineView('Patient', { vars: { own: '%fromCall' } }) {
+      value = this.column('%own')
+    }
+    const row = Row.from({ resourceType: 'Patient' }, { vars: { fromCall: "'c'" } })
+    expect({ ...row }).toEqual({ value: 'c' })
   })
 
   it('does not bind a later DTO var early for one that has the name of an engine var', () => {
