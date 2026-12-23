@@ -210,6 +210,14 @@ describe('equality (=, !=)', () => {
       }
       const runMasked = (expression: string) => evaluate(expression, masked, options)
 
+      it('reads one as empty where a String is expected, whatever its type', () => {
+        expect(runMasked("'DOB: ' & birthDate")).toEqual(['DOB: '])
+        expect(runMasked("'DOB: ' + birthDate")).toEqual([])
+        expect(runMasked('birthDate.lower()')).toEqual([])
+        expect(runMasked("'abc'.startsWith(gender)")).toEqual([])
+        expect(runMasked("name.given.join(',')")).toEqual(['Ada'])
+      })
+
       it('compares child extensions and ids for = and !=, while never equaling a valued item', () => {
         expect(runMasked('birthDate = birthDate')).toEqual([true])
         expect(runMasked('birthDate != birthDate')).toEqual([false])

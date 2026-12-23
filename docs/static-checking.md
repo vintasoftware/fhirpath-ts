@@ -457,7 +457,9 @@ codes of errors that are wrong whatever the data: `syntax`, `unknown-element`,
 `unknown-function`, `unknown-variable`, `unknown-type`, `wrong-arity`,
 `variable-override`, `variable-redefined`, `recursive-call`, and
 `invalid-value`. The part of the expression they mark throws whenever it runs,
-or is always empty. Every other error depends on the data: `singleton-required`
+or is always empty. A call to an expression function or a DTO column is marked for
+what its body reads, also where the body would skip that read for some data, as in
+a branch of `iif()`. Every other error depends on the data: `singleton-required`
 holds when the collection may have more than one item; `operand-type`,
 `input-type`, and `invalid-argument` throw only when the values they read are
 present; and a `datatype-root` such as `HumanName.family` matches typed input,

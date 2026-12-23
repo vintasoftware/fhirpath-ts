@@ -5,6 +5,7 @@ import type {
   InferredHostValueDeclarations,
   LookupContextMap,
   MergeContextMaps,
+  NormalizeContextMap,
   TypedValueLike,
 } from './context-maps.ts'
 import type { InferenceSourceStepLimit, InferenceTokenLimit } from './inference-limits.ts'
@@ -1825,13 +1826,27 @@ type HostBodySource<Declaration> = Declaration extends { readonly expression: in
 type WithHostCallEnvironment<Input extends InferenceState, Declaration, Active extends string> = CoreOf<Input> &
   EnvironmentCarrier<
     [
-      BindingsOf<Input>,
+      VisibleBindings<BindingsOf<Input>, OwnEnvNames<Declaration>>,
       RootTypesOf<Input>,
       RootTargetsOf<Input>,
       OverlayFunctionContext<HostContextOf<Input>, Declaration>,
       Active,
     ]
   >
+
+/** The names a function's own `env` binds, which hide its caller's variables in the body. */
+type OwnEnvNames<Declaration> = Declaration extends { readonly env?: infer Local }
+  ? keyof NormalizeContextMap<Local>
+  : never
+
+/** The caller's bindings, with each hidden one under a name that no expression reads. */
+type VisibleBindings<Bindings extends BindingState, Hidden> = {
+  [Index in keyof Bindings]: Bindings[Index] extends [infer Name, infer Value]
+    ? Name extends Hidden
+      ? ['', Value]
+      : Bindings[Index]
+    : Bindings[Index]
+}
 
 type OverlayFunctionContext<Context extends object, Declaration> = {
   env: MergeContextMaps<
@@ -1841,7 +1856,9 @@ type OverlayFunctionContext<Context extends object, Declaration> = {
       Declaration extends { readonly envTypes?: infer Local } ? Local : EmptyContextMap
     >
   >
-  vars: VarsOf<Context>
+  vars: [OwnEnvNames<Declaration>] extends [never]
+    ? VarsOf<Context>
+    : Omit<NormalizeContextMap<VarsOf<Context>>, OwnEnvNames<Declaration>>
   functions: FunctionsOf<Context>
 }
 

@@ -186,8 +186,7 @@ function subjectRoot(subject: unknown, type: string | undefined, model: ModelPro
  * Prepares a projection of planned columns, and gives the reader of its rows.
  * Each row gets one shared context, so variables bind once and every column
  * reads the same values. Runtime `%rowIndex` and `%rowTotal` replace matching
- * environment entries. A row's values go into the object `newRow` makes, once
- * all are read. `env`, when given, builds the env table in place of
+ * environment entries. A row's values go into the object `newRow` makes. `env`, when given, builds the env table in place of
  * `options.env` (see `ContextFactory`). `roots`, a DTO's definition, gives the
  * type of a subject that states none, and the types strict evaluation checks
  * each column on.
@@ -224,13 +223,10 @@ export function rowReader(
       ['rowTotal', envCollection('rowTotal', at.total)],
     ])
     const context = contexts.create(root, rowEnv)
-    const values = planned.map(([name, column]) => {
-      reading.column = name
-      return column.read(root, context, at)
-    })
     const row = newRow() as Record<string, unknown>
-    for (let index = 0; index < planned.length; index++) {
-      row[(planned[index] as PlannedColumns[number])[0]] = values[index]
+    for (const [name, column] of planned) {
+      reading.column = name
+      row[name] = column.read(root, context, at)
     }
     return row
   }

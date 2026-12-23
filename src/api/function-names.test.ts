@@ -89,6 +89,29 @@ describe('a name that a function reads and its caller does not bind', () => {
     ])
   })
 
+  it('is reported when the function declares its result, which types the call', () => {
+    const signature = { result: { types: ['System.String'], single: true } }
+    const declared = engineWith({
+      g: { expression: '%typo', signature },
+      f: { expression: 'g()', signature },
+    })
+    for (const call of ['g()', 'f()']) {
+      expect(answers(declared, call)[2]).toEqual([[`In '${call}', Undefined environment variable %typo`, call]])
+      expect(answers(declared, call, { env: { typo: 'x' } })).toEqual([['x'], ['x'], []])
+    }
+  })
+
+  it('is reported once at a call, however often the bodies read it', () => {
+    const repeated = engineWith({
+      g: { expression: '%typo & id & %typo & %other' },
+      f: { expression: 'g() & g()' },
+    })
+    expect(answers(repeated, 'f()')[2]).toEqual([
+      ["In 'f()', Undefined environment variable %typo", 'f()'],
+      ["In 'f()', Undefined environment variable %other", 'f()'],
+    ])
+  })
+
   it('is not reported where the caller binds it, or may', () => {
     expect(answers(engine, 'f()', { vars: { typo: "'x'" } })).toEqual([['x'], ['x'], []])
     expect(answers(engine, 'f()', { env: { typo: 'x' } })).toEqual([['x'], ['x'], []])

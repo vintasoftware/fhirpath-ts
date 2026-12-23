@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { evaluate } from '../api/evaluate.ts'
 import type { ModelProvider } from '../model/provider.ts'
+import { r4Model } from '../r4/index.ts'
 
 // Focused cases for branches the broader suites do not reach.
 describe('remaining branch coverage', () => {
@@ -21,6 +22,14 @@ describe('remaining branch coverage', () => {
     expect(evaluate("'a'.lastIndexOf({})")).toEqual([])
     // substring's empty length means "to the end" (both reference engines agree).
     expect(evaluate("'ab'.substring(0, {})")).toEqual(['ab'])
+  })
+
+  it('a count or a position that JSON gives as text is empty', () => {
+    const patient = { resourceType: 'Patient', multipleBirthInteger: '1', name: [{ family: 'a' }, { family: 'b' }] }
+    const run = (expression: string) => evaluate(expression, patient, { model: r4Model })
+    expect(run('name.skip(%context.multipleBirth)')).toEqual([])
+    expect(run('name.take(%context.multipleBirth)')).toEqual([])
+    expect(run("'abcdef'.substring(%context.multipleBirth, 2)")).toEqual([])
   })
 
   it('json escaping covers newlines and backslashes', () => {

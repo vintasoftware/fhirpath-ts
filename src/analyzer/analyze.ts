@@ -1229,9 +1229,8 @@ class Analyzer {
       const yielded = this.walkExpressionFunction(node, declaration, bodyInput, scope, chosen)
       return yielded.types === undefined ? undefined : yielded
     }
-    if (this.runtime) {
-      this.walkExpressionFunction(node, declaration, bodyInput, scope, chosen)
-    }
+    // The declared result types the call, and the body still says which names it reads.
+    this.walkExpressionFunction(node, declaration, bodyInput, scope, chosen)
     return undefined
   }
 
@@ -1345,7 +1344,12 @@ class Analyzer {
         const dropped = this.diagnostics
           .splice(diagnosticCount)
           .filter(({ code }) => code !== 'unknown-element' || input.types?.length !== 0)
-        const unbound = dropped.filter(({ code }) => code === 'unknown-variable')
+        // One report for each name, however often the body reads it.
+        const unbound = [
+          ...new Map(
+            dropped.filter(({ code }) => code === 'unknown-variable').map(found => [found.message, found])
+          ).values(),
+        ]
         const unowned = unbound.filter(readsNoOwner).slice(0, 1)
         if (!reportsUnbound) {
           // The focus did not choose this declaration, so its body may never run.

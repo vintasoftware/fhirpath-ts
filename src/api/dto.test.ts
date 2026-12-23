@@ -1464,6 +1464,25 @@ describe('DTOs registered engine-wide', () => {
     expect((failures[0]?.cause as Error).message).toBe('Expected a collection with at most one item, but found 2')
   })
 
+  it('onRowError names no column for a row whose class cannot be constructed', () => {
+    let rows = 0
+    class Row extends r4.defineView('Patient') {
+      id = this.column('id')
+      // Constructed once to read the columns, and then once for each row.
+      extra = rows++ === 2 ? unavailable() : 'ok'
+    }
+    const unavailable = (): never => {
+      throw new Error('no extra')
+    }
+    const failures: ProjectionRowError[] = []
+    const patients: Patient[] = ['a', 'b', 'c'].map(id => ({ resourceType: 'Patient', id }))
+    const projected = Row.from(patients, { onRowError: error => (failures.push(error), 'skip') })
+    expect(projected.map(row => row.id)).toEqual(['a', 'c'])
+    expect(failures.map(({ index, column, cause }) => [index, column, (cause as Error).message])).toEqual([
+      [1, undefined, 'no extra'],
+    ])
+  })
+
   it('onRowError skips a Bundle entry of the wrong resourceType', () => {
     class PatientRow extends r4.defineView('Patient') {
       id = this.column('id', { default: '' })

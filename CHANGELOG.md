@@ -260,13 +260,17 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   type only.
 
 - **Breaking:** a name in an expression function's own `env` always reads that
-  value in the function's body. A caller's `vars` or `defineVariable()` of the same
-  name hid it, so the function's result could have another type than the checkers
-  and TypeScript inferred. Rename the `env` entry to read the variable.
+  value in the function's body, and TypeScript and the checkers type it so. A
+  caller's `vars` or `defineVariable()` of the same name hid it, so one function had
+  a result of another type for another caller. Rename the `env` entry to read the
+  variable.
 - **Breaking:** `analyzeExpression()`, `analyzeDto()`, and `fhirpath-check` report
   a name that an engine's expression function reads and its caller does not bind, at
   the call. The evaluation throws there: `Undefined environment variable`. Declare
   the name, or pass it.
+- `lower()`, `join()`, and the other string functions give empty for a primitive
+  that has only an id or extensions, whatever its type, as `&` and `+` read it.
+  `substring()` reads such a length as no length.
 - **Breaking:** strict evaluation reports a name that `varTypes` or `envTypes`
   declares and nothing binds. The evaluation threw on it after the check passed.
 
