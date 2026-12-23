@@ -178,7 +178,9 @@ compile. `ofType(string)` and `ofType(integer)` compile on a choice element,
 whose JSON key names the type. On another `string` or `integer` value they are
 refused: the engine does not keep a `code` or a `positiveInt` there.
 
-An element is read from a value of one type. A build refuses `value.unit` on an
+An element is read from a value of one type, which stands for the types FHIR
+derives from it: `extension.value.ofType(Quantity).unit` also reads an Age. A
+build refuses `value.unit` on an
 Observation, whose `value` may be a Quantity, a string, or another type, and
 `$this.combine(contained).name`. Select the type first with `ofType()`, as in
 `value.ofType(Quantity).unit` and `$this.combine(contained).ofType(Patient).name`.
@@ -276,8 +278,8 @@ types. These cases differ:
   `resourceType`, or one the model does not define. A compiled column reads it
   as a `Resource`. The engine reads it as untyped JSON: `contained.id` gives its
   id, but `ofType()` keeps neither it nor an element read from it, as in
-  `contained.ofType(Resource)` or `contained.meta.ofType(Meta)`, and a choice
-  element below it is empty.
+  `contained.ofType(Resource)` or `contained.meta.ofType(Meta)`, and the choice
+  element in `contained.meta.extension.value` is empty.
 - A native host function must return what its `signature.result` declares,
   because the compiler reads the declared type.
 - `from()` supports `env` and `onRowError` only; passing any other evaluation

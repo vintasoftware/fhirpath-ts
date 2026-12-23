@@ -775,9 +775,9 @@ engine is in the output.
   throws `Unsupported`. Do not add a rule that guesses a type or falls back at
   run time: a wrong column would differ from the engine only in a production
   build.
-- An element is read only from a focus of one static type (`identifier` and
-  `choiceOfType` in `src/precompile/expression.ts`). Its subtypes write the
-  element under the same JSON keys. Do not read one from a mix of types: a type
+- An element is read only from a focus that one static type covers, itself and
+  its subtypes (`identifier` in `src/precompile/expression.ts`; `choiceOfType`
+  takes a single type). They write the element under the same JSON keys. Do not read one from a mix of types: a type
   may stand for resources that only the data names, store another element under
   the same key, or have elements the model does not give, and rules that
   compared the keys of each type returned rows the engine does not.
