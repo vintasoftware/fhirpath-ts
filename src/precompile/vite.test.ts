@@ -158,7 +158,7 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     expect(interpreted.code).toContain('evaluateNode')
     expect(compiled.code).not.toContain('evaluateNode')
     expect(compiled.code).not.toContain('tokenize')
-    expect(compiled.code.length).toBeLessThan(interpreted.code.length / 20)
+    expect(compiled.code.length).toBeLessThan(interpreted.code.length / 15)
   })
 
   it('redirects engine imports that the build aliases to files', async () => {

@@ -12,14 +12,14 @@ import { builtInConstant } from '../engine/built-in-constants.ts'
 import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
 import { isTypedValue } from '../fhir/element-origin.ts'
 import { copyEnv } from '../values/json-numbers.ts'
-import { unsigned } from './helpers.ts'
+import { collection, type Items, plain, unsigned } from './helpers.ts'
 
 /** What a compiled column reads besides its focus. */
 export interface CompiledContext {
   /** The row's root, as a collection: `%context`, and `%resource` and `%rootResource` when it is a resource. */
   r: readonly unknown[]
   /** The DTO's `vars` for this row, in declaration order. */
-  v: unknown[][]
+  v: Items[]
   /** The projecting call's `env`, as collections. */
   e: Readonly<Record<string, unknown[]>>
   /** `%rowIndex`. */
@@ -28,7 +28,7 @@ export interface CompiledContext {
   t: number
 }
 
-export type CompiledColumn = (focus: readonly unknown[], context: CompiledContext) => unknown[]
+export type CompiledColumn = (focus: Items, context: CompiledContext) => Items
 
 /** What a class's compiled columns close over; the runtime supplies it once per class. */
 export interface CompiledLinks {
@@ -54,11 +54,6 @@ export interface CompiledDto {
   vars?: readonly CompiledColumn[]
   /** The columns this class declares or redeclares. */
   columns: Readonly<Record<string, CompiledColumn>>
-  /**
-   * What a row reads for a column, where that differs from what a call to the
-   * column gets: a kept decimal (`decimals()`) is its number in a row.
-   */
-  rows?: Readonly<Record<string, CompiledColumn>>
 }
 
 interface EngineOptions {
@@ -109,13 +104,6 @@ function bareKeys(record: Record<string, unknown> | undefined): Record<string, u
   return out
 }
 
-function asCollection(value: unknown): unknown[] {
-  if (value === undefined || value === null) {
-    return []
-  }
-  return Array.isArray(value) ? value.flatMap(asCollection) : [value]
-}
-
 /**
  * Environment variables a precompiled projection cannot replace per call,
  * besides the built-in constants: the columns were compiled for the projected
@@ -136,7 +124,7 @@ function collections(env: Record<string, unknown>, callerEnv?: readonly string[]
     if (callerEnv?.includes(bare) === false && (RESERVED_CALL_ENV.has(bare) || builtInConstant(bare) !== undefined)) {
       throw new FhirPathTypeError(`The env value %${bare} cannot be overridden on a precompiled class`)
     }
-    const items = asCollection(value)
+    const items = collection(value)
     if (items.some(isTypedValue)) {
       throw new FhirPathTypeError(
         `The env value %${bare} holds a typed value, which a precompiled class does not read; pass JSON`
@@ -365,7 +353,6 @@ function lineage(cls: DtoClass): DtoClass[] {
 /** A class's compiled columns and vars, with its bases' under its own. */
 interface Linked {
   functions: Record<string, CompiledColumn>
-  rows: Record<string, CompiledColumn>
   vars: CompiledColumn[]
   own: CompiledDto
 }
@@ -387,7 +374,6 @@ function linked(cls: DtoClass): Linked {
 
 function link(cls: DtoClass): Linked {
   const functions: Record<string, CompiledColumn> = {}
-  const rows: Record<string, CompiledColumn> = {}
   const vars: CompiledColumn[] = []
   const top = baseOf(cls) as Base
   const engine = top.engine.linkValues()
@@ -412,11 +398,9 @@ function link(cls: DtoClass): Linked {
     }
     own = build(compiledLinks)
     Object.assign(functions, own.columns)
-    // A column this class redeclares replaces the row form its base gave it.
-    Object.assign(rows, own.columns, own.rows)
     vars.push(...(own.vars ?? []))
   }
-  return { functions, rows, vars, own: own as CompiledDto }
+  return { functions, vars, own: own as CompiledDto }
 }
 
 function describeValue(value: unknown): string {
@@ -461,7 +445,7 @@ function planOf(cls: DtoClass): Plan {
   if (cached !== undefined) {
     return cached
   }
-  const { functions, rows, vars, own } = linked(cls)
+  const { functions, vars, own } = linked(cls)
   // Constructing the class once reads each column's options, as the engine does.
   const found: ColumnMarker[] = []
   collecting.set(cls, found)
@@ -474,7 +458,7 @@ function planOf(cls: DtoClass): Plan {
   const columns: PlannedColumn[] = []
   for (const [name, value] of Object.entries(instance)) {
     if (value instanceof ColumnMarker) {
-      const read = rows[name]
+      const read = functions[name]
       if (read === undefined) {
         throw new FhirPathTypeError(
           `${cls.name} column '${name}' was not precompiled; rebuild after changing the class`
@@ -522,7 +506,7 @@ function projectRow(
   at: RowPosition,
   reading: Reading
 ): object {
-  const items = asCollection(subject)
+  const items = collection(subject)
   // The engine types the subject of a decimal DTO as a decimal, which is never negative zero.
   const root = plan.cls.fhirType === 'decimal' ? items.map(unsigned) : items
   const context: CompiledContext = { r: root, v: [], e: env, i: at.index, t: at.total }
@@ -537,7 +521,7 @@ function projectRow(
   const row = new plan.cls() as Record<string, unknown>
   for (const column of plan.columns) {
     reading.column = column.name
-    const values = column.read(root, context)
+    const values = plain(column.read(root, context))
     row[column.name] = column.shape === undefined ? values[0] : column.shape(values, at)
   }
   return row

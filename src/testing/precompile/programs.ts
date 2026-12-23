@@ -36,6 +36,8 @@ export interface ClassSpec {
   name: string
   root: Root
   kind: 'dto' | 'view'
+  /** The class it extends, whose `options` it then has. */
+  base: string | undefined
   options: {
     env?: Record<string, unknown>
     vars?: Record<string, string>
@@ -53,6 +55,8 @@ export interface Program {
 interface ClassPlan {
   root: Root
   columns: { name: string; criteria: boolean; typed: boolean; plan: Plan }[]
+  /** Whether a view extends the one before it on the same root. */
+  extends: boolean
   /** Which env and caller env names the class binds, one bit for each. */
   binds: number
   vars: Plan[]
@@ -95,6 +99,7 @@ function classPlanArb(roots: readonly Root[], maxColumns: number): fc.Arbitrary<
       fc.record({ name: fc.constantFrom(...COLUMN_NAMES), criteria: seldom, typed: seldom, plan: planArb }),
       { minLength: 1, maxLength: maxColumns, selector: column => column.name }
     ),
+    extends: fc.boolean(),
     binds: fc.nat({ max: 255 }),
     vars: fc.array(planArb, { maxLength: 2 }),
   })
@@ -187,19 +192,21 @@ function bindings(
   return [options, externals]
 }
 
-function writeProgram({ dtos, views }: ProgramPlan, bound: boolean): Program {
+function writeProgram(plans: ProgramPlan, bound: boolean): Program {
   const callables: Callable[] = []
   const classes: ClassSpec[] = []
+  const views = new Map<Root, { name: string; options: ClassSpec['options']; externals: Focus[] }>()
   const write = (plan: ClassPlan, kind: 'dto' | 'view', name: string): void => {
     const type = model.resolveType(plan.root) as string
-    const [options, externals] = bindings(plan, kind, type, bound)
+    const base = plan.extends && kind === 'view' ? views.get(plan.root) : undefined
+    const [options, externals] = base ? [base.options, base.externals] : bindings(plan, kind, type, bound)
     const scope = (own: readonly Callable[]): Scope => ({
       root: { text: '', types: [type], many: false },
       iterating: false,
       externals: [...externals],
       callables: [...callables, ...own],
     })
-    if (bound) {
+    if (bound && base === undefined) {
       plan.vars.forEach((plan, index) => {
         const written = new Writer(scope([])).write(plan)
         options.vars = { ...options.vars, [`var${index}`]: written.text }
@@ -230,11 +237,13 @@ function writeProgram({ dtos, views }: ProgramPlan, bound: boolean): Program {
     })
     if (kind === 'dto') {
       callables.push(...own)
+    } else {
+      views.set(plan.root, { name, options, externals })
     }
-    classes.push({ name, root: plan.root, kind, options, columns: written })
+    classes.push({ name, root: plan.root, kind, base: base?.name, options, columns: written })
   }
-  dtos.forEach((plan, index) => write(plan, 'dto', `Dto${index}`))
-  views.forEach((plan, index) => write(plan, 'view', `View${index}`))
+  plans.dtos.forEach((plan, index) => write(plan, 'dto', `Dto${index}`))
+  plans.views.forEach((plan, index) => write(plan, 'view', `View${index}`))
   return { bound, classes }
 }
 
@@ -252,11 +261,12 @@ export function declareProgram({ bound, classes }: Program): (lib: Lib) => Recor
       ...(bound && { env: ENGINE_ENV }),
     })
     const declared: Record<string, object> = {}
-    for (const { name, root, kind, options, columns } of classes) {
-      const base = (kind === 'dto'
-        ? engine.defineDto(root as 'Patient', options as never)
-        : engine.defineView(root as 'Patient', options as never)) as unknown as new () => Base
-      class Row extends base {
+    for (const { name, root, kind, base, options, columns } of classes) {
+      const own = base === undefined ? options : { base: declared[base] }
+      const parent = (kind === 'dto'
+        ? engine.defineDto(root as 'Patient', own as never)
+        : engine.defineView(root as 'Patient', own as never)) as unknown as new () => Base
+      class Row extends parent {
         [column: string]: unknown
 
         constructor() {
@@ -281,8 +291,8 @@ export function declareProgram({ bound, classes }: Program): (lib: Lib) => Recor
 /** The program as a reader of a failure needs it. */
 export function describeProgram({ classes }: Program): string {
   return classes
-    .flatMap(({ name, root, options, columns }) => [
-      `${name} on ${root} ${JSON.stringify(options)}`,
+    .flatMap(({ name, root, base, options, columns }) => [
+      `${name} on ${root} ${base === undefined ? JSON.stringify(options) : `extends ${base}`}`,
       ...columns.map(
         ({ name, expression, criteria, type }) =>
           `  ${name} = ${criteria ? 'criteria' : 'column'}(${expression})${type === undefined ? '' : ` as ${type}`}`
