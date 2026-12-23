@@ -650,10 +650,12 @@ rules together; each protects the types:
   registered function carries both as overlays, and `dtoCallOptions` applies
   both over the caller's options, so per-call values never change what a
   column's type was inferred from. The declarations follow the values:
-  `contextOf` in `src/analyzer/analyze-dto.ts` puts a name the engine's env binds
-  over the caller's `variables`, and `dtoEnvTypes` drops a call's `envTypes` for a
-  name `columnEnv` binds. A name the engine only declares takes the caller's
-  declaration. The function table rides under the internal
+  a declaration of a name (the engine's `envTypes` and `varTypes`, a call's, or
+  the caller's `variables`) never types a value or var the DTO binds, and a
+  caller's never types a value the engine's env binds. `contextOf` in
+  `src/analyzer/analyze-dto.ts` applies this for the checker and `dtoCallOptions`
+  for strict evaluation, both through `withoutNames`. A name the engine only
+  declares takes the caller's declaration. The function table rides under the internal
   `COLUMN_FUNCTIONS` symbol, not a public field, because the type layer does not
   model per-function tables. `defineDto()` / `defineView()` refuse a
   `callerEnv` name the engine's env binds. Engine `vars` stay out of the column

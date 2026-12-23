@@ -10,6 +10,7 @@ import {
   normalizeEnvKeys,
   overlaid,
   RESERVED_VARIABLE_NAMES,
+  withoutNames,
 } from '../engine/context.ts'
 import { FhirPathTypeError } from '../errors.ts'
 import { functions as builtinFunctions } from '../functions/registry.ts'
@@ -1359,47 +1360,24 @@ export function dtoCallOptions(
   options: EvaluateOptions | undefined,
   compile: Compiler
 ): EvaluateOptions {
-  const definition = dtoDefinition(dto)
-  const { columnEnv: env, vars } = definition
+  const { engine, env: ownEnv, columnEnv: env, vars } = dtoDefinition(dto)
+  const { envTypes, varTypes } = engine.defaults
   const merged: EvaluateOptions = {
     ...options,
     functions: { ...options?.functions, ...columnFunctionTable(dto, compile) },
+    // Strict evaluation types each name as `analyzeDto` does: the engine's declarations
+    // skip the DTO's own values, and the call's skip every value the definition fixed.
+    envTypes: { ...withoutNames(envTypes, ownEnv), ...withoutNames(options?.envTypes, env) },
+    varTypes: withoutNames(mergeEnvKeys(varTypes, options?.varTypes), vars),
   }
   if (env !== undefined) {
     merged.env = mergeEnvKeys(options?.env, env)
-    merged.envTypes = dtoEnvTypes(definition, options?.envTypes)
   }
   if (vars !== undefined) {
     // DTO vars keep their declaration order; a caller var adds only names the DTO leaves free.
-    const own = normalizeEnvKeys(vars)
-    merged.vars = {
-      ...own,
-      ...Object.fromEntries(
-        Object.entries(normalizeEnvKeys(options?.vars)).filter(([name]) => !Object.hasOwn(own, name))
-      ),
-    }
+    merged.vars = { ...normalizeEnvKeys(vars), ...withoutNames(options?.vars, vars) }
   }
   return merged
-}
-
-/**
- * The env declarations strict evaluation checks a DTO's columns with. A value
- * the definition fixed keeps its own declaration, as `analyzeDto` reads it: the
- * engine's `envTypes` for a value of the engine's env, and none for the DTO's
- * own. Other names take the call's `envTypes`, or else the engine's.
- */
-function dtoEnvTypes(
-  { engine, env = {}, columnEnv = {} }: DtoDefinition,
-  callTypes: FhirpathTypeDeclarations | undefined
-): FhirpathTypeDeclarations {
-  const engineTypes = normalizeEnvKeys(engine.defaults.envTypes)
-  const free = Object.entries(normalizeEnvKeys(callTypes ?? engineTypes)).filter(
-    ([name]) => !Object.hasOwn(columnEnv, name)
-  )
-  const fixed = Object.entries(engineTypes).filter(
-    ([name]) => Object.hasOwn(columnEnv, name) && !Object.hasOwn(env, name)
-  )
-  return Object.fromEntries([...free, ...fixed])
 }
 
 /**
