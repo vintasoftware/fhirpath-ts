@@ -713,7 +713,8 @@ resolves to the package's `DtoBase`. This keeps an unrelated class's own
 `src/precompiled` is what the bundle runs. It is resolved internally by
 `fhirpath-ts/vite` via `virtual:fhirpath-ts/precompiled` (never exported as a
 public package subpath). It imports only `errors.ts`, `api/bundle.ts`,
-`api/column-shape.ts`, `api/parse-fhir-json.ts`, `fhir/element-origin.ts` (for
+`api/column-shape.ts`, `api/parse-fhir-json.ts`,
+`engine/built-in-constants.ts`, `fhir/element-origin.ts` (for
 `isTypedValue`), `values/json-equality.ts` (the one rule for `=` between complex
 values, shared with the evaluator), and, tree-shaken into their own helpers,
 `values/json-numbers.ts`, `values/decimal.ts`, `values/quantity.ts`,
@@ -810,30 +811,32 @@ engine is in the output.
   what `fhirpath-check` reports, a contradicted column type included. Datatype `callerEnv` declarations and
   mismatched owned `env` declarations stay refused. A native function's
   declared result stays a documented difference.
-- An empty focus runs the first declaration of a name, whatever the static
-  types select, so `host()` also compiles a call only when the call's types
-  cover what the same call yields after `{}`, which the analyzer reads the same way.
-  What it yields on its own root is too wide: a call is typed from its focus,
-  so `gender.label()` is a `code` where the first `label` reads a `string`.
-- The engine runs a called column with the caller's `%context`, `%resource`,
-  `%rootResource`, and env, and its body was compiled for its own class's.
-  `contextOutside` compiles a call to another class's column only where the
-  caller's types for each of those names the column reads, through every
-  column it may call (`contextUse`), lie within the column's, and the caller
-  also takes each `callerEnv` name it reads from its caller. A compiled column
-  calls only columns whose types cover its own, so checking a call against the
-  called column's types covers the whole chain. The same walk gives the
-  columns the called column calls, and its DTO's vars it reads: `host()`
-  refuses a call to a column that is among the columns it calls, because the engine
-  refuses a call to a running declaration (`activeExpressionFunctions`), and a call
-  to a column that reads a var, because a called column starts with no
-  variables. The checker reports a var read through the declaration the focus
-  selects; the walk also covers the first declaration an empty focus runs.
-  Both apply to a call within one class too. The walk reads the nodes from the
-  analysis states, which hold every node of an expression the analysis
-  accepts and none of a body it calls, because a called body resolves names in
-  its own class's table, and follows the declarations a call may run: those that take the
-  static focus, and the first, which an empty focus runs.
+- `host()` compiles a call to a column only when the column does not depend on
+  its caller. The engine runs a called column with the caller's `%context`,
+  `%resource`, `%rootResource`, and env, and the body was compiled for its own
+  class's. So a column of another class may read none of these, a `callerEnv`
+  name or a var of its DTO included, and may not call `defineVariable()`, itself
+  or in a column it calls. The checker refuses a call to a column that reads a
+  var only where the caller's env does not bind that name. Do not compare the
+  caller's types with the column's to accept more calls: that needs a proof for
+  each name, through every column of the chain.
+  `columnsRun` reads the columns of one class only, because the called class
+  must compile too, and it passes the same test for the columns it calls.
+- A name with more than one declaration, one of them a column, is refused, also
+  in the class that has the column: the engine picks the declaration by the
+  focus and runs the first one on an empty focus. Overloads of a native
+  function compile.
+- The engine lets env override a built-in constant, and the specification does
+  not say which value wins. Compiled code writes the constant, so a build refuses
+  a class whose own `env` or `callerEnv` binds one, and the runtime refuses it in
+  per-call env. The engine's env may bind one, because every class of the engine
+  reads it (`columnEnv`); the dogfood app does so. A row binds `%rowIndex` and
+  `%rowTotal` over env, but a called column reads its own env first, so a build
+  refuses a class whose `columnEnv` has either name.
+- The engine refuses a call to a running declaration
+  (`activeExpressionFunctions`), so `host()` refuses a call to a column that
+  calls the current one. Only columns of one class can form such a cycle: an
+  engine registers a DTO that is already defined.
 - `defineDto()`/`defineView()` refuse a `vars` name that a row's env holds,
   as the engine refuses that var on every row. A per-call `env` name is known
   only at run time: the runtime throws the engine's message on each row for
