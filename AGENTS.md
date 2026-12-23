@@ -318,13 +318,15 @@ value that the column's type was inferred from, and give one declaration two
 answers. Engine-level expression functions keep seeing the caller's variables.
 
 A called body also takes `%context`, `%resource`, and `%rootResource` from its
-caller. An element that the caller's value lacks reads as empty in the body, and
-the call is an `unknown-element` error only when the body's result is then always
-empty (`reportEmptyColumn`). A body that still gives a value, such as
-`coalesce(%resource.status, code.text)` or a criteria's `false`, is not reported:
-`unknown-element` is in `DATA_INDEPENDENT_ERROR_CODES`, so hosts and builds refuse
-the call it marks. Strict evaluation throws on every such read. The rest of a
-called body's diagnostics stay dropped, because the column's class reports them.
+caller. An element that the caller's value lacks reads as empty in the body
+(`resourceType` does not, because the engine reads it from JSON), and the call
+is an `unknown-element` error only when the body's result is then always empty
+(`reportEmptyColumn`). A body that still gives a value, such as
+`coalesce(%resource.status, code.text)` or a criteria's `false`, is not
+reported: `unknown-element` is in `DATA_INDEPENDENT_ERROR_CODES`, so hosts and
+builds refuse the call it marks. Strict evaluation throws on every such read.
+The rest of a called body's diagnostics stay dropped, because the column's class
+reports them.
 
 ## Recursion
 

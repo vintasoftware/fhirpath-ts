@@ -2299,6 +2299,17 @@ describe('%resource in a class rooted at an element', () => {
     expect(() => StatusRow.from(component, { strict: true })).toThrow(/unknown-element.*reportStatus/)
   })
 
+  it('accepts a call to a column that reads resourceType, which the model does not define', () => {
+    class NameDto extends r4.defineDto('HumanName') {
+      owner = this.column("%resource.resourceType + '/' + %resource.id")
+    }
+    class Row extends r4.register(NameDto).defineView('Patient') {
+      owner = this.column('name.first().owner()')
+    }
+    expect(Row.from({ resourceType: 'Patient', id: 'p1', name: [{ family: 'Shaw' }] })).toEqual({ owner: 'Patient/p1' })
+    expect(analyzeDto(Row)).toEqual([])
+  })
+
   it('reports it for an expression function that a called column runs', () => {
     const engine = new FhirPathEngine({ model: r4Model, functions: { stateOf: { expression: '%resource.status' } } })
     class ComponentDto extends engine.defineDto('Observation.component') {
