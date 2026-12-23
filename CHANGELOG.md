@@ -353,6 +353,12 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   which a `ViewBaseClass` return type fixes
   ([example](docs/api.md#inheritance-and-shared-columns)).
 
+- Strict evaluation, `analyzeExpression()`, and `fhirpath-check` check a called
+  DTO column's body with the functions the column runs: those of the engine its
+  class was defined on. A per-call function of the same name, or in
+  `fhirpath-check` one of another engine, took their place, so a valid call could
+  be refused and a wrong one accepted. `fhirpath-check` may now report a call it
+  used to pass ([#188](https://github.com/vintasoftware/fhirpath-ts/issues/188)).
 - The checkers no longer warn `always-empty` for `ofType()` in a DTO column body
   on a type the engine runs the column on. A column of an `integer` DTO also runs
   on a decimal, and one of a `string` DTO on a `uri` or a computed string, so
