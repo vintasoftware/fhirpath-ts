@@ -342,6 +342,9 @@ export interface CompactPrimitiveSystems {
   xhtml: 'System.String'
 }
 
+/** The FHIR primitives `ofType()` and `as` select by exact type (`isSystemAmbiguousName`). */
+export type CompactExactTypeName = 'boolean' | 'integer' | 'decimal' | 'date' | 'dateTime' | 'time' | 'string'
+
 export interface CompactPrefixParselets {
   identifier: readonly ['identifier', 'prefix', 0, 'none', 'none', 'identifier']
   literal: readonly ['literal', 'prefix', 0, 'none', 'none', 'literal']

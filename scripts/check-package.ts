@@ -143,6 +143,18 @@ function checkConsumer(typescriptPackage: string): string {
   // One program each: a shared one loads both entry points, whichever a library imports.
   compileProject('tsconfig.declarations.json')
   compileProject('tsconfig.declarations-root.json')
+  // The heap limit makes a type that expands without end fail in seconds.
+  const factory = spawnSync(
+    process.execPath,
+    [
+      '--max-old-space-size=1024',
+      packageBin(typescriptPackage, 'tsc'),
+      '--project',
+      'tsconfig.declarations-factory.json',
+    ],
+    { cwd: consumerDirectory, encoding: 'utf8' }
+  )
+  assert.match(factory.stdout, /TS4094: Property 'column'/, `${factory.stdout}${factory.stderr}`)
   copyFileSync(join(consumerDirectory, 'declarations.use.ts'), join(emitted, 'declarations.use.ts'))
   compileProject('tsconfig.json')
 

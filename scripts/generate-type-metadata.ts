@@ -5,6 +5,7 @@ import {
   TYPE_OPERATOR_RESULT_RULES,
 } from '../src/analyzer/operator-rules.ts'
 import { FUNCTION_SIGNATURES, type ResultRule } from '../src/analyzer/signatures.ts'
+import { isSystemAmbiguousName } from '../src/engine/type-matching.ts'
 import { INFIX_PARSELETS, PREFIX_PARSELETS } from '../src/parser/precedence.ts'
 import { R4_RESOURCES_COMPACT } from '../src/r4/generated/resources-data.ts'
 import { R4_DATA_TYPES_COMPACT } from '../src/r4/generated/types-data.ts'
@@ -92,6 +93,12 @@ ${Object.entries(FHIR_PRIMITIVE_TO_SYSTEM)
   .map(([primitive, system]) => `  ${JSON.stringify(primitive)}: ${JSON.stringify(system)}`)
   .join('\n')}
 }
+
+/** The FHIR primitives \`ofType()\` and \`as\` select by exact type (\`isSystemAmbiguousName\`). */
+export type CompactExactTypeName = ${Object.keys(FHIR_PRIMITIVE_TO_SYSTEM)
+    .filter(isSystemAmbiguousName)
+    .map(name => JSON.stringify(name))
+    .join(' | ')}
 
 export interface CompactPrefixParselets {
 ${Object.entries(PREFIX_PARSELETS)
