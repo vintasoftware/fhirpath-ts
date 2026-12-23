@@ -117,10 +117,10 @@ export function numbers(items: Items): unknown[] {
 }
 
 /**
- * An element that items store under different keys, as a choice is: the first
- * of `keys` each item holds. `decimals` are the keys that may hold a decimal.
+ * A choice element: the first of `keys` each item holds. `decimal` is the key
+ * that holds a decimal, when it is one of them.
  */
-export function choice(items: Items, keys: readonly string[], decimals: readonly string[] = []): unknown[] {
+export function choice(items: Items, keys: readonly string[], decimal?: string): unknown[] {
   const out: unknown[] = []
   for (const item of items) {
     if (typeof item !== 'object' || item === null) {
@@ -129,7 +129,7 @@ export function choice(items: Items, keys: readonly string[], decimals: readonly
     for (const key of keys) {
       const value = (item as Record<string, unknown>)[key]
       if (value !== undefined && value !== null) {
-        push(out, decimals.includes(key) ? unsigned(value) : value)
+        push(out, key === decimal ? unsigned(value) : value)
         break
       }
     }
