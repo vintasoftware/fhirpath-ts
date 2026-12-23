@@ -1,7 +1,7 @@
 import { columnResultType } from '../api/column-signature.ts'
 import { createCachedCompiler } from '../api/compile.ts'
 import { columnFunctionTable, type ColumnSpec, type DtoClass, type DtoDefinition, dtoDefinition } from '../api/dto.ts'
-import { bareEnvironmentName } from '../engine/context.ts'
+import { bareEnvironmentName, withoutNames } from '../engine/context.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { parse } from '../parser/parser.ts'
@@ -62,6 +62,11 @@ export interface AnalyzedEngine {
 export interface AnalyzeDtoOptions extends Omit<AnalyzeOptions, EvaluationValueOption> {
   /** Engine model, functions, and environment names used while checking the DTO. */
   engine?: AnalyzedContext
+  /**
+   * Caller environment variables by name (with or without the leading `%`).
+   * A name that the engine's `env` or the DTO binds keeps its own type.
+   */
+  variables?: Record<string, DeclaredVariable>
 }
 
 /**
@@ -78,23 +83,25 @@ function definingContext(dto: DtoClass, definition: DtoDefinition): AnalyzedCont
  * The analyzer context for a DTO: what its engine supplies, with the caller's
  * own options layered on top *per name* — one function or variable a host
  * declares must not displace the engine's whole table, or a valid column call
- * would be reported as unresolved. The engine's function wins over the caller's
- * of the same name, as in a column body at runtime (`dtoCallOptions`). `model`
- * and `inputType` are single values, so there the caller simply wins.
+ * would be reported as unresolved. The engine's function, and a name the
+ * engine's `env` binds, win over the caller's of the same name, as in a column
+ * body at runtime (`dtoCallOptions`). Any other name takes the caller's
+ * declaration, also one the engine has in `envTypes`, `vars`, or `varTypes`.
+ * `model` and `inputType` are single values, so there the caller simply wins.
  */
 function contextOf(engine: AnalyzedContext, options: AnalyzeOptions): AnalyzeOptions {
   const { model, functions, env, envTypes, vars, varTypes } = engine.defaults
   // A spread of evaluation options, or an `AnalyzeOptions` value, may still carry them.
   const caller = withoutEvaluationValues(options)
   const activeModel = caller.model ?? model
+  const declared = { ...varDeclarations(analyzerVariables(vars, varTypes)), ...caller.variables }
   return {
     ...(model !== undefined && { model }),
     ...caller,
     functions: { ...caller.functions, ...functions },
     variables: {
       ...analyzerEnvironmentVariables(env, envTypes, activeModel),
-      ...varDeclarations(analyzerVariables(vars, varTypes)),
-      ...caller.variables,
+      ...withoutNames(declared, env),
     },
   }
 }
