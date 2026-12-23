@@ -5,7 +5,9 @@ import {
   COLUMN_FUNCTIONS,
   COLUMN_NAMES,
   type ColumnNames,
+  type NameTable,
   normalizeEnvKeys,
+  overlaid,
   RESERVED_VARIABLE_NAMES,
 } from '../engine/context.ts'
 import {
@@ -592,11 +594,17 @@ class Analyzer {
   private readonly frames: StaticState[]
   /** Depths of `frames` entries pushed for a sort() key, where `$index` is undefined. */
   private readonly sortKeyFrames = new Set<number>()
-  /** Every declaration of each host-supplied name; one entry unless the name is overloaded. */
-  private readonly customFunctions: ReadonlyMap<string, readonly ResolvedDeclaration[]>
+  /** The host's function names, which a misspelled call may mean. */
+  private readonly functionNames: readonly string[]
+  /**
+   * Every declaration of each host function the node being walked can call:
+   * the host's, with the functions of the bodies around the node over them, as
+   * `bodyContext` lays them. One entry unless the name is overloaded.
+   */
+  private functions: NameTable<readonly ResolvedDeclaration[]>
+  /** The declarations resolved so far. Several tables may hold one, and it stays one object, which marks it as running. */
+  private readonly resolvedDeclarations = new Map<SingleDeclaredFunction, ResolvedDeclaration>()
   private readonly declaredVariables: ReadonlyMap<string, AnalyzerVariableState>
-  /** The host's functions as given, which `certainRecursion` follows from body to body. */
-  private readonly functions: Readonly<Record<string, DeclaredFunction>>
   /** The function bodies being walked, as the evaluator's set of the same name holds them. */
   private readonly activeExpressionFunctions = new Set<ResolvedDeclaration>()
   /** Inside a called DTO column's body, where the row's DTO vars are not bound. */
@@ -643,15 +651,8 @@ class Analyzer {
               type => this.model?.resolveType(type) ?? type
             )
           ))
-    this.functions = options?.functions ?? {}
-    this.customFunctions = new Map(
-      Object.entries(this.functions).map(([name, declared]) => [
-        name,
-        ('overloads' in declared ? declared.overloads : [declared]).map(declaration =>
-          resolvedDeclaration(declaration, this.model, this.runtime)
-        ),
-      ])
-    )
+    this.functionNames = Object.keys(options?.functions ?? {})
+    this.functions = this.functionTable(options?.functions ?? {})
     this.declaredVariables = new Map(Object.entries(normalizeEnvKeys(options?.variables)))
     this.rootFocus = {
       types: this.root.types,
@@ -667,6 +668,33 @@ class Analyzer {
 
   rootState(): StaticState {
     return this.rootFocus
+  }
+
+  /** A function record as a table. It resolves a declaration when a call names it, because a column's own table holds the column. */
+  private functionTable(
+    functions: Readonly<Record<string, DeclaredFunction>>
+  ): NameTable<readonly ResolvedDeclaration[]> {
+    const declaredAs = (name: string) => (Object.hasOwn(functions, name) ? functions[name] : undefined)
+    return {
+      has: name => declaredAs(name) !== undefined,
+      get: name => {
+        const declared = declaredAs(name)
+        return declared && ('overloads' in declared ? declared.overloads : [declared]).map(one => this.resolved(one))
+      },
+    }
+  }
+
+  private resolved(declared: SingleDeclaredFunction): ResolvedDeclaration {
+    let resolved = this.resolvedDeclarations.get(declared)
+    if (resolved === undefined) {
+      const { [COLUMN_FUNCTIONS]: own } = declared as { [COLUMN_FUNCTIONS]?: Record<string, DeclaredFunction> }
+      resolved = {
+        ...resolvedDeclaration(declared, this.model, this.runtime),
+        ...(own !== undefined && { functions: this.functionTable(own), ownVariables: true }),
+      }
+      this.resolvedDeclarations.set(declared, resolved)
+    }
+    return resolved
   }
 
   /** `$this`: the item a lambda runs on, or the root. */
@@ -1090,7 +1118,7 @@ class Analyzer {
     if (resolved === undefined) {
       this.report(
         'unknown-function',
-        `Unrecognized function '${node.name}'${didYouMean(node.name, [...functions.keys(), ...this.customFunctions.keys()])}`,
+        `Unrecognized function '${node.name}'${didYouMean(node.name, [...functions.keys(), ...this.functionNames])}`,
         node.span,
         'error',
         node.name
@@ -1141,12 +1169,10 @@ class Analyzer {
    * is certain to run, because an empty focus runs it too.
    */
   private checkRecursion(node: AstNode & { kind: 'call' }, declaration: ResolvedDeclaration): void {
-    if (this.activeExpressionFunctions.size > 0 || declaration !== this.customFunctions.get(node.name)?.[0]) {
+    if (this.activeExpressionFunctions.size > 0 || declaration !== this.functions.get(node.name)?.[0]) {
       return
     }
-    const entry = this.functions[node.name] as DeclaredFunction
-    const first = 'overloads' in entry ? (entry.overloads[0] as SingleDeclaredFunction) : entry
-    const repeated = certainRecursion(node.name, first, name => this.functions[name])
+    const repeated = certainRecursion(node.name, declaration, this.functions)
     if (repeated !== undefined) {
       this.report(
         'recursive-call',
@@ -1290,7 +1316,8 @@ class Analyzer {
       }
     }
     const diagnosticCount = this.diagnostics.length
-    const { inColumnBody, inPossibleBody, readsCallContext } = this
+    const { functions: callerFunctions, inColumnBody, inPossibleBody, readsCallContext } = this
+    this.functions = overlaid(callerFunctions, declaration.functions)
     this.inColumnBody = inColumnBody || ownVariables
     this.inPossibleBody = inPossibleBody || !reportsUnbound
     this.readsCallContext = false
@@ -1301,6 +1328,8 @@ class Analyzer {
       result = this.walk(ast, input, functionScope)
       return result
     } finally {
+      // The reports below are about the call, whose name the caller's table resolves.
+      this.functions = callerFunctions
       if (this.runtime) {
         for (const diagnostic of this.diagnostics.slice(diagnosticCount)) {
           diagnostic.message = `Custom function '${name}': ${diagnostic.message}`
@@ -1400,7 +1429,7 @@ class Analyzer {
     declaration: ResolvedDeclaration,
     dropped: readonly AnalyzerDiagnostic[]
   ): void {
-    if (declaration.criteria === true || declaration !== this.customFunctions.get(node.name)?.[0]) {
+    if (declaration.criteria === true || declaration !== this.functions.get(node.name)?.[0]) {
       return
     }
     const missing = dropped.find(diagnostic => diagnostic.code === 'unknown-element')
@@ -1434,7 +1463,7 @@ class Analyzer {
    * input types so `checkCallInput` can report one error.
    */
   private declarationFor(name: string, input: StaticState): ResolvedDeclaration | undefined {
-    const candidates = this.customFunctions.get(name)
+    const candidates = this.functions.get(name)
     if (candidates === undefined || candidates.length <= 1 || input.types?.length === 0) {
       return candidates?.[0]
     }
@@ -2252,13 +2281,15 @@ export const CALL_CONTEXT_NAMES: ReadonlySet<string> = new Set(['context', 'reso
  * A host-supplied declaration as the analyzer uses it: arity and signature,
  * with an expression body's implicit zero arity already spelled out.
  */
-interface ResolvedDeclaration {
+export interface ResolvedDeclaration {
   minArity?: number
   maxArity?: number
   signature?: CustomFunctionSignature
   /** The host's body, as text or compiled (`bodyOf`). */
   expression?: unknown
   criteria?: boolean
+  /** The functions a DTO column's body calls, over its caller's. */
+  functions?: NameTable<readonly ResolvedDeclaration[]>
   ownVariables?: boolean
   /** A DTO column's class vars, which a call does not bind, and `callerEnv` names, which its caller supplies. */
   columnNames?: ColumnNames
@@ -2287,7 +2318,6 @@ function resolvedDeclaration(
     ...(declared.signature !== undefined && { signature: declared.signature }),
     expression: declared.expression,
     ...(declared.criteria !== undefined && { criteria: declared.criteria }),
-    ...(COLUMN_FUNCTIONS in declared && { ownVariables: true }),
     ...(COLUMN_NAMES in declared && { columnNames: (declared as { [COLUMN_NAMES]: ColumnNames })[COLUMN_NAMES] }),
     ...((declared.env !== undefined || declared.envTypes !== undefined) && {
       variables: runtime

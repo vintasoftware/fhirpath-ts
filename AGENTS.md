@@ -285,6 +285,11 @@ hold the shared implementation rules:
   branch for each resource type.
   Both rules go type by type. The engine asks only that one item fit, so in a
   mixed collection a body may also see an item of another kind.
+- `overlaid` in `src/engine/context.ts` lays a DTO column's own functions over
+  its caller's while its body runs. `bodyContext`, the analyzer's
+  `walkExpressionFunction`, and `certainRecursion` all call it, so a function
+  name in a body means the same declaration to each. Report a finding about the
+  call itself with the caller's table back in place.
 - `resolveByInput` chooses the first registered declaration that accepts the
   focus.
 - `mergedDeclaration` in `src/analyzer/analyze.ts` widens source declarations

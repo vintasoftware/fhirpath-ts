@@ -1,32 +1,30 @@
-import { childNodes, COLUMN_FUNCTIONS } from '../engine/context.ts'
+import { childNodes, type NameTable, overlaid } from '../engine/context.ts'
 import { logicOperators } from '../engine/operators/logic.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { parse } from '../parser/parser.ts'
-import type { DeclaredFunction, SingleDeclaredFunction } from './analyze.ts'
+import type { ResolvedDeclaration } from './analyze.ts'
 
 /**
  * The name of a function that a call to `declared` always reaches while that
  * function is already running, so the call throws whatever the data. Undefined
- * when some data may end the recursion. `functions` finds a function as the
- * caller sees it; a DTO column's body reads its own table first, as
- * `bodyContext` lays it. An overloaded name is not followed, because the focus
- * selects the declaration.
+ * when some data may end the recursion. `functions` is the caller's table, and
+ * each body's own functions lie over its caller's, as in `bodyContext`. An
+ * overloaded name is not followed, because the focus selects the declaration.
  */
 export function certainRecursion(
   name: string,
-  declared: SingleDeclaredFunction,
-  functions: (name: string) => DeclaredFunction | undefined,
-  running: readonly SingleDeclaredFunction[] = []
+  declared: ResolvedDeclaration,
+  functions: NameTable<readonly ResolvedDeclaration[]>,
+  running: readonly ResolvedDeclaration[] = []
 ): string | undefined {
   if (running.includes(declared)) {
     return name
   }
-  const own = (declared as { [COLUMN_FUNCTIONS]?: Record<string, DeclaredFunction> })[COLUMN_FUNCTIONS]
-  const inBody: typeof functions = called => own?.[called] ?? functions(called)
+  const inBody = overlaid(functions, declared.functions)
   for (const called of certainCalls(bodyOf(declared.expression))) {
-    const entry = inBody(called)
-    if (entry !== undefined && !('overloads' in entry)) {
-      const repeated = certainRecursion(called, entry, inBody, [...running, declared])
+    const [only, ...others] = inBody.get(called) ?? []
+    if (only !== undefined && others.length === 0) {
+      const repeated = certainRecursion(called, only, inBody, [...running, declared])
       if (repeated !== undefined) {
         return repeated
       }
