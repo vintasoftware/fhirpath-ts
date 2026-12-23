@@ -19,7 +19,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   `onUnsupported: 'interpret'` keeps the engine. A call to another DTO's column
   compiles when the column does not depend on its caller: it reads no
   `%context`, `%resource`, `%rootResource`, `callerEnv` name, or var, calls no
-  `defineVariable()`, and shares its name with no other function. A build does
+  `defineVariable()`, and shares its name with no other function. An element is
+  read from a value of one type: write `value.ofType(Quantity).unit`, not
+  `value.unit`, on an Observation. A build does
   not override a built-in name: it refuses a class whose `env` or `callerEnv`
   binds a constant such as `loinc`, and an `env` with `rowIndex` or `rowTotal`;
   set a constant in the engine's `env` instead. The
@@ -353,6 +355,12 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   which a `ViewBaseClass` return type fixes
   ([example](docs/api.md#inheritance-and-shared-columns)).
 
+- Strict evaluation, `analyzeExpression()`, and `fhirpath-check` check a called
+  DTO column's body with the functions the column runs: those of the engine its
+  class was defined on. A per-call function of the same name, or in
+  `fhirpath-check` one of another engine, took their place, so a valid call could
+  be refused and a wrong one accepted. `fhirpath-check` may now report a call it
+  used to pass ([#188](https://github.com/vintasoftware/fhirpath-ts/issues/188)).
 - The checkers no longer warn `always-empty` for `ofType()` in a DTO column body
   on a type the engine runs the column on. A column of an `integer` DTO also runs
   on a decimal, and one of a `string` DTO on a `uri` or a computed string, so

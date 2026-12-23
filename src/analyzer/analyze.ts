@@ -5,7 +5,11 @@ import {
   COLUMN_FUNCTIONS,
   COLUMN_NAMES,
   type ColumnNames,
+  EMPTY_TABLE,
+  type NameTable,
   normalizeEnvKeys,
+  overlaid,
+  recordTable,
   RESERVED_VARIABLE_NAMES,
 } from '../engine/context.ts'
 import {
@@ -66,7 +70,7 @@ import {
   hasArithmeticResult,
   signedTypes,
 } from './operator-rules.ts'
-import { bodyOf, certainRecursion } from './recursion.ts'
+import { bodyOf, certainRecursion, columnFunctions, declarations } from './recursion.ts'
 import { hasNestedUnboundedQuantifier } from './regex-safety.ts'
 import {
   applyResultRule,
@@ -579,17 +583,22 @@ class Analyzer {
   private readonly frames: StaticState[]
   /** Depths of `frames` entries pushed for a sort() key, where `$index` is undefined. */
   private readonly sortKeyFrames = new Set<number>()
-  /** Every declaration of each host-supplied name; one entry unless the name is overloaded. */
-  private readonly customFunctions: ReadonlyMap<string, readonly ResolvedDeclaration[]>
+  /** The host's function names, which a misspelled call may mean. */
+  private readonly functionNames: readonly string[]
+  /**
+   * The host functions the node being walked can call: the host's, with those
+   * of the bodies around the node over them, as `bodyContext` lays them.
+   */
+  private functions: NameTable<DeclaredFunction>
   private readonly declaredVariables: ReadonlyMap<string, AnalyzerVariableState>
-  /** The host's functions as given, which `certainRecursion` follows from body to body. */
-  private readonly functions: Readonly<Record<string, DeclaredFunction>>
+  /** Each called body's own env, typed once because an env may hold a large table. */
+  private readonly ownEnvs = new Map<Declaration, NameTable<AnalyzerVariableState>>()
   /** The function bodies being walked, as the evaluator's set of the same name holds them. */
-  private readonly activeExpressionFunctions = new Set<ResolvedDeclaration>()
+  private readonly activeExpressionFunctions = new Set<Declaration>()
   /** Inside a called DTO column's body, where the row's DTO vars are not bound. */
   private inColumnBody = false
   /** The env the function bodies being walked lay over the host's, by bare name. */
-  private bodyEnv: ReadonlyMap<string, AnalyzerVariableState> = new Map()
+  private bodyEnv: NameTable<AnalyzerVariableState> = EMPTY_TABLE
   /** Inside a body the call may never run. A call there that fits several declarations stays unknown, or each would walk all the others. */
   private inPossibleBody = false
   /** Walking a called body for its type alone, after it was reported on its declared input. */
@@ -633,15 +642,8 @@ class Analyzer {
               type => this.model?.resolveType(type) ?? type
             )
           ))
-    this.functions = options?.functions ?? {}
-    this.customFunctions = new Map(
-      Object.entries(this.functions).map(([name, declared]) => [
-        name,
-        ('overloads' in declared ? declared.overloads : [declared]).map(declaration =>
-          resolvedDeclaration(declaration, this.model, this.runtime)
-        ),
-      ])
-    )
+    this.functionNames = Object.keys(options?.functions ?? {})
+    this.functions = recordTable(options?.functions ?? {})
     this.declaredVariables = new Map(Object.entries(normalizeEnvKeys(options?.variables)))
     this.rootFocus = {
       types: this.root.types,
@@ -1092,7 +1094,7 @@ class Analyzer {
     if (resolved === undefined) {
       this.report(
         'unknown-function',
-        `Unrecognized function '${node.name}'${didYouMean(node.name, [...functions.keys(), ...this.customFunctions.keys()])}`,
+        `Unrecognized function '${node.name}'${didYouMean(node.name, [...functions.keys(), ...this.functionNames])}`,
         node.span,
         'error',
         node.name
@@ -1100,7 +1102,7 @@ class Analyzer {
       this.walkUncheckedArguments(node, input, scope)
       return UNKNOWN
     }
-    this.checkArity(node, resolved)
+    this.checkArity(node, arityOf(resolved))
     if (custom !== undefined) {
       this.checkRecursion(node, custom)
     }
@@ -1142,13 +1144,11 @@ class Analyzer {
    * call to it, which is the one reported. Only the first declaration of a name
    * is certain to run, because an empty focus runs it too.
    */
-  private checkRecursion(node: AstNode & { kind: 'call' }, declaration: ResolvedDeclaration): void {
-    if (this.activeExpressionFunctions.size > 0 || declaration !== this.customFunctions.get(node.name)?.[0]) {
+  private checkRecursion(node: AstNode & { kind: 'call' }, declaration: Declaration): void {
+    if (this.activeExpressionFunctions.size > 0 || declaration !== declarations(this.functions, node.name)[0]) {
       return
     }
-    const entry = this.functions[node.name] as DeclaredFunction
-    const first = 'overloads' in entry ? (entry.overloads[0] as SingleDeclaredFunction) : entry
-    const repeated = certainRecursion(node.name, first, name => this.functions[name])
+    const repeated = certainRecursion(node.name, this.functions)
     if (repeated !== undefined) {
       this.report(
         'recursive-call',
@@ -1163,7 +1163,7 @@ class Analyzer {
   /** Apply the expression-body and criteria rules in one place for signed and unsigned declarations. */
   private expressionFunctionResult(
     node: AstNode & { kind: 'call' },
-    declaration: ResolvedDeclaration | undefined,
+    declaration: Declaration | undefined,
     input: StaticState,
     scope: VariableScope,
     chosen = true
@@ -1209,7 +1209,7 @@ class Analyzer {
     }
     // A DTO column yields what its body yields. Its `type` or `enum` is a claim
     // about the row's value, which types the call only where the body does not.
-    if (declaration.ownVariables === true) {
+    if (declaration[COLUMN_FUNCTIONS] !== undefined) {
       const yielded = this.walkExpressionFunction(node, declaration, bodyInput, scope, chosen)
       return yielded.types === undefined ? undefined : yielded
     }
@@ -1224,7 +1224,7 @@ class Analyzer {
    * (`unsatisfiedInput`), or what the declared input type may hold when the
    * focus is unknown.
    */
-  private expressionBodyInput(declaration: ResolvedDeclaration, callInput: StaticState): StaticState {
+  private expressionBodyInput(declaration: Declaration, callInput: StaticState): StaticState {
     const declared = declaration.signature?.input?.types
     if (declared === undefined) {
       return callInput
@@ -1267,13 +1267,14 @@ class Analyzer {
    */
   private walkExpressionFunction(
     node: AstNode & { kind: 'call' },
-    declaration: ResolvedDeclaration,
+    declaration: Extract<Declaration, { expression: unknown }>,
     input: StaticState,
     callerScope: VariableScope,
     reportsUnbound: boolean
   ): StaticState {
     const { name } = node
-    const ownVariables = declaration.ownVariables === true
+    const ownFunctions = columnFunctions(declaration)
+    const ownVariables = ownFunctions !== undefined
     if (this.activeExpressionFunctions.has(declaration)) {
       return UNKNOWN
     }
@@ -1284,13 +1285,15 @@ class Analyzer {
     // A DTO column starts with no variables (`ownVariables`), so caller defineVariable()
     // bindings cannot shadow its own env or supply names it does not bind.
     const functionScope: VariableScope = ownVariables ? { vars: new Map(), hasDynamic: false } : forkScope(callerScope)
-    // The body's env lies over its caller's, which a column it calls reads too (`bodyContext`).
-    const callerEnv = this.bodyEnv
-    if (declaration.variables !== undefined) {
-      this.bodyEnv = new Map([...callerEnv, ...Object.entries(normalizeEnvKeys(declaration.variables))])
-    }
+    const typed = this.runtime ? runtimeAnalyzerEnvironmentVariables : analyzerEnvironmentVariables
+    const ownEnv =
+      this.ownEnvs.get(declaration) ?? new Map(Object.entries(typed(declaration.env, declaration.envTypes, this.model)))
+    this.ownEnvs.set(declaration, ownEnv)
     const diagnosticCount = this.diagnostics.length
-    const { inColumnBody, inPossibleBody, readsCallContext } = this
+    const { functions: callerFunctions, bodyEnv: callerEnv, inColumnBody, inPossibleBody, readsCallContext } = this
+    // Both lie over the caller's, which a function the body calls reads too (`bodyContext`).
+    this.functions = overlaid(callerFunctions, ownFunctions)
+    this.bodyEnv = overlaid(callerEnv, ownEnv)
     this.inColumnBody = inColumnBody || ownVariables
     this.inPossibleBody = inPossibleBody || !reportsUnbound
     this.readsCallContext = false
@@ -1301,6 +1304,9 @@ class Analyzer {
       result = this.walk(ast, input, functionScope)
       return result
     } finally {
+      // The reports below are about the call, whose name the caller's table resolves.
+      this.functions = callerFunctions
+      this.bodyEnv = callerEnv
       if (this.runtime) {
         for (const diagnostic of this.diagnostics.slice(diagnosticCount)) {
           diagnostic.message = `Custom function '${name}': ${diagnostic.message}`
@@ -1315,7 +1321,7 @@ class Analyzer {
         if (reportsUnbound && unowned !== undefined) {
           this.report('unknown-variable', `In '${name}()', ${unowned.message}`, node.span, 'error', unowned.name)
         } else if (reportsUnbound && ownVariables) {
-          this.reportUnboundColumnName(node, declaration.columnNames, dropped)
+          this.reportUnboundColumnName(node, declaration[COLUMN_NAMES], dropped)
           if (result.types?.length === 0 && this.readsCallContext) {
             this.reportEmptyColumn(node, declaration, dropped)
           }
@@ -1329,7 +1335,6 @@ class Analyzer {
       this.frames.pop()
       this.activeExpressionFunctions.delete(declaration)
       this.inColumnBody = inColumnBody
-      this.bodyEnv = callerEnv
       this.inPossibleBody = inPossibleBody
       this.readsCallContext ||= readsCallContext
     }
@@ -1401,10 +1406,10 @@ class Analyzer {
    */
   private reportEmptyColumn(
     node: AstNode & { kind: 'call' },
-    declaration: ResolvedDeclaration,
+    declaration: Declaration,
     dropped: readonly AnalyzerDiagnostic[]
   ): void {
-    if (declaration.criteria === true || declaration !== this.customFunctions.get(node.name)?.[0]) {
+    if (declaration.criteria === true || declaration !== declarations(this.functions, node.name)[0]) {
       return
     }
     const missing = dropped.find(diagnostic => diagnostic.code === 'unknown-element')
@@ -1437,10 +1442,10 @@ class Analyzer {
    * one, as `resolveByInput` does. One match keeps its full signature. Several matches are merged conservatively. No match merges their
    * input types so `checkCallInput` can report one error.
    */
-  private declarationFor(name: string, input: StaticState): ResolvedDeclaration | undefined {
-    const candidates = this.customFunctions.get(name)
-    if (candidates === undefined || candidates.length <= 1 || input.types?.length === 0) {
-      return candidates?.[0]
+  private declarationFor(name: string, input: StaticState): Declaration | undefined {
+    const candidates = declarations(this.functions, name)
+    if (candidates.length <= 1 || input.types?.length === 0) {
+      return candidates[0]
     }
     if (this.runtime && (input.exactTypes !== undefined || this.model === undefined)) {
       const resolution = resolveByInput(
@@ -2252,53 +2257,22 @@ function isCollection(state: StaticState): boolean {
 /** The variables that read the subject a projection runs on; a called DTO column reads its caller's. */
 export const CALL_CONTEXT_NAMES: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
 
-/**
- * A host-supplied declaration as the analyzer uses it: arity and signature,
- * with an expression body's implicit zero arity already spelled out.
- */
-interface ResolvedDeclaration {
-  minArity?: number
-  maxArity?: number
-  signature?: CustomFunctionSignature
-  /** The host's body, as text or compiled (`bodyOf`). */
-  expression?: unknown
-  criteria?: boolean
-  ownVariables?: boolean
+/** A host declaration as the analyzer reads it: the host's own object, or several of one name merged. */
+export type Declaration = SingleDeclaredFunction & {
+  /** The functions a DTO column's body calls, over its caller's. */
+  [COLUMN_FUNCTIONS]?: Readonly<Record<string, DeclaredFunction>>
   /** A DTO column's class vars, which a call does not bind, and `callerEnv` names, which its caller supplies. */
-  columnNames?: ColumnNames
-  variables?: Readonly<Record<string, AnalyzerVariableState>>
+  [COLUMN_NAMES]?: ColumnNames
   /** The declarations runtime dispatch may select, when the static focus does not choose one. */
-  possibleBodies?: readonly ResolvedDeclaration[]
+  possibleBodies?: readonly Declaration[]
 }
 
-function resolvedDeclaration(
-  declared: SingleDeclaredFunction,
-  model: ModelProvider | undefined,
-  runtime: boolean
-): ResolvedDeclaration {
-  if (declared.expression === undefined) {
-    return {
-      ...(declared.minArity !== undefined && { minArity: declared.minArity }),
-      ...(declared.maxArity !== undefined && { maxArity: declared.maxArity }),
-      ...(declared.signature !== undefined && { signature: declared.signature }),
-    }
-  }
-  // An expression-defined function takes no arguments, which is how the runtime
-  // calls it (`evaluateHostFunction`).
-  return {
-    minArity: 0,
-    maxArity: 0,
-    ...(declared.signature !== undefined && { signature: declared.signature }),
-    expression: declared.expression,
-    ...(declared.criteria !== undefined && { criteria: declared.criteria }),
-    ...(COLUMN_FUNCTIONS in declared && { ownVariables: true }),
-    ...(COLUMN_NAMES in declared && { columnNames: (declared as { [COLUMN_NAMES]: ColumnNames })[COLUMN_NAMES] }),
-    ...((declared.env !== undefined || declared.envTypes !== undefined) && {
-      variables: runtime
-        ? runtimeAnalyzerEnvironmentVariables(declared.env, declared.envTypes, model)
-        : analyzerEnvironmentVariables(declared.env, declared.envTypes, model),
-    }),
-  }
+/** An expression-defined function takes no arguments, which is how the runtime calls it (`evaluateHostFunction`). */
+function arityOf(declared: { minArity?: number; maxArity?: number; expression?: unknown }): {
+  minArity?: number
+  maxArity?: number
+} {
+  return declared.expression === undefined ? declared : { minArity: 0, maxArity: 0 }
 }
 
 /**
@@ -2308,11 +2282,11 @@ function resolvedDeclaration(
  * what they yield. Arguments are dropped, since checking them against the wrong
  * declaration would report valid code.
  */
-function mergedDeclaration(candidates: readonly ResolvedDeclaration[]): ResolvedDeclaration {
-  const maxArity = Math.max(...candidates.map(candidate => candidate.maxArity ?? Number.POSITIVE_INFINITY))
+function mergedDeclaration(candidates: readonly Declaration[]): Declaration {
+  const maxArity = Math.max(...candidates.map(candidate => arityOf(candidate).maxArity ?? Number.POSITIVE_INFINITY))
   const input = mergedInput(candidates)
   return {
-    minArity: Math.min(...candidates.map(candidate => candidate.minArity ?? 0)),
+    minArity: Math.min(...candidates.map(candidate => arityOf(candidate).minArity ?? 0)),
     ...(Number.isFinite(maxArity) && { maxArity }),
     ...(input !== undefined && { signature: { input } }),
   }
@@ -2324,7 +2298,7 @@ function mergedDeclaration(candidates: readonly ResolvedDeclaration[]): Resolved
  * requires it — whichever declaration the call resolves to would reject an
  * unordered focus, so keeping the requirement cannot flag valid code.
  */
-function mergedInput(candidates: readonly ResolvedDeclaration[]): InputSpec | undefined {
+function mergedInput(candidates: readonly Declaration[]): InputSpec | undefined {
   const ordered = candidates.every(candidate => candidate.signature?.input?.ordered === true)
   const declared = candidates.map(candidate => candidate.signature?.input?.types)
   const types = declared.some(types => types === undefined)

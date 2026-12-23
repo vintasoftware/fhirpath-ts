@@ -113,10 +113,8 @@ be an ActivityDefinition's CodeableConcept. The analyzer reads all of them
 (`typesHolding`), and the type layer gives up (`SubtypeOnlyElement`), because
 listing subtypes would cost instantiations. Such a type may not be in the data,
 so an element is a collection only when every input type that has it repeats it;
-when only some do, its cardinality is unknown. The compiler reads the element
-under the JSON keys of every type the focus may hold, because each value uses a
-key of its own type, and refuses it when a key is another element of one of
-those types (`storesOther`).
+when only some do, its cardinality is unknown. The precompiler refuses an
+element of such a mix ([Precompiled DTOs](#precompiled-dtos)).
 
 Normalize host declaration names through `src/typed/context-maps.ts`. Per-call
 declarations override engine defaults, matching runtime option merging.
@@ -285,6 +283,11 @@ hold the shared implementation rules:
   branch for each resource type.
   Both rules go type by type. The engine asks only that one item fit, so in a
   mixed collection a body may also see an item of another kind.
+- `overlaid` in `src/engine/context.ts` lays a DTO column's own functions over
+  its caller's while its body runs. `bodyContext`, the analyzer's
+  `walkExpressionFunction`, and `certainRecursion` all call it, so a function
+  name in a body means the same declaration to each. Report a finding about the
+  call itself with the caller's table back in place.
 - `resolveByInput` chooses the first registered declaration that accepts the
   focus.
 - `mergedDeclaration` in `src/analyzer/analyze.ts` widens source declarations
@@ -346,9 +349,9 @@ value that the column's type was inferred from, and give one declaration two
 answers. Engine-level expression functions keep seeing the caller's variables.
 
 The `env` a function body lays over its caller's (`bodyContext`) is an
-environment, not a variable. The analyzer keeps it in `bodyEnv`, apart from the
-defineVariable() scope, so a column called from that body still reads it while
-its own scope starts empty.
+environment, not a variable. The analyzer lays it in `bodyEnv` with the same
+`overlaid`, apart from the defineVariable() scope, so a column called from that
+body still reads it while its own scope starts empty.
 
 `src/api/dto-called-column-names.test.ts` holds these rules as a table: each
 kind of name against each way a column runs, compared with the runtime, strict
@@ -772,10 +775,12 @@ engine is in the output.
   throws `Unsupported`. Do not add a rule that guesses a type or falls back at
   run time: a wrong column would differ from the engine only in a production
   build.
-- `choiceOfType` reads a choice element only when every focus type has it. Do not
-  widen this: another type may stand for resources that only the data names,
-  store another element under the same JSON key, or have elements the model does
-  not give, and each wider rule returned rows the engine does not.
+- An element is read only from a focus of one static type (`identifier` and
+  `choiceOfType` in `src/precompile/expression.ts`). Its subtypes write the
+  element under the same JSON keys. Do not read one from a mix of types: a type
+  may stand for resources that only the data names, store another element under
+  the same key, or have elements the model does not give, and rules that
+  compared the keys of each type returned rows the engine does not.
 - `%context`, `%resource`, and `%rootResource` read the projecting call's `env`
   first, which the runtime accepts only for a class that declares the name in
   `callerEnv`, because the build checked that class against the declared type.

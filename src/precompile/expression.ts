@@ -18,17 +18,10 @@ import type { NodeStates } from '../analyzer/analyze.ts'
 import { typeSpecifierParts } from '../analyzer/type-guards.ts'
 import { typeMatches } from '../engine/type-matching.ts'
 import type { SourceSpan } from '../errors.ts'
-import { jsonElement } from '../fhir/fhir-json.ts'
 import { functions as builtInFunctions } from '../functions/registry.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode, BinaryOperator } from '../parser/ast.ts'
-import {
-  isTypeIdentifier,
-  itemKindOfTypeName,
-  resolveSystemTypeName,
-  rootTypeMatches,
-  type ValueKind,
-} from '../values/type-compat.ts'
+import { isTypeIdentifier, itemKindOfTypeName, rootTypeMatches, type ValueKind } from '../values/type-compat.ts'
 import { systemTypeOfName, typeLocalName } from '../values/typed-value.ts'
 
 /** A runtime helper, by the name the runtime exports it under. */
@@ -355,9 +348,14 @@ class Compiler {
     return `(${kept} = ${focus}, ${check}, ${bound} = ${read}, ${kept})`
   }
 
-  /** Element navigation, or the root rule that a type name keeps the items of that type. */
+  /**
+   * Element navigation, or the root rule that a type name keeps the items of
+   * that type. The focus must have one static type: its subtypes write the
+   * element under the same JSON keys, and another type may write another
+   * element there.
+   */
   private identifier(node: AstNode & { kind: 'identifier' }, focus: string): string {
-    const { model, possible } = this.unit
+    const { model } = this.unit
     const types = this.state(node).input.types
     if (types === undefined) {
       throw new Unsupported(`'${node.name}' read from a value whose type is unknown`, node.span)
@@ -365,46 +363,51 @@ class Compiler {
     if (types.length === 0) {
       return nothing(focus)
     }
-    if (types.every(type => type === 'System.Quantity')) {
+    const [type] = types
+    if (type === undefined || types.length > 1) {
+      throw new Unsupported(
+        `'${node.name}' read from a value of more than one type; select one with ofType(), as value.ofType(Quantity).unit does`,
+        node.span
+      )
+    }
+    if (type === 'System.Quantity') {
       if (node.name === 'value' || node.name === 'unit') {
         return this.invoke('nav', focus, JSON.stringify(node.name))
       }
       throw new Unsupported(`'${node.name}' on System.Quantity`, node.span)
     }
     if (isTypeIdentifier(node.name)) {
-      const matching = types.filter(type => rootTypeMatches(model, type, node.name))
-      if (matching.length === types.length) {
+      if (rootTypeMatches(model, type, node.name)) {
         return focus
       }
-      if (matching.length > 0 || model.resolveType(node.name) !== undefined || resolveSystemTypeName(node.name)) {
-        throw new Unsupported(`the type name '${node.name}' on a focus that is not always that type`, node.span)
-      }
+      throw new Unsupported(`the type name '${node.name}' on a focus that is not always that type`, node.span)
     }
     const primitive = this.primitive(types)
-    if (primitive !== undefined && this.readsPrimitive(types, node.name)) {
+    if (primitive !== undefined) {
       throw new Unsupported(`'${node.name}' read from ${primitive}`, node.span)
     }
-    // A value writes the element under a key of its own type, so reading the keys of every type finds it.
-    const keys = [...new Set(possible(types).flatMap(type => elementKeys(model, type, node.name)))]
-    /* v8 ignore next 3 -- the checker reports an element that no focus type defines */
-    if (keys.length === 0) {
+    const element = model.getElement(type, node.name)
+    /* v8 ignore next 3 -- the checker reports an element that the focus type does not define */
+    if (element === undefined) {
       throw new Unsupported(`'${node.name}', which the model does not define on the focus`, node.span)
     }
-    if (this.storesOther(types, node.name, keys)) {
-      throw new Unsupported(`'${node.name}', which the focus types define differently`, node.span)
-    }
-    return this.navigate(focus, keys, this.state(node).result.types)
+    const keys = element.isChoice ? element.types.map(choice => choiceKey(node.name, choice)) : [node.name]
+    return this.navigate(focus, keys, node)
   }
 
-  /** Reads each item's element from the first of the JSON `keys` it holds, as values of these types. */
-  private navigate(focus: string, keys: readonly string[], types: readonly string[] | undefined): string {
-    const helper = types === undefined || this.kindsOf(types).includes('Decimal') ? 'decimals' : 'nav'
-    const [key, ...others] = keys
+  /**
+   * Reads each item's element from the first of the JSON `keys` it holds;
+   * `result` is the node whose value the read is. The interpreter reads a
+   * decimal with the text `parseFhirJson()` kept.
+   */
+  private navigate(focus: string, keys: readonly string[], result: AstNode): string {
+    const kinds = this.resultKinds(result)
+    const [key, ...others] = keys.map(name => JSON.stringify(name))
     return this.invoke(
-      helper,
+      kinds.includes('Decimal') || kinds.includes(undefined) ? 'decimals' : 'nav',
       focus,
-      JSON.stringify(key),
-      ...(others.length > 0 ? [this.unit.constant(JSON.stringify(others))] : [])
+      key as string,
+      ...(others.length > 0 ? [this.unit.constant(`[${others.join(', ')}]`)] : [])
     )
   }
 
@@ -418,21 +421,6 @@ class Compiler {
       return 'a primitive'
     }
     return this.unit.possible(types).some(isPrimitiveType) ? 'a value that may be a primitive' : undefined
-  }
-
-  /**
-   * Whether reading an element of a primitive gives something. The engine reads
-   * its `id` and `extension`, and a computed quantity's parts, and a kept
-   * decimal is an object in the compiled code. Any other primitive is a JSON
-   * string, number, or boolean, from which the engine and `nav` read nothing.
-   */
-  private readsPrimitive(types: readonly string[], name: string): boolean {
-    return (
-      name === 'id' ||
-      name === 'extension' ||
-      types.includes('System.Quantity') ||
-      this.kindsOf(types).includes('Decimal')
-    )
   }
 
   /**
@@ -494,37 +482,14 @@ class Compiler {
     if (parts === undefined || types === undefined) {
       return undefined
     }
-    let keys: string[] | undefined
-    for (const type of types) {
-      const element = model.getElement(type, left.name)
-      if (element === undefined || !element.isChoice) {
-        return undefined
-      }
-      const found = element.types
-        .filter(choice => typeMatches(model, model.resolveType(choice) ?? choice, parts, 'ofType'))
-        .map(choice => choiceKey(left.name, choice))
-      if (keys !== undefined && keys.join() !== found.join()) {
-        return undefined
-      }
-      keys = found
-    }
-    if (keys === undefined) {
+    const element = types.length === 1 ? model.getElement(types[0] as string, left.name) : undefined
+    if (element?.isChoice !== true) {
       return undefined
     }
-    return keys.length === 0 ? nothing(focus) : this.navigate(focus, keys, this.state(call).result.types)
-  }
-
-  /**
-   * Whether a type the focus may hold stores another element at one of the
-   * JSON `keys`: Questionnaire has an `effectivePeriod`, a key of Observation's
-   * `effective`. The engine reads nothing from it, and the key would.
-   */
-  private storesOther(types: readonly string[], name: string, keys: readonly string[]): boolean {
-    const { model, possible } = this.unit
-    return possible(types).some(type => {
-      const own = elementKeys(model, type, name)
-      return keys.some(key => !own.includes(key) && jsonElement(model, type, key) !== undefined)
-    })
+    const keys = element.types
+      .filter(choice => typeMatches(model, canonicalElementType(model, choice), parts, 'ofType'))
+      .map(choice => choiceKey(left.name, choice))
+    return keys.length === 0 ? nothing(focus) : this.navigate(focus, keys, call)
   }
 }
 
@@ -570,13 +535,10 @@ function choiceKey(name: string, type: string): string {
   return name + type.charAt(0).toUpperCase() + type.slice(1)
 }
 
-/** The JSON keys under which a type writes an element: one for each type of a choice, and none for an element it lacks. */
-function elementKeys(model: ModelProvider, type: string, name: string): string[] {
-  const element = model.getElement(type, name)
-  if (element === undefined) {
-    return []
-  }
-  return element.isChoice ? element.types.map(choice => choiceKey(name, choice)) : [name]
+/** An element type name as the analyzer's states carry it. */
+function canonicalElementType(model: ModelProvider, type: string): string {
+  /* v8 ignore next -- the model resolves every type its elements name */
+  return model.resolveType(type) ?? type
 }
 
 function describeKinds(kinds: readonly Kind[]): string {

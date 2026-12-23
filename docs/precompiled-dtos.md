@@ -178,11 +178,16 @@ compile. `ofType(string)` and `ofType(integer)` compile on a choice element,
 whose JSON key names the type. On another `string` or `integer` value they are
 refused: the engine does not keep a `code` or a `positiveInt` there.
 
-An element read from a mix of types is refused when its JSON key is another
-element of a type the data may hold. On a Library,
-`$this.combine(contained).effectivePeriod` is refused, because a contained
-Observation writes its `effective` under that key. Select the type first, as
-`contained.ofType(EvidenceVariable).effectivePeriod` does.
+An element is read from a value of one type. A build refuses `value.unit` on an
+Observation, whose `value` may be a Quantity, a string, or another type, and
+`$this.combine(contained).name`. Select the type first with `ofType()`, as in
+`value.ofType(Quantity).unit` and `$this.combine(contained).ofType(Patient).name`.
+In a build, `ofType()` selects from a mix right after a choice element, or among
+resources: write `value.ofType(Quantity).first()`, not
+`value.first().ofType(Quantity)`. For any other mix, read the element on each
+side: `name.period.combine(telecom.period)` in place of
+`name.combine(telecom).period`. A build also refuses any element of a primitive,
+such as `birthDate.value`.
 
 The engine also runs a column on another type of the same kind: a column of a
 `string` DTO on a `uri`, one of an `integer` DTO on a decimal, and either on
