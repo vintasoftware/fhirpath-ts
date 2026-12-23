@@ -171,10 +171,8 @@ const DECIMAL_EXPRESSIONS = [
   'component.value.ofType(SampledData).period',
   `extension('${SCORE_URL}').value.ofType(decimal)`,
   'extension.value',
-  // A decimal among other types: `value` is a decimal of a Quantity, a string of a primitive, and a choice of a component.
-  'value.value',
-  'component.value.value',
-  'referenceRange.low.combine(component).value',
+  // A decimal among the types of a choice element
+  'component.value',
   // Text
   'value.ofType(Quantity).value.toString()',
   'referenceRange.first().low.value.toString()',
@@ -565,8 +563,6 @@ const PATIENT_EXPRESSIONS = [
   'address[0].line = address[1].line',
   'name.given = name.family',
   'name.union(name).count()',
-  // An element only one of the focus types has
-  '(name | telecom).value',
   // More operators
   '-(1)',
   "'a' != 'b'",
@@ -621,7 +617,7 @@ const OBSERVATION_EXPRESSIONS = [
   'interpretation.where(coding.exists())',
   "status in ('final' | 'amended')",
   'subject.reference',
-  '(extension | component).value.ofType(string)',
+  'extension.value.ofType(string) | component.value.ofType(string)',
   'value.ofType(Patient)',
   // The build cannot compare the quantities of this union, and nothing here reads them.
   '(referenceRange.low | referenceRange.high).ofType(string)',
@@ -828,75 +824,82 @@ describe('precompiled columns give the engine result', () => {
   })
 })
 
-// A contained resource may be of any type, so an element the root has may hold
-// another type there: Medication's `code` is a CodeableConcept, and a
-// Location's `name` a string.
-describe('elements read from a root joined with its contained resources', () => {
-  const patient = {
-    resourceType: 'Patient',
-    id: 'patient',
-    active: true,
-    name: [{ family: 'Ames', given: ['Amy'] }],
-    contact: [{ name: { family: 'Kin' } }],
-    contained: [
-      { resourceType: 'Patient', name: [{ family: 'Zed', given: ['Zoe'] }] },
-      { resourceType: 'Location', name: 'Ward', status: 'active' },
-      { resourceType: 'Organization', name: 'Clinic', active: false, contact: [{ name: { family: 'Front desk' } }] },
-    ],
-  }
-  // Each value writes the element under a key of its own type: an Account's `subject` is not a choice.
-  const account = {
-    resourceType: 'Account',
-    subject: [{ reference: 'Patient/1' }],
-    contained: [
-      { resourceType: 'ActivityDefinition', subjectReference: { reference: 'Group/2' } },
-      { resourceType: 'ActivityDefinition', subjectCodeableConcept: { text: 'Adults' } },
-    ],
-  }
-  const claim = {
-    resourceType: 'Claim',
-    procedure: [{ date: '2026-01-01' }],
-    item: [{ sequence: 1 }],
-    contained: [
-      { resourceType: 'MedicinalProductAuthorization', procedure: { datePeriod: { start: '2026-02-02' } } },
-      { resourceType: 'MedicinalProductAuthorization', procedure: { dateDateTime: '2026-03-03' } },
-    ],
-  }
-  const observation = {
-    resourceType: 'Observation',
-    extension: [{ url: 'urn:x', valueAttachment: { title: 'Scan' } }],
-    component: [{ valueQuantity: { value: 1 } }],
-  }
-  it.each([
-    ['$this.combine(contained).name', patient],
-    ['$this.combine(contained).name.family', patient],
-    ['$this.combine(contained).name.given.first()', patient],
-    ['$this.combine(contained).active', patient],
-    ['$this.combine(contained).contact.name.family', patient],
-    ['$this.combine(contained).name.where(family.exists()).family', patient],
-    ['$this.combine(contained).subject', account],
-    ['$this.combine(contained).subject.reference', account],
-    ['$this.combine(contained).procedure.date', claim],
-    ['$this.combine(contained).item.sequence', claim],
-    ['(extension | component).value', observation],
-  ])('%s', (expression, resource) => {
-    const { engine, precompiled } = both(lib => {
-      class Row extends lib.r4.defineView(resource.resourceType as 'Patient') {
-        value = this.column(expression as string, { collection: true })
-      }
-      return { Row }
-    })
-    const expected = outcome(engine.Row, resource) as { value: unknown[] }
-    expect(expected.value.length).toBeGreaterThan(0)
-    expect(outcome(precompiled.Row, resource)).toEqual(expected)
-  })
-})
-
 /** The first refusal the compiler gives for one column. */
 function refusal(type: string, expression: string): string | undefined {
   const { Row } = single(type, expression)(ENGINE)
   return new DtoCompiler().compile(Row as DtoClass).unsupported[0]?.reason
 }
+
+// Types write different elements under one JSON key: `effectivePeriod` is an
+// element of Library and a type of an Observation's `effective`. So a build
+// reads an element from one type, which each narrowed expression here selects.
+describe('an element read from a value of more than one type', () => {
+  const quantity = { value: 80.5, unit: 'kg' }
+  const subjects: Record<string, object> = {
+    Patient: {
+      name: [{ family: 'Ames' }],
+      contained: [
+        { resourceType: 'Patient', name: [{ family: 'Zed' }] },
+        { resourceType: 'Location', name: 'Ward' },
+        { resourceType: 'Organization', name: 'Clinic' },
+      ],
+    },
+    Account: {
+      subject: [{ reference: 'Patient/1' }],
+      contained: [{ resourceType: 'ActivityDefinition', subjectReference: { reference: 'Group/2' } }],
+    },
+    Library: {
+      effectivePeriod: { start: '2026-01-05' },
+      contained: [{ resourceType: 'Observation', effectivePeriod: { start: '2026-02-05' } }],
+    },
+    Observation: {
+      valueQuantity: quantity,
+      extension: [{ url: 'urn:x', valueAttachment: { title: 'Scan' } }],
+      component: [{ valueString: 'sitting' }],
+    },
+  }
+  it.each([
+    ['Observation', 'unit', 'value.unit', 'value.ofType(Quantity).unit'],
+    ['Observation', 'value', 'value.value', 'value.ofType(Quantity).value'],
+    // ofType() has no name for a backbone element, so each side reads its own element.
+    ['Observation', 'value', '(extension | component).value', 'extension.value.combine(component.value)'],
+    [
+      'Observation',
+      'value',
+      '(extension | component).value.ofType(Attachment)',
+      'extension.value.ofType(Attachment).combine(component.value.ofType(string))',
+    ],
+    [
+      'Observation',
+      'value',
+      'value.ofType(Quantity).toQuantity().combine(extension).value',
+      'value.ofType(Quantity).toQuantity().value',
+    ],
+    ['Patient', 'name', '$this.combine(contained).name', '$this.combine(contained).ofType(Patient).name'],
+    [
+      'Account',
+      'subject',
+      '$this.combine(contained).subject',
+      'subject.combine(contained.ofType(ActivityDefinition).subject)',
+    ],
+    [
+      'Library',
+      'effectivePeriod',
+      '$this.combine(contained).effectivePeriod',
+      '$this.combine(contained).ofType(Library).effectivePeriod',
+    ],
+  ])('%s: %s in %s; %s compiles', (type, element, mixed, narrowed) => {
+    expect(refusal(type, mixed)).toBe(
+      `the compiler does not translate '${element}' read from a value of more than one type; ` +
+        'select one with ofType(), as value.ofType(Quantity).unit does'
+    )
+    const { engine, precompiled } = both(single(type, narrowed))
+    const subject = { resourceType: type, ...subjects[type] }
+    const expected = outcome(engine.Row, subject) as { value: unknown[] }
+    expect(expected.value.length).toBeGreaterThan(0)
+    expect(outcome(precompiled.Row, subject)).toEqual(expected)
+  })
+})
 
 describe('expressions the compiler refuses', () => {
   it.each([
@@ -969,58 +972,11 @@ describe('expressions the compiler refuses', () => {
     expect(refusal('Patient', expression)).toMatch(reason)
   })
 
-  it('ofType() on an element whose choice types differ between the focus types', () => {
-    expect(refusal('Observation', '(extension | component).value.ofType(Attachment)')).toMatch(
-      /ofType\(Attachment\) after a step that mixes its types/
-    )
-  })
-
   it('ofType() of a resource on a focus that may hold an element with its own resourceType', () => {
+    // An ExampleScenario's instance has an element named `resourceType`.
     expect(refusal('ExampleScenario', '(instance | contained).ofType(Patient).id')).toMatch(
       /ofType\(Patient\) on a focus only the data can tell apart$/
     )
-  })
-
-  // The JSON key alone does not say which element it holds: a property's
-  // `valueQuantity` is a key of an extension's `value`, a Questionnaire's
-  // `effectivePeriod` one of an Observation's `effective`, and an
-  // ExampleScenario's instance has an element named `resourceType`. A contained
-  // QuestionnaireResponse has a plain `source`, and a Consent a choice.
-  it.each([
-    [
-      'Consent',
-      '$this.combine(contained).source.ofType(Reference)',
-      /ofType\(Reference\) after a step that mixes its types/,
-    ],
-    // A contained Observation may write its `effective` as `effectivePeriod`, an element of Library.
-    [
-      'Library',
-      '$this.combine(contained).effectivePeriod',
-      /'effectivePeriod', which the focus types define differently/,
-    ],
-    [
-      'Device',
-      'extension.combine(property).value.ofType(Quantity)',
-      /'value', which the focus types define differently/,
-    ],
-    [
-      'Bundle',
-      'entry.resource.ofType(Observation).combine(entry.resource.ofType(Questionnaire)).effective',
-      /'effective', which the focus types define differently/,
-    ],
-    [
-      'ExampleScenario',
-      'instance.combine(contained).ofType(Patient)',
-      /ofType\(Patient\) on a focus only the data can tell apart/,
-    ],
-  ])('an element that another focus type stores under the same key: %s %s', (type, expression, reason) => {
-    expect(refusal(type, expression)).toMatch(reason)
-  })
-
-  // The model has no elements for a System.Quantity, whose `value` the engine reads.
-  it('an element of a computed quantity joined with another type', () => {
-    const expression = 'value.ofType(Quantity).toQuantity().combine(extension).value.ofType(Decimal)'
-    expect(refusal('Observation', expression)).toMatch(/'value' read from a primitive/)
   })
 
   // The engine compares Quantity and its specializations as quantities: units
@@ -1837,31 +1793,29 @@ describe('a from() subject takes the type of a root other than a resource', () =
     const { engine, precompiled } = both(lib => {
       const base = new lib.FhirPathEngine({ model: lib.r4Model })
       class ComponentDto extends base.defineDto('Observation.component') {
-        reportStatus = this.column('%resource.status')
-        statusOrUnknown = this.column("(%resource.status | 'unknown').first()")
+        reportStatus = this.column('%resource.ofType(Observation).status')
+        when = this.column('%resource.ofType(Observation).effective.ofType(dateTime)')
+        statusOrUnknown = this.column("(%resource.ofType(Observation).status | 'unknown').first()")
       }
       return { ComponentDto }
     })
     for (const { ComponentDto } of [engine, precompiled]) {
       expect(outcome(ComponentDto, { code: { text: 'Systolic' } })).toEqual({
         reportStatus: undefined,
+        when: undefined,
         statusOrUnknown: 'unknown',
       })
     }
   })
 
-  // `source` is a uri in the group and a choice in the ConceptMap, so its JSON keys differ.
-  it('reads an element that the DTO root and its owning resource store differently', () => {
-    const { engine, precompiled } = both(lib => {
-      const base = new lib.FhirPathEngine({ model: lib.r4Model })
-      class GroupDto extends base.defineDto('ConceptMap.group') {
-        origin = this.column('%resource.source')
-      }
-      return { GroupDto }
-    })
-    for (const { GroupDto } of [engine, precompiled]) {
-      expect(outcome(GroupDto, { source: 'urn:group', element: [] })).toEqual({ origin: 'urn:group' })
+  // `source` is a uri in the group and a choice in the ConceptMap, and `%resource` is typed as either.
+  it('refuses an element of %resource in a column on a backbone element', () => {
+    class GroupDto extends r4.defineDto('ConceptMap.group') {
+      origin = this.column('%resource.source')
     }
+    expect(new DtoCompiler().compile(GroupDto as DtoClass).unsupported.map(entry => entry.reason)).toEqual([
+      expect.stringContaining("'source' read from a value of more than one type; select one with ofType()"),
+    ])
   })
 })
 
@@ -1870,23 +1824,6 @@ const dependent = (name: string, cause: string): string =>
   `the compiler does not translate '${name}()': a build compiles a call only to a column that does not depend on its caller, but ${cause}`
 
 describe('%resource in a DTO column on a backbone element', () => {
-  it('compiles ofType() on an element that only the resource has', () => {
-    const { engine, precompiled } = both(lib => {
-      const base = new lib.FhirPathEngine({ model: lib.r4Model })
-      class ComponentDto extends base.defineDto('Observation.component') {
-        when = this.column('%resource.effective.ofType(dateTime)')
-        reportStatus = this.column('%resource.ofType(Observation).status')
-      }
-      return { ComponentDto }
-    })
-    for (const { ComponentDto } of [engine, precompiled]) {
-      expect(outcome(ComponentDto, { code: { text: 'Systolic' } })).toEqual({
-        when: undefined,
-        reportStatus: undefined,
-      })
-    }
-  })
-
   it('compiles ofType() of a resource on elements joined with resources', () => {
     const { engine, precompiled } = both(lib => {
       class Row extends new lib.FhirPathEngine({ model: lib.r4Model }).defineView('Observation') {
@@ -1906,7 +1843,7 @@ describe('%resource in a DTO column on a backbone element', () => {
   it('refuses a call to a column that reads %resource, where the engine reads the resource around the element', () => {
     const base = new FhirPathEngine({ model: r4Model })
     class ComponentDto extends base.defineDto('Observation.component') {
-      reportStatus = this.column('%resource.status')
+      reportStatus = this.column('%resource.ofType(Observation).status')
     }
     class Row extends base.register(ComponentDto).defineView('Observation') {
       status = this.column('component.first().reportStatus()')

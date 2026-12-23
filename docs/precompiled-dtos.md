@@ -178,11 +178,13 @@ compile. `ofType(string)` and `ofType(integer)` compile on a choice element,
 whose JSON key names the type. On another `string` or `integer` value they are
 refused: the engine does not keep a `code` or a `positiveInt` there.
 
-An element read from a mix of types is refused when its JSON key is another
-element of a type the data may hold. On a Library,
-`$this.combine(contained).effectivePeriod` is refused, because a contained
-Observation writes its `effective` under that key. Select the type first, as
-`contained.ofType(EvidenceVariable).effectivePeriod` does.
+An element is read from a value of one type. A build refuses `value.unit` on an
+Observation, whose `value` may be a Quantity, a string, or another type, and
+`$this.combine(contained).name`. Select the type first with `ofType()`, as in
+`value.ofType(Quantity).unit` and `contained.ofType(Patient).name`. `ofType()`
+has no name for a backbone element such as `Observation.component`, so read the
+element on each side instead: `extension.value.combine(component.value)` in
+place of `(extension | component).value`.
 
 The engine also runs a column on another type of the same kind: a column of a
 `string` DTO on a `uri`, one of an `integer` DTO on a decimal, and either on
@@ -224,9 +226,11 @@ reads such a value in a called column. Give it another name. A constant may be
 set in the engine's `env`, which every class of that engine reads.
 
 In a DTO on a backbone element, such as `Observation.component`, `%resource` is
-the component in `from()`. A build refuses what the component and the
-Observation would read differently, such as `%resource.tag()` for a column of an
-`Observation` DTO. Write `%resource.ofType(Observation).tag()`.
+the component in `from()`, and the checker types it as either of the two. A build
+refuses an element of it, such as `%resource.status`, and a call that needs an
+Observation, such as `%resource.tag()` for a column of an `Observation` DTO.
+Write `%resource.ofType(Observation).status` and
+`%resource.ofType(Observation).tag()`.
 
 The engine throws at a call to a column that is already running. So a build
 refuses a call to a column that calls itself, directly or through other columns,
