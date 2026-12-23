@@ -626,6 +626,10 @@ const PATIENT_EXPRESSIONS = [
   'name.skip(-1).count()',
   'deceased.ofType(Patient)',
   'name.first().iif(true, 1)',
+  // A variable bound before a step that does not read the items
+  "name.defineVariable('n').ofType(Address).combine(%n.family)",
+  "name.defineVariable('n').$this.select(%n.family)",
+  "name.select(defineVariable('n').$index.combine(%n.family))",
   "name.select(defineVariable('u', use).select(%u))",
   '%nothing',
   '%none',
@@ -666,6 +670,8 @@ const OBSERVATION_EXPRESSIONS = [
   'subject.reference',
   '(extension | component).value.ofType(string)',
   'value.ofType(Patient)',
+  // The build cannot compare the quantities of this union, and nothing here reads them.
+  '(referenceRange.low | referenceRange.high).ofType(string)',
 ]
 
 describe('precompiled columns give the engine result', () => {
@@ -812,6 +818,21 @@ describe('precompiled columns give the engine result', () => {
   // host function returns. Both sides throw the same error class and message.
   it.each([
     'name.single().family',
+    // The types prove these results without the items, and single() still runs.
+    'name.family.single().ofType(integer)',
+    'name.family.single().ofType(integer).exists()',
+    'name.family.single().ofType(integer).id',
+    'name.single().ofType(Address).city',
+    'name.single().period.ofType(string)',
+    'extension.single().value.ofType(Patient)',
+    'name.family.single().$this',
+    'name.select(given.single().$index)',
+    // A filter after single() reads its items, or drops them all.
+    'name.single().where(false)',
+    'name.single().where(false).ofType(Address)',
+    'name.single().first()',
+    'name.single().first().ofType(Address)',
+    'name.single().take(0)',
     'name.where(given).family',
     'name.given.take(telecom.rank)',
     'name.family.shout().lower()',

@@ -255,6 +255,20 @@ class Compiler {
     return items(value, node.span)
   }
 
+  /** The value for a rule that does not read its items. A union that only `first()` can read still runs. */
+  private run(value: Value, node: AstNode): string {
+    return value.first ?? this.items(value, node)
+  }
+
+  /**
+   * An empty collection that the types prove, whatever the focus holds. The
+   * focus still runs, because it may throw, as `single()` does, or bind a
+   * `defineVariable()` name.
+   */
+  private nothing(focus: Value, node: AstNode): Value {
+    return { items: `${this.run(focus, node)}.slice(0, 0)` }
+  }
+
   private tri(value: Value, node: AstNode): string {
     if (value.bool !== undefined) {
       return value.bool
@@ -315,7 +329,10 @@ class Compiler {
             this.compile(right, this.identifier(element, before), frame, scope)
           )
         }
-        return this.compile(right, this.compile(left, focus, frame, scope), frame, scope)
+        const input = this.compile(left, focus, frame, scope)
+        const value = this.compile(right, input, frame, scope)
+        // `$this` and `$index` do not read what is before the dot, which still runs.
+        return right.kind === 'special' ? { items: `(${this.run(input, left)}, ${this.items(value, right)})` } : value
       }
       case 'indexer': {
         if (node.index.kind !== 'number' || node.index.isDecimal || node.index.isLong === true) {
@@ -369,7 +386,7 @@ class Compiler {
       throw new Unsupported(`'${node.name}' read from a value whose type is unknown`, node.span)
     }
     if (types.length === 0) {
-      return { items: '[]' }
+      return this.nothing(focus, node)
     }
     if (types.every(type => type === 'System.Quantity')) {
       if (node.name === 'value') {
@@ -841,7 +858,7 @@ class Compiler {
       return focus
     }
     if (matching.length === 0) {
-      return { items: '[]' }
+      return this.nothing(focus, node)
     }
     // `resourceType` in JSON tells a resource from any other value, except from one
     // with an element of that name: R4's `ExampleScenario.instance`.
@@ -905,7 +922,7 @@ class Compiler {
     if (keys === undefined || this.storesOther(types, left.name, keys)) {
       return undefined
     }
-    return keys.length === 0 ? { items: '[]' } : { items: this.read(focus, keys, decimal, left, call) }
+    return keys.length === 0 ? this.nothing(focus, left) : { items: this.read(focus, keys, decimal, left, call) }
   }
 
   /**

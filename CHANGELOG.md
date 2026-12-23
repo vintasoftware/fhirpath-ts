@@ -305,6 +305,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   ([#174](https://github.com/vintasoftware/fhirpath-ts/issues/174)). A
   precompiled build compiles the call too. A function that does call itself,
   directly or through others, still throws.
+- A precompiled column throws where the engine does when the step that throws
+  comes before an `ofType()` that no item can match, or before `.$this` or
+  `.$index`. On a Patient with two family names,
+  `name.family.single().ofType(integer)` returned empty.
 - `analyzeDto()`, `fhirpath-check`, the other analyzer entry points, and strict
   evaluation report a call to an expression-defined function or DTO column that
   always calls itself, with the new code `recursive-call`
