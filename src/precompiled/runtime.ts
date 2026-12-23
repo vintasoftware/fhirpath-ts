@@ -8,6 +8,7 @@
  */
 import { isBundle, toSubjects } from '../api/bundle.ts'
 import { columnShaper, type PathColumn, type RowPosition } from '../api/column-shape.ts'
+import { builtInConstant } from '../engine/built-in-constants.ts'
 import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
 import { isTypedValue } from '../fhir/element-origin.ts'
 import { copyEnv } from '../values/json-numbers.ts'
@@ -112,7 +113,7 @@ function asCollection(value: unknown): unknown[] {
   return Array.isArray(value) ? value.flatMap(asCollection) : [value]
 }
 
-/** Environment variables a precompiled projection cannot replace per call. */
+/** Environment variables a precompiled projection cannot replace per call, besides the built-in constants. */
 const RESERVED_CALL_ENV: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
 
 /**
@@ -124,7 +125,7 @@ function collections(env: Record<string, unknown>, isCallEnv = false): Record<st
   const out: Record<string, unknown[]> = {}
   for (const [name, value] of Object.entries(env)) {
     const bare = bareName(name)
-    if (isCallEnv && RESERVED_CALL_ENV.has(bare)) {
+    if (isCallEnv && (RESERVED_CALL_ENV.has(bare) || builtInConstant(bare) !== undefined)) {
       throw new FhirPathTypeError(`The env value %${bare} cannot be overridden on a precompiled class`)
     }
     const items = asCollection(value)

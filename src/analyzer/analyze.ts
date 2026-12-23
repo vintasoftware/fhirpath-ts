@@ -1,5 +1,6 @@
 import '../functions/install.ts'
 
+import { builtInConstant } from '../engine/built-in-constants.ts'
 import {
   COLUMN_FUNCTIONS,
   COLUMN_NAMES,
@@ -793,15 +794,10 @@ class Analyzer {
       case 'resource':
       case 'rootResource':
         return this.resourceState(node.name)
-      case 'ucum':
-      case 'sct':
-      case 'loinc':
-        return singleState(['System.String'])
       default:
         break
     }
-    // FHIR-defined families expand to HL7 urls: %`vs-[name]`, %`ext-[name]`.
-    if (node.name.startsWith('vs-') || node.name.startsWith('ext-')) {
+    if (builtInConstant(node.name) !== undefined) {
       return singleState(['System.String'])
     }
     // A dynamically-named defineVariable() earlier in the chain may have bound
