@@ -294,6 +294,17 @@ caller's `vars` or `defineVariable()` would otherwise hide the DTO's own env
 value that the column's type was inferred from, and give one declaration two
 answers. Engine-level expression functions keep seeing the caller's variables.
 
+The `env` a function body lays over its caller's (`bodyContext`) is an
+environment, not a variable. The analyzer keeps it in `bodyEnv`, apart from the
+defineVariable() scope, so a column called from that body still reads it while
+its own scope starts empty.
+
+`src/api/dto-called-column-names.test.ts` holds these rules as a table: each
+kind of name against each way a column runs, compared with the runtime, strict
+evaluation, `analyzeDto`, `analyzeExpression`, and the CLI's source pass. When
+a binding rule changes, add a kind or a route there. A skipped cell names the
+question the documentation leaves open.
+
 ## Instance selectors
 
 `resolveInstanceType` and `acceptingElementType` in
@@ -355,6 +366,29 @@ free of backtracking over whitespace (the `\k<space>` step): indented JSON
 puts runs of spaces after every delimiter. The property test in
 `src/api/parse-fhir-json.test.ts` checks this, and fails when any branch of the
 pattern is removed; keep that true when changing the pattern.
+
+## Equality of complex values
+
+`src/values/json-equality.ts` holds the walk that `=` (`jsonEquals`) and `~`
+(`deepEquivalent` in `src/engine/operators/equality.ts`) make over a complex
+value: `sameChildren` for an object's child elements, `sameItems` for an
+array, `sameSidecars` for the `_field` siblings. Keep both operators on those
+functions, so they cannot disagree on which properties are children.
+`jsonEqualityKey` gives equal values one key, because `EqualityIndex`
+deduplicates by it; a rule added to `jsonEquals` goes into the key too.
+
+Input and `env` values are built by host code, which can hold what JSON
+cannot. A property that holds `undefined` is no child, as `getProperty` reads
+it, and a hole in an array is an `undefined` item. Compare an object's keys as
+a set and an array by index: `Object.keys(a).every(...)` and `a.every(...)`
+read only what the left side holds, so the answer depends on the side.
+
+`src/engine/operators/equality-properties.test.ts` holds the laws: one answer
+from either side, a value equal to its other spellings, `|` keeping one item
+exactly when `=` is true, collection `~` against the pairings of its items, and
+`toString()` round trips. When an equality rule changes, add a literal to its
+`ITEMS` or a spelling to `respelled`. Keep the 1,000 runs of the `jsonEquals`
+laws: at 100, one run in three misses a comparison that skips array holes.
 
 ## Typed element contexts
 
@@ -785,6 +819,16 @@ engine is in the output.
 - `src/precompile/precompile.test.ts` declares each class on the engine and on
   the runtime and compares the rows. Add every new compiler rule to its corpus,
   and every refusal to its refusal table.
+- `src/precompile/differential-fuzz.test.ts` generates classes and resources
+  (`src/testing/precompile`) and holds the compiler to "refused, or equal to
+  the engine", errors included. Add a new expression shape to `Writer.step`
+  and the data it reads to `resources.ts`. A class the compiler refuses
+  passes, so each property also fails when too few classes compile. A run in
+  CI is 700 programs, which misses a rare case: after changing `host()`, a
+  coverage check, or a decimal or Quantity rule, run it once with `numRuns` at
+  10,000 or more.
+- A step whose types prove it keeps nothing still runs its focus, which can
+  throw (`Compiler.none`).
 
 ## Evaluation caches
 
