@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { FhirPathEngine } from '../api/engine.ts'
 import { parseFhirJson } from '../api/parse-fhir-json.ts'
@@ -6,143 +6,147 @@ import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
 import { r4Model } from '../r4/index.ts'
 import { Decimal } from '../values/decimal.ts'
 import * as helpers from './helpers.ts'
-import { convertsToQuantity, plainQuantity, toQuantity } from './quantity.ts'
+import { convertsToQuantity, toQuantity } from './quantity.ts'
+
+const kept = (text: string): unknown => helpers.decimals([parseFhirJson(`{ "value": ${text} }`)], 'value')[0]
+const of =
+  (...items: unknown[]) =>
+  (): helpers.Items =>
+    items
 
 // `src/precompile/precompile.test.ts` compares compiled columns with the engine
 // on data that follows the model. These cases are the ones such data does not
 // reach: values of another JSON type, which a host function or a malformed
-// resource can supply.
+// resource can supply, and which argument a helper runs.
 describe('precompiled helpers', () => {
   it('navigate only objects', () => {
     expect(helpers.nav(['text', 1, null, { a: 1 }, { a: [2, null, 3] }], 'a')).toEqual([1, 2, 3])
     expect(
-      helpers.choice(
-        ['text', null, { valueString: 'a' }, { valueInteger: 2, valueString: null }],
-        ['valueString', 'valueInteger']
-      )
+      helpers.nav(['text', null, { valueString: 'a' }, { valueInteger: 2, valueString: null }, {}], 'valueString', [
+        'valueBoolean',
+        'valueInteger',
+      ])
     ).toEqual(['a', 2])
     expect(
       helpers.ofResourceType([null, 'text', { resourceType: 'Patient' }, { resourceType: 'Group' }], 'Patient')
     ).toEqual([{ resourceType: 'Patient' }])
     expect(
-      helpers.extension([null, { extension: 'text' }, { extension: [null, { url: 'u' }, { url: 'v' }] }], ['u'])
+      helpers.extension([null, { extension: 'text' }, { extension: [null, { url: 'u' }, { url: 'v' }] }], of('u'))
     ).toEqual([{ url: 'u' }])
   })
 
-  it('read one non-Boolean item as true', () => {
-    expect(helpers.truthOf(false)).toBe(false)
-    expect(helpers.truthOf(0)).toBe(true)
-    expect(helpers.truth([])).toBeUndefined()
-    expect(helpers.truth(['text'])).toBe(true)
-    expect(() => helpers.truth([true, false])).toThrow(FhirPathRuntimeError)
-  })
-
-  it('keep three-valued logic for an empty operand', () => {
-    expect(helpers.xor(undefined, () => true)).toBeUndefined()
-    expect(helpers.xor(true, () => undefined)).toBeUndefined()
-    expect(helpers.xor(true, () => false)).toBe(true)
-    expect(helpers.le([], [1])).toBeUndefined()
-    expect(helpers.ge([1], [])).toBeUndefined()
-    expect(helpers.le([1], [1])).toBe(true)
-    expect(helpers.ge([1], [2])).toBe(false)
-  })
-
-  it('compare complex values by their elements, in order', () => {
-    expect(helpers.deepEqualAll([{ a: [1, 2] }], [{ a: [1, 2] }])).toBe(true)
-    expect(helpers.deepEqualAll([{ a: [1, 2] }], [{ a: [1] }])).toBe(false)
-    expect(helpers.deepEqualAll([{ a: [1, 2] }], [{ a: 1 }])).toBe(false)
-    expect(helpers.deepEqualAll([{ a: 1 }], [{ a: [1] }])).toBe(false)
-    // A primitive's id and extension are child elements, in its `_field` sibling; none equals an absent sibling.
-    expect(helpers.deepEqualAll([{ a: 1, _a: { id: 'x' } }], [{ a: 1 }])).toBe(false)
-    expect(helpers.deepEqualAll([{ a: 1, _a: { id: 'x' } }], [{ a: 1, _a: { id: 'x' } }])).toBe(true)
-    expect(helpers.deepEqualAll([{ a: [1, 2], _a: [null, { id: 'x' }] }], [{ a: [1, 2] }])).toBe(false)
-    expect(helpers.deepEqualAll([{ a: [1, 2], _a: [null, null] }], [{ a: [1, 2] }])).toBe(true)
-    expect(helpers.deepEqualAll([{ a: 1, _a: {} }], [{ a: 1 }])).toBe(true)
-    expect(helpers.deepEqualAll([{ a: 1 }], [{ a: 1 }, { a: 1 }])).toBe(false)
-    expect(helpers.deepEqualAll([], [{ a: 1 }])).toBeUndefined()
-    expect(helpers.equal(['a', 'b'], ['a'])).toBe(false)
-    expect(helpers.isIn([{ a: 1 }], [{ a: 2 }, { a: 1 }])).toBe(true)
-    expect(helpers.isIn([{ a: 1 }], [{ a: 2 }])).toBe(false)
-  })
-
-  it('name the function or operator that got a value of another type', () => {
-    expect(() => helpers.concat([1], ['a'])).toThrow(new FhirPathTypeError("Operator '&' expects strings"))
-    expect(() => helpers.plus(['a'], [true])).toThrow(new FhirPathTypeError("Operator '+' expects strings"))
-    expect(() => helpers.onString('lower', [1], value => value)).toThrow(
-      new FhirPathTypeError('lower() expects a String input')
+  it('read one non-Boolean item as true, and refuse several', () => {
+    const FALSE_FIRST = [false, 1, 2]
+    expect(helpers.not([false])).toEqual([true])
+    expect(helpers.not(['a'])).toEqual([false])
+    expect(helpers.not([])).toEqual([])
+    expect(helpers.criteria([])).toEqual([false])
+    expect(helpers.criteria([1])).toEqual([true])
+    expect(() => helpers.not(FALSE_FIRST)).toThrow(
+      new FhirPathRuntimeError('Expected a collection with at most one item, but found 3')
     )
-    expect(() =>
-      helpers.onStrings(
-        'startsWith',
-        ['a'],
-        () => [1],
-        () => true
-      )
-    ).toThrow(new FhirPathTypeError('startsWith() expects a String argument'))
-    expect(
-      helpers.onStrings(
-        'startsWith',
-        ['a'],
-        () => [],
-        () => true
-      )
-    ).toEqual([])
+  })
+
+  it.each([
+    ['and', [false], [false]],
+    ['or', [true], [true]],
+    ['implies', [false], [true]],
+    ['xor', [], []],
+  ] as const)('%s does not run a right operand that the left one decides', (operator, left, result) => {
+    const right = vi.fn(of(true))
+    expect(helpers[operator](left, right)).toEqual(result)
+    expect(right).not.toHaveBeenCalled()
+  })
+
+  it('run each argument once, and none that the input leaves unread', () => {
+    const argument = vi.fn(of('a'))
+    expect(helpers.startsWith([], argument)).toEqual([])
+    expect(helpers.join([], argument)).toEqual([])
+    expect(helpers.substring([], argument)).toEqual([])
+    expect(helpers.substring(['abc'], of(5), argument)).toEqual([])
+    expect(argument).not.toHaveBeenCalled()
+    expect(helpers.startsWith(['ab'], argument)).toEqual([true])
+    expect(helpers.has(['a', 'b'], argument)).toEqual([true])
+    expect(argument).toHaveBeenCalledTimes(2)
+  })
+
+  it('compare values of different JSON types', () => {
+    expect(helpers.equal(['1'], of(1))).toEqual([false])
+    expect(helpers.equal([{ a: 1 }], of('a'))).toEqual([false])
+    expect(helpers.notEqual([true], of('true'))).toEqual([true])
+    expect(helpers.equal([], of(1))).toEqual([])
+    expect(helpers.equal([1, 2], of(1))).toEqual([false])
+    expect(helpers.isIn(['a'], of({ a: 1 }, 'a'))).toEqual([true])
+    expect(helpers.isIn(['a'], of())).toEqual([false])
+    expect(helpers.isIn([], of('a'))).toEqual([])
+    expect(() => helpers.isIn(['a', 'b'], of('a'))).toThrow(
+      new FhirPathRuntimeError("The left operand of 'in' must have at most one item")
+    )
+    expect(helpers.distinct(['a', { b: 1 }, 1, 'a', { b: 1 }, 1, '1', true])).toEqual(['a', { b: 1 }, 1, '1', true])
+  })
+
+  it('refuse a value that is not a String or an Integer', () => {
+    expect(() => helpers.concat([1], of('a'))).toThrow(new FhirPathTypeError("Operator '&' expects strings"))
+    expect(() => helpers.plus(['a'], of(true))).toThrow(new FhirPathTypeError("Operator '+' expects strings"))
+    expect(() => helpers.lower([1])).toThrow(new FhirPathTypeError('lower() expects a String input'))
+    expect(() => helpers.endsWith(['a'], of(1))).toThrow(new FhirPathTypeError('endsWith() expects a String argument'))
     expect(() => helpers.join(['a', 1])).toThrow(new FhirPathTypeError('join() expects a collection of strings'))
-    expect(helpers.join(['a', 'b'], () => [])).toEqual(['ab'])
-    expect(() => helpers.skip(['a'], ['1'])).toThrow(
+    expect(() => helpers.skip(['a'], of('1'))).toThrow(
       new FhirPathRuntimeError('Expected a value of type System.Integer')
     )
-    expect(() => helpers.extension([{}], [1])).toThrow(
+    expect(() => helpers.extension([{}], of(1))).toThrow(
       new FhirPathTypeError('extension() expects a String url argument')
     )
-    expect(() =>
-      helpers.iif(
-        [1, 2],
-        () => true,
-        () => []
-      )
-    ).toThrow(new FhirPathRuntimeError('iif() expects a collection with at most one item as input'))
-    expect(() => helpers.only([1, 2])).toThrow(new FhirPathRuntimeError('single() expects at most one item, found 2'))
-    expect(helpers.only([1])).toEqual([1])
+    expect(() => helpers.combine(['a'], of('b'), of('yes'))).toThrow(
+      new FhirPathTypeError('combine() expects a Boolean argument')
+    )
+    expect(() => helpers.iif([1, 2], of(true), of())).toThrow(
+      new FhirPathRuntimeError('iif() expects a collection with at most one item as input')
+    )
+    expect(() => helpers.single([1, 2])).toThrow(new FhirPathRuntimeError('single() expects at most one item, found 2'))
   })
 
-  it('read an empty count as the engine does', () => {
-    expect(helpers.skip(['a', 'b'], [])).toEqual([])
-    expect(helpers.take(['a', 'b'], [])).toEqual([])
-    expect(helpers.skip(['a', 'b'], [0])).toEqual(['a', 'b'])
-    expect(helpers.substring(['abc'], () => [])).toEqual([])
-    expect(
-      helpers.substring(
-        ['abc'],
-        () => [1],
-        () => []
-      )
-    ).toEqual(['bc'])
-    expect(
-      helpers.substring(
-        ['abc'],
-        () => [1],
-        () => [-2]
-      )
-    ).toEqual([''])
+  it('read an empty argument as the engine does', () => {
+    expect(helpers.skip(['a', 'b'], of())).toEqual([])
+    expect(helpers.take(['a', 'b'], of())).toEqual([])
+    expect(helpers.at(['a', 'b'], of())).toEqual([])
+    expect(helpers.at(['a', 'b'], of(-1))).toEqual([])
+    expect(helpers.skip(['a', 'b'], of(-1))).toEqual(['a', 'b'])
+    expect(helpers.take(['a', 'b'], of(-1))).toEqual([])
+    expect(helpers.join(['a', 'b'], of())).toEqual(['ab'])
+    expect(helpers.substring(['abc'], of())).toEqual([])
+    expect(helpers.substring(['abc'], of(1), of())).toEqual(['bc'])
+    expect(helpers.substring(['abc'], of(1), of(-2))).toEqual([''])
   })
 
   it('read a decimal element that holds another JSON type as it is', () => {
-    const kept = parseFhirJson('{ "value": 1.50, "list": [2.0, null, "text"] }') as object
-    const [decimal, ...none] = helpers.decimals([kept], 'value')
+    const source = parseFhirJson('{ "value": 1.50, "list": [2.0, null, "text"] }') as object
+    const [decimal, ...none] = helpers.decimals([source], 'value')
     expect(none).toEqual([])
     expect(String(decimal)).toBe('1.50')
-    expect(helpers.decimals(['text', null, kept, { value: 'text' }, { value: -0 }], 'value')).toEqual([
+    expect(helpers.decimals(['text', null, source, { value: 'text' }, { value: -0 }], 'value')).toEqual([
       decimal,
       'text',
       0,
     ])
-    expect(helpers.decimals([kept], 'list').map(String)).toEqual(['2.0', 'text'])
+    expect(helpers.decimals([source], 'list').map(String)).toEqual(['2.0', 'text'])
     // A string never equals a decimal, and the two order as JavaScript orders them.
-    expect(helpers.sameDecimal('1.50', decimal)).toBe(false)
-    expect(helpers.orderDecimal('1', decimal)).toBe(-1)
-    expect(helpers.orderDecimal(2, decimal)).toBe(1)
-    expect(helpers.numbers([decimal, 'text', 2])).toEqual([1.5, 'text', 2])
+    expect(helpers.equal(['1.50'], of(decimal))).toEqual([false])
+    expect(helpers.equal([decimal], of('1.50'))).toEqual([false])
+    expect(helpers.lt(['1'], of(decimal))).toEqual([true])
+    expect(helpers.gt([2], of(decimal))).toEqual([true])
+  })
+
+  it('give rows and native functions plain values, in an array of their own', () => {
+    const items = [kept('1.50'), 'text', 2, { value: 3 }]
+    expect(helpers.plain(items)).toEqual([1.5, 'text', 2, { value: 3 }])
+    expect(helpers.plain(['a'])).not.toBe(helpers.plain(['a']))
+    const fn = vi.fn((..._collections: unknown[][]): unknown => [null, ['x', undefined], 1])
+    expect(helpers.native({ fn }, 0, items, of(kept('2.0')))).toEqual(['x', 1])
+    expect(fn).toHaveBeenCalledWith([1.5, 'text', 2, { value: 3 }], [2])
+    const overloads = [{ fn: () => 'first' }, { fn: () => 'second' }]
+    expect(helpers.native({ overloads }, 1, ['a'])).toEqual(['second'])
+    expect(helpers.native({ overloads }, 1, [])).toEqual(['first'])
   })
 
   // A JSON number prints without an exponent, as the engine's Decimal does.
@@ -154,26 +158,24 @@ describe('precompiled helpers', () => {
       resourceType: 'Observation',
       valueQuantity: { value },
     } as never)
-    expect(helpers.text([value])).toEqual(expected)
+    expect(helpers.toString([value])).toEqual(expected)
   })
 
-  it('converts quantities and primitives in toQuantity(), convertsToQuantity(), and plainQuantity()', () => {
-    const fromNumber = toQuantity([5])
-    expect(plainQuantity(fromNumber)).toEqual([{ value: 5, unit: '1' }])
-    expect(plainQuantity(toQuantity([Decimal.fromString('2.50')!]))).toEqual([{ value: 2.5, unit: '1' }])
-    expect(plainQuantity(toQuantity([true]))).toEqual([{ value: 1, unit: '1' }])
-    expect(plainQuantity(toQuantity([false]))).toEqual([{ value: 0, unit: '1' }])
-    expect(plainQuantity(toQuantity(["5 'mg'"]))).toEqual([{ value: 5, unit: 'mg' }])
-    expect(plainQuantity(toQuantity(toQuantity(["2 'kg'"]), () => ['g']))).toEqual([{ value: 2000, unit: 'g' }])
+  it('converts quantities and primitives in toQuantity() and convertsToQuantity()', () => {
+    const { plain } = helpers
+    expect(plain(toQuantity([5]))).toEqual([{ value: 5, unit: '1' }])
+    expect(plain(toQuantity([Decimal.fromString('2.50')!]))).toEqual([{ value: 2.5, unit: '1' }])
+    expect(plain(toQuantity([true]))).toEqual([{ value: 1, unit: '1' }])
+    expect(plain(toQuantity([false]))).toEqual([{ value: 0, unit: '1' }])
+    expect(plain(toQuantity(["5 'mg'"]))).toEqual([{ value: 5, unit: 'mg' }])
+    expect(plain(toQuantity(toQuantity(["2 'kg'"]), of('g')))).toEqual([{ value: 2000, unit: 'g' }])
     expect(toQuantity([])).toEqual([])
-    expect(toQuantity([null])).toEqual([])
     expect(toQuantity(['not a quantity'])).toEqual([])
     expect(toQuantity([Number.NaN])).toEqual([])
     expect(convertsToQuantity([])).toEqual([])
-    expect(convertsToQuantity(["5 'kg'"], () => ['g'])).toEqual([true])
-    expect(convertsToQuantity(["5 'kg'"], () => ['m'])).toEqual([false])
-    expect(plainQuantity(['unchanged'])).toEqual(['unchanged'])
+    expect(convertsToQuantity(["5 'kg'"], of('g'))).toEqual([true])
+    expect(convertsToQuantity(["5 'kg'"], of('m'))).toEqual([false])
     expect(() => toQuantity([1, 2])).toThrow(FhirPathRuntimeError)
-    expect(() => toQuantity(["5 'kg'"], () => [1])).toThrow(FhirPathTypeError)
+    expect(() => toQuantity(["5 'kg'"], of(1))).toThrow(FhirPathTypeError)
   })
 })

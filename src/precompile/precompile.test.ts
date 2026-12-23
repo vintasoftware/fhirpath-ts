@@ -129,14 +129,14 @@ const MEASURED = `{
 /**
  * Numbers at the edges of a double: negative zero, underflow, exponents, and
  * more digits than it holds. The interpreter holds a decimal as a `Decimal`,
- * which has no negative zero, and an integer as the number.
+ * which has no negative zero.
  */
 const EXTREME = `{
   "resourceType": "Observation",
   "id": "extreme",
   "status": "final",
   "code": { "text": "Edges" },
-  "extension": [{ "url": "${SCORE_URL}", "valueDecimal": -0.0 }, { "url": "${SCORE_URL}", "valueInteger": -0 }],
+  "extension": [{ "url": "${SCORE_URL}", "valueDecimal": -0.0 }, { "url": "${SCORE_URL}", "valueInteger": 0 }],
   "valueQuantity": { "value": -0.0 },
   "referenceRange": [{ "low": { "value": -0 }, "high": { "value": 1e-400 } }],
   "component": [
@@ -145,7 +145,7 @@ const EXTREME = `{
     { "code": { "text": "underflow" }, "valueQuantity": { "value": 1e-400 } },
     { "code": { "text": "long" }, "valueQuantity": { "value": 12345678901234567890.123456789 } },
     { "code": { "text": "long, last digit" }, "valueQuantity": { "value": 12345678901234567890.123456788 } },
-    { "code": { "text": "integer" }, "valueInteger": -0 },
+    { "code": { "text": "integer" }, "valueInteger": 0 },
     { "code": { "text": "string" }, "valueString": "0" },
     { "code": { "text": "sampled" }, "valueSampledData": { "origin": { "value": 1E+2 }, "period": 1e2, "dimensions": 1 } }
   ]
@@ -567,6 +567,37 @@ const PATIENT_EXPRESSIONS = [
   'name.union(name).count()',
   // An element only one of the focus types has
   '(name | telecom).value',
+  // An index and a count are any Integer, and may be empty
+  'name[telecom.count()].given',
+  'name[{}]',
+  'name[%rowIndex].given[1]',
+  'name.skip({})',
+  'name.take({})',
+  // An operand that is always empty
+  '{} < 1',
+  "{} + 'a'",
+  "'a' + {}",
+  '{} = 1',
+  "{} in ('a' | 'b')",
+  'name.given contains {}',
+  // combine() with its preserveOrder argument, which must be a Boolean
+  'name.given.combine(name.family, true)',
+  'name.given.combine(name.family, {})',
+  'name.given.combine(name.family, name.exists().combine(true))',
+  // Values of several types that are all compared by their JSON
+  "mixed() = 'a'",
+  "mixed() | 'a' | 1",
+  'mixed().distinct()',
+  'mixed().combine(address).distinct().count()',
+  'address contains 1',
+  // A native function gets a Long as it is and a computed Quantity as a row holds it
+  'long().size()',
+  'long().given()',
+  'gender.given(long())',
+  'amount().size()',
+  "'5 \\'kg\\''.toQuantity().anything()",
+  "'5 \\'kg\\''.toQuantity('g').anything()",
+  "gender.given('5'.toQuantity())",
   // More operators
   '-(1)',
   "'a' != 'b'",
@@ -623,8 +654,6 @@ const OBSERVATION_EXPRESSIONS = [
   'subject.reference',
   '(extension | component).value.ofType(string)',
   'value.ofType(Patient)',
-  // The build cannot compare the quantities of this union, and nothing here reads them.
-  '(referenceRange.low | referenceRange.high).ofType(string)',
 ]
 
 describe('precompiled columns give the engine result', () => {
@@ -651,6 +680,20 @@ describe('precompiled columns give the engine result', () => {
       const input = read(text) as unknown
       expect(outcome(precompiled.Row, input)).toEqual(outcome(engine.Row, input))
     })
+  })
+
+  // FHIR writes an integer zero without a sign, so this is not valid data.
+  it('an integer -0 reads as 0 where the element may hold a decimal', () => {
+    const { engine, precompiled } = both(lib => {
+      class Row extends lib.r4.defineView('Observation') {
+        any = this.column('extension.value', { collection: true })
+        integer = this.column('extension.value.ofType(integer)')
+      }
+      return { Row }
+    })
+    const input = { resourceType: 'Observation', extension: [{ url: SCORE_URL, valueInteger: -0 }] }
+    expect(outcome(engine.Row, input)).toEqual({ any: [-0], integer: -0 })
+    expect(outcome(precompiled.Row, input)).toEqual({ any: [0], integer: -0 })
   })
 
   it.each(['quality.roc.precision', 'quality.roc.precision.select(toString())', 'quality.roc.precision.distinct()'])(
@@ -903,13 +946,14 @@ describe('expressions the compiler refuses', () => {
     ['birthDate < @2000-01-01', /date literal/],
     ['birthDate = meta.lastUpdated', /'=' between/],
     ['birthDate | meta.lastUpdated', /unless first\(\) reads it/],
+    ['(birthDate | meta.lastUpdated).ofType(string)', /unless first\(\) reads it/],
     ['telecom.rank.first() + 1', /'\+' between/],
     ['name.count() * 2', /'\*' between/],
     ['active is boolean', /type operator/],
     ['multipleBirth as integer', /type operator/],
-    ["name.given.first().matches('A.*')", /translate matches\(\) with 1 argument$/],
+    ["name.given.first().matches('A.*')", /translate matches\(\)$/],
     ['today()', /translate today\(\)$/],
-    ['name[telecom.count()]', /indexer whose index is not an Integer literal/],
+    ['name[anything()]', /indexer with an index that is values of mixed or unknown type/],
     ['-telecom.rank.first()', /unary '-'/],
     ['12345678901234567890', /number literal/],
     ['1.50', /number literal/],
@@ -935,13 +979,14 @@ describe('expressions the compiler refuses', () => {
     ['multipleBirth.ofType(integer).toString() + birthDate.count().toString() + (1 + 1).toString()', /'\+' between/],
     ['anything().name', /'name' read from a value whose type is unknown/],
     ['anything().ofType(Patient)', /ofType\(\) on a value whose type is unknown/],
-    ['name.take(anything())', /take\(\) with a count that is values of mixed or unknown type/],
-    ['name.skip({})', /skip\(\) with a count that is an empty collection/],
+    ['name.take(anything())', /take\(\) with an argument that is values of mixed or unknown type/],
+    ['gender.startsWith(anything())', /startsWith\(\) with an argument that is values of mixed or unknown type/],
     ['gender.substring(anything())', /substring\(\) with an argument that is values of mixed or unknown type/],
-    ['{} < 1', /'<' between an empty collection and Integer values/],
+    ["mixed() < 'a'", /'<' between values of mixed or unknown type and String values/],
+    ['{} < birthDate', /'<' between an empty collection and Temporal values/],
     // A count or a position is an Integer: the engine throws on a decimal, whatever its value.
-    ['name.take(extension.first().value.ofType(decimal))', /take\(\) with a count that is Decimal values/],
-    ['name.skip(extension.first().value.ofType(decimal))', /skip\(\) with a count that is Decimal values/],
+    ['name.take(extension.first().value.ofType(decimal))', /take\(\) with an argument that is Decimal values/],
+    ['name.skip(extension.first().value.ofType(decimal))', /skip\(\) with an argument that is Decimal values/],
     [
       'gender.substring(extension.first().value.ofType(decimal))',
       /substring\(\) with an argument that is Decimal values/,
@@ -952,19 +997,15 @@ describe('expressions the compiler refuses', () => {
     ],
     ['birthDate < birthDate', /'<' between Temporal values and Temporal values/],
     ['birthDate in birthDate', /'in' between Temporal values and Temporal values/],
-    ['gender.union(birthDate)', /union\(\) with Temporal values/],
+    ['gender.union(birthDate)', /union\(\) with an argument that is Temporal values/],
     ['birthDate.union(gender)', /union\(\) on Temporal values/],
-    ['long().size()', /size\(\) on a value with no JSON form/],
-    ['amount().size()', /size\(\) on a value with no JSON form/],
-    ['given(long())', /given\(\) with argument 1 holding a value with no JSON form/],
-    ["given(gender.toQuantity('1'))", /given\(\) with argument 1 holding a value with no JSON form/],
+    ['long() = 1', /'=' between values of mixed or unknown type and Integer values/],
     ["anything() & 'x'", /'&' between values of mixed or unknown type and String values/],
     ['anything().value.ofType(string)', /'value' read from a value whose type is unknown/],
-    ["mixed() = 'a'", /'=' between values of mixed or unknown type and String values/],
     ['mixed().ofType(String)', /ofType\(String\) after a step that mixes its types/],
     // A System type has no subtypes: the model's Quantity specializations are not System.Quantity's.
     ['amount().ofType(System.Quantity)', /ofType\(System\.Quantity\) after a step that mixes its types/],
-    ["gender.replace('a', 'b')", /translate replace\(\) with 2 arguments$/],
+    ["gender.replace('a', 'b')", /translate replace\(\)$/],
   ])('%s', (expression, reason) => {
     expect(refusal('Patient', expression)).toMatch(reason)
   })
@@ -1094,33 +1135,6 @@ describe('expressions the compiler refuses', () => {
       name: [{ family: 'Doe' }],
     }
     expect(outcome(Row, patient)).toEqual({ birthDateAbsent: 'masked', gender: undefined, family: 'Doe' })
-  })
-
-  // These helpers bring the `Decimal` class into a bundle, and a comparison with them is slower.
-  it('imports the decimal helpers only into a column that a kept decimal can reach', () => {
-    const decimalHelpers = (type: string, expression: string): string[] => {
-      const { Row } = single(type, expression)(ENGINE)
-      const helpers = new DtoCompiler().compile(Row as DtoClass).compiled?.helpers ?? []
-      return helpers.filter(name => ['decimals', 'numbers', 'orderDecimal', 'sameDecimal'].includes(name))
-    }
-    for (const expression of [
-      '%limit < 1.5',
-      '1.5 = 1.5',
-      '1.5 in (1.5 | 2.5)',
-      '(1.5).combine(1.5).distinct()',
-      '(1.5).union(2.5)',
-      'multipleBirth.ofType(integer) > 1.5',
-      '(1.5).anything()',
-    ]) {
-      expect(decimalHelpers('Patient', expression)).toEqual([])
-    }
-    expect(decimalHelpers('Observation', 'value.ofType(Quantity).value')).toEqual(['decimals', 'numbers'])
-    expect(decimalHelpers('Observation', 'value.ofType(Quantity).value > 1.5')).toEqual(['decimals', 'orderDecimal'])
-    expect(decimalHelpers('Observation', 'value.ofType(Quantity).value.distinct().count()')).toEqual([
-      'decimals',
-      'sameDecimal',
-    ])
-    expect(decimalHelpers('Observation', 'value.ofType(Quantity).value.anything()')).toEqual(['decimals', 'numbers'])
   })
 
   // The compiler refuses on the check `analyzeDto` runs (`checkDtoExpression`), so the refusal repeats what it reports.
@@ -2157,7 +2171,7 @@ describe('classes the compiler refuses', () => {
       '%names.take(typed())',
       location,
       integerOnly,
-      /take\(\) with a count that is Decimal values/,
+      /take\(\) with an argument that is Decimal values/,
     ],
     // A native function without a result type yields unknown, so a declared type cannot be proven.
     [

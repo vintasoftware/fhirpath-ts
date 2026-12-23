@@ -22,7 +22,7 @@ export {
   safeErrorMessage,
 } from '../errors.ts'
 export * from './helpers.ts'
-export { convertsToQuantity, plainQuantity, toQuantity } from './quantity.ts'
+export { convertsToQuantity, toQuantity } from './quantity.ts'
 export {
   type CompiledColumn,
   type CompiledContext,
