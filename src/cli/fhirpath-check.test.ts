@@ -451,6 +451,38 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
     expect(result.output).not.toContain('unknown-element')
   })
 
+  it("keeps the engine's varTypes under a call's, as an evaluation merges them", () => {
+    const directory = tempDirectory('fhirpath-check-merged-var-types-')
+    mkdirSync(join(directory, 'node_modules'), { recursive: true })
+    symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
+    writeFileSync(
+      join(directory, 'engine.ts'),
+      [
+        "import { FhirPathEngine } from 'fhirpath-ts'",
+        "import { r4Model } from 'fhirpath-ts/r4'",
+        'export const fp = new FhirPathEngine({',
+        '  model: r4Model,',
+        "  vars: { p: '%resource' },",
+        "  varTypes: { p: { type: 'Patient' } },",
+        '})',
+      ].join('\n')
+    )
+    writeFileSync(
+      join(directory, 'source.ts'),
+      [
+        "import { fp } from './engine.ts'",
+        "fp.evaluate('%p.status', patient, { vars: { q: '1' }, varTypes: { q: { type: 'System.Integer' } } })",
+        "fp.evaluate('%p.status', patient, { varTypes: { [name]: { type: 'Observation' } } })",
+      ].join('\n')
+    )
+
+    const result = run(['--dtos', 'engine.ts', 'source.ts'], directory)
+    expect(result.status).toBe(1)
+    expect(result.output).toContain("source.ts:2:17 [unknown-element] Element 'status' is not defined on FHIR.Patient")
+    // The unnamed declaration may be of %p, so the element is unchecked.
+    expect(result.output).toContain('source.ts:3:17 [warning:unchecked-navigation]')
+  })
+
   it('does not give an analyzeExpression call the engine default varTypes', () => {
     const directory = tempDirectory('fhirpath-check-analyzer-var-types-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })

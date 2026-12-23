@@ -254,8 +254,11 @@ describe('typed host context', () => {
       env: { report: { resourceType: 'Patient' } },
       envTypes: { report: { type: 'DiagnosticReport' } },
     })
-    // @ts-expect-error a declaration with singleton cardinality cannot accept a two-item literal
-    void new FhirPathEngine({ env: { status: ['final', 'amended'] }, envTypes: { status: { type: 'string' } } })
+    expect(
+      () =>
+        // @ts-expect-error a declaration with singleton cardinality cannot accept a two-item literal
+        new FhirPathEngine({ env: { status: ['final', 'amended'] }, envTypes: { status: { type: 'string' } } })
+    ).toThrow('The env value %status holds 2 items')
   })
 
   it('rejects unknown keys on every inferred per-call options route', () => {

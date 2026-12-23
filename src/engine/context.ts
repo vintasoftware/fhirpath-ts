@@ -69,9 +69,10 @@ export interface HostExpressionFunction {
    * over the caller's env for the length of the call and gone again after it
    * (see `bodyContext`). This is how a DTO's `env` reaches its own column
    * bodies without being published to every expression the engine evaluates.
-   * Built with the caller's model, which types the declared values.
+   * The function's declarations type its own values and those it reads from the
+   * caller's env, so a body reads one type whoever calls it.
    */
-  env?: (model: ModelProvider | undefined) => NameTable<TypedValue[]>
+  env?: (callerEnv: NameTable<TypedValue[]>, model: ModelProvider | undefined) => NameTable<TypedValue[]>
   /**
    * Host functions the body calls, laid over the caller's the same way as `env`.
    * A DTO column carries its defining engine's functions here, so a caller's
@@ -256,6 +257,22 @@ export function recordTable<Value>(record: Readonly<Record<string, Value>>): Nam
   return { has, get: name => (has(name) ? record[name] : undefined) }
 }
 
+/** `env` with each declared name typed when it is read. A name `env` does not bind stays unbound. */
+export function declaredTable(
+  env: NameTable<TypedValue[]>,
+  types: EnvDeclarations,
+  model: ModelProvider | undefined
+): NameTable<TypedValue[]> {
+  return {
+    has: name => env.has(name),
+    get: name => {
+      const items = env.get(name)
+      const declaration = types[name]
+      return items === undefined || declaration === undefined ? items : declaredItems(name, items, declaration, model)
+    },
+  }
+}
+
 /** The table with no entries, which `overlaid` skips. */
 export const EMPTY_TABLE: NameTable<never> = new Map<string, never>()
 
@@ -356,14 +373,15 @@ export function bareEnvironmentName(name: string): string {
  * Env records accept variable names with or without the leading `%`
  * (`{ '%loinc': … }` or `{ loinc: … }`). Normalize to bare names — the form the
  * context binds — so code that merges or overrides env records treats both
- * spellings as one namespace. Later entries win on the same bare name.
+ * spellings as one namespace. Later entries win on the same bare name. The
+ * record inherits nothing, so a name such as `toString` reads as absent.
  */
 export function normalizeEnvKeys<T>(env: Readonly<Record<string, T>> | undefined): Record<string, T> {
   return normalizedRecord(Object.entries(env ?? {}))
 }
 
 function normalizedRecord<T>(entries: readonly (readonly [string, T])[]): Record<string, T> {
-  const normalized: Record<string, T> = {}
+  const normalized = Object.create(null) as Record<string, T>
   for (const [name, value] of entries) {
     normalized[bareEnvironmentName(name)] = value
   }
@@ -372,13 +390,12 @@ function normalizedRecord<T>(entries: readonly (readonly [string, T])[]): Record
 
 /**
  * The entries `Object.entries(normalizeEnvKeys(env))` gives. Entries whose
- * names have no `%` to strip are already that, unless one is `__proto__`,
- * which a normalized record cannot hold as its own key.
+ * names have no `%` to strip are already that.
  */
 export function normalizedEntries<T>(env: Readonly<Record<string, T>>): readonly (readonly [string, T])[] {
   const entries = Object.entries(env)
   for (const [name] of entries) {
-    if (name.charCodeAt(0) === 37 || name === '__proto__') {
+    if (name.charCodeAt(0) === 37) {
       return Object.entries(normalizedRecord(entries))
     }
   }
@@ -399,6 +416,19 @@ export function typedOrJsonCollection(value: unknown): TypedValue[] | undefined 
 /** Declarations of env values by name. An undefined one is no declaration, and hides one it is merged over. */
 export type EnvDeclarations = Readonly<Record<string, ValueDeclaration | undefined>>
 
+interface BoundArray {
+  declaration: ValueDeclaration | undefined
+  model: ModelProvider | undefined
+  collection: TypedValue[]
+}
+
+/**
+ * The last collection made of each frozen array. An engine's and a DTO's `env`
+ * hold such arrays, which may be large, and each call that adds a name of its
+ * own binds them again.
+ */
+const boundArrays = new WeakMap<object, BoundArray>()
+
 /**
  * The collection `%name` binds for an env value: typed values as they are, JSON
  * wrapped. A declaration types JSON as the declared type, and a value that does
@@ -410,11 +440,20 @@ export function envCollection(
   declaration?: ValueDeclaration,
   model?: ModelProvider
 ): TypedValue[] {
-  const collection = typedOrJsonCollection(value)
-  if (collection === undefined) {
+  const fixed = Array.isArray(value) && Object.isFrozen(value) && Object.isFrozen(declaration) ? value : undefined
+  const known = fixed && boundArrays.get(fixed)
+  if (known !== undefined && known.declaration === declaration && known.model === model) {
+    return known.collection
+  }
+  const items = typedOrJsonCollection(value)
+  if (items === undefined) {
     throw new FhirPathTypeError(`The env value %${name} mixes typed values and JSON; pass one or the other`)
   }
-  return declaration === undefined ? collection : declaredItems(name, collection, declaration, model)
+  const collection = declaration === undefined ? items : declaredItems(name, items, declaration, model)
+  if (fixed !== undefined) {
+    boundArrays.set(fixed, { declaration, model, collection })
+  }
+  return collection
 }
 
 /**
@@ -441,7 +480,7 @@ export function mergeEnvKeys<T>(
   base: Record<string, T> | undefined,
   override: Record<string, T> | undefined
 ): Record<string, T> {
-  return { ...normalizeEnvKeys(base), ...normalizeEnvKeys(override) }
+  return Object.assign(normalizeEnvKeys(base), normalizeEnvKeys(override))
 }
 
 /**
@@ -612,7 +651,7 @@ export function bodyContext(
 ): EvaluationContext {
   return {
     ...context,
-    env: overlaid(context.env, host.env?.(context.model)),
+    env: host.env === undefined ? context.env : host.env(context.env, context.model),
     functions: overlaid(context.functions, host.functions),
     frame: { parent: context.frame, thisValue: input, index: undefined, total: undefined },
     variables: host.ownVariables === true ? new VariableScope() : new VariableScope(context.variables),

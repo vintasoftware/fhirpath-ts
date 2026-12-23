@@ -254,6 +254,21 @@ const KINDS: readonly Kind[] = [
     chain: unbound('callerEnv'),
   },
   {
+    kind: 'a callerEnv name that the calling class declares with another type',
+    setup: name => ({
+      dto: { callerEnv: { [name]: { type: 'code' } } },
+      callingClass: { callerEnv: { [name]: { type: 'System.String' } } },
+      call: { env: { [name]: 'call' } },
+      read: `%${name}.ofType(code)`,
+    }),
+    own: reads('call'),
+    sibling: reads('call'),
+    otherClass: reads('call'),
+    call: unbound('callerEnv'),
+    callWithEnv: reads('call'),
+    chain: unbound('callerEnv'),
+  },
+  {
     kind: 'a callerEnv name nobody supplies',
     setup: name => ({ dto: { callerEnv: [name] } }),
     own: unbound('unsupplied'),

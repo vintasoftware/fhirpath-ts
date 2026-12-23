@@ -2282,9 +2282,13 @@ describe('classes the compiler refuses', () => {
       'its callerEnv declares %day as System.Quantity, a type a build does not check a value against',
     ],
     ['Nope', 'its callerEnv declares %day as Nope, a type a build does not check a value against'],
+    [
+      ['CodeableConcept', 'Reference'],
+      'its callerEnv declares %day as CodeableConcept | Reference, and an object does not say which it is',
+    ],
   ])('a class with a callerEnv name declared as %s', (type, reason) => {
     class Row extends new FhirPathEngine({ model: r4Model }).defineView('Patient', {
-      callerEnv: { day: { type: type as 'date' } },
+      callerEnv: { day: { type: type as never } },
     }) {
       value = this.column('gender')
     }

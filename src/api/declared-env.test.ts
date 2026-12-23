@@ -39,6 +39,10 @@ describe('a declared env value', () => {
     expect(declared.evaluate(expression, undefined, { env })).toEqual(result)
     expect(r4.evaluate('read()', undefined, { functions: { read } })).toEqual(result)
     expect(new FhirPathEngine({ model: r4Model, functions: { read } }).evaluate('read()')).toEqual(result)
+    // A body's declaration also types a value that its caller binds.
+    const reading = { functions: { read: { expression, envTypes } }, env }
+    expect(r4.evaluate('read()', undefined, reading)).toEqual(result)
+    expect(r4.evaluate('read()', undefined, { ...reading, strict: true })).toEqual(result)
 
     const options = { collection: true } as const
     // The expression is not a literal here, so the class is declared without its types.
@@ -57,6 +61,25 @@ describe('a declared env value', () => {
       expect(Named.from(patient, { strict, env }).read).toEqual(result)
     }
     expect(engine.register(Bound).evaluate('read()', patient)).toEqual(result)
+    class Registered extends r4.defineDto('Patient', { callerEnv: envTypes }) {
+      read = this.column(expression as string, options)
+    }
+    // The caller's own declaration of a name does not change what the column reads.
+    const loose = { rate: { type: 'System.Integer' }, kind: { type: 'System.String' } } as const
+    for (const passed of [{ env }, { env, envTypes: loose }] as EvaluateOptions[]) {
+      expect(r4.register(Registered).evaluate('read()', patient, passed)).toEqual(result)
+      expect(r4.register(Registered).evaluate('read()', patient, { ...passed, strict: true })).toEqual(result)
+      const { functions } = r4.register(Registered).defaults
+      const call = analyzeExpressionDetailed('read()', {
+        model: r4Model,
+        inputType: 'Patient',
+        functions: { ...functions },
+        env,
+        ...(passed.envTypes !== undefined && { envTypes: passed.envTypes }),
+      })
+      expect(call.diagnostics).toEqual([])
+      expect(call.result.types).toEqual(types)
+    }
     expect(
       [Bound, Supplied, Named].flatMap(dto => analyzeDto(dto)).filter(({ severity }) => severity === 'error')
     ).toEqual([])
@@ -119,9 +142,12 @@ describe('a declared env value', () => {
     ['System.Quantity', 'text'],
     ['Patient', observation],
     ['Resource', { id: 'p1' }],
-    // A typed value keeps its own type.
+    // An object of a resource type states it.
+    ['Patient', { name: [{ family: 'Doe' }] }],
+    // An element or resource that is a typed value keeps its own type.
     ['Patient', r4.toTyped(observation, 'Observation')],
     ['System.String', r4.evaluateTyped('status', observation)],
+    ['Quantity', r4.evaluateTyped("1 'mg'")],
   ])('that does not fit %s throws on every route', (type, value) => {
     const message = `The env value %x does not fit its declared type ${type}`
     const types = { x: { type } } as FhirpathTypeDeclarations
@@ -130,9 +156,9 @@ describe('a declared env value', () => {
     expect(() => r4.evaluate('1', undefined, options)).toThrow(message)
     expect(() => r4.evaluate('1', undefined, { ...options, strict: true })).toThrow(message)
     expect(() => new FhirPathEngine({ model: r4Model, ...options })).toThrow(message)
-    expect(() =>
-      r4.evaluate('f()', undefined, { functions: { f: { expression: '%x', env: { x: value }, envTypes: types } } })
-    ).toThrow(message)
+    const f = { expression: '%x', env: { x: value }, envTypes: types }
+    expect(() => r4.evaluate('f()', undefined, { functions: { f } })).toThrow(message)
+    expect(() => new FhirPathEngine({ model: r4Model, functions: { f } })).toThrow(message)
     class Row extends r4.defineView('Patient', { callerEnv: types }) {
       id = this.column('id')
     }
@@ -153,10 +179,54 @@ describe('a declared env value', () => {
     }
   })
 
+  it('reads a value the same after an evaluation returned it', () => {
+    const functions = { asText: { expression: '%kind', envTypes: { kind: { type: 'System.String' } } } } as const
+    const engine = new FhirPathEngine({ model: r4Model, env, envTypes, functions })
+    const read = () => engine.evaluateTyped('asText()').map(({ type }) => type)
+    expect(read()).toEqual(['System.String'])
+    expect(engine.evaluateTyped('%kind').map(({ type }) => type)).toEqual(['FHIR.code'])
+    expect(read()).toEqual(['System.String'])
+  })
+
   it('keeps a typed value of a declared type or a subtype, with its ancestry', () => {
     const [code] = r4.evaluateTyped('status', observation)
     const options = { env: { x: [code] }, envTypes: { x: { type: 'string' } } } as never
     expect(r4.evaluateTyped('%x', undefined, options)[0]).toBe(code)
+  })
+
+  it.each([
+    ["'home'", 'code'],
+    ['name.count()', 'integer'],
+    ['name.count()', 'System.Decimal'],
+    ['@2020-01-31', 'date'],
+  ] as const)('types a computed System value as JSON of it: %s as %s', (expression, type) => {
+    const x = r4.evaluateTyped(expression, { ...patient, name: [{ family: 'Doe' }] })
+    const [typed] = r4.evaluateTyped('%x', undefined, { env: { x }, envTypes: { x: { type } } })
+    expect(typed?.type).toBe(type.startsWith('System.') ? type : `FHIR.${type}`)
+  })
+
+  it('does not guess which of several object types an object is', () => {
+    const read = (type: readonly ['Patient' | 'CodeableConcept', 'Reference'], x: object) =>
+      r4.evaluate('%x.ofType(Reference).reference', undefined, { env: { x }, envTypes: { x: { type } } } as never)
+    const reference = { reference: 'Patient/1' }
+    // JSON of a Patient states its type, so this is the Reference.
+    expect(read(['Patient', 'Reference'], reference)).toEqual(['Patient/1'])
+    expect(() => read(['CodeableConcept', 'Reference'], reference)).toThrow(
+      'The env value %x does not say which of its declared types it is, ' +
+        'FHIR.CodeableConcept or FHIR.Reference; type it with toTyped()'
+    )
+    expect(read(['CodeableConcept', 'Reference'], r4.toTyped(reference, 'Reference'))).toEqual(['Patient/1'])
+  })
+
+  it('binds a name that every object inherits', () => {
+    for (const name of ['toString', 'constructor', '__proto__']) {
+      const named = JSON.parse(`{ "${name}": "x" }`) as Record<string, unknown>
+      expect(r4.evaluate(`%\`${name}\``, undefined, { env: named })).toEqual(['x'])
+      class Row extends r4.defineView('Patient', { callerEnv: [name] }) {
+        read = this.column(`%\`${name}\`` as string)
+      }
+      expect(Row.from(patient, { env: named }).read).toBe('x')
+    }
   })
 
   it('without a model, applies System types only', () => {
@@ -165,6 +235,9 @@ describe('a declared env value', () => {
     expect(engine.evaluate('%rate.ofType(System.Integer)')).toEqual([])
     expect(() => new FhirPathEngine({ env: { x: 'a' }, envTypes: { x: { type: 'System.Integer' } } as never })).toThrow(
       'The env value %x does not fit its declared type System.Integer'
+    )
+    expect(() => new FhirPathEngine({ env: { x: ['a', 'b'] }, envTypes: { x: { type: 'code' } } as never })).toThrow(
+      'The env value %x holds 2 items'
     )
   })
 
@@ -180,6 +253,13 @@ describe('a declared env value', () => {
     expect(typesOf({ envTypes: { kind: { type: 'string' } } })).toEqual(['FHIR.string', 'FHIR.code'])
     types['%kind'] = { type: 'string' }
     expect(typesOf()).toEqual(['FHIR.code', 'FHIR.code'])
+    // The declarations of a call are read afresh, over a value the engine keeps.
+    const undeclared = new FhirPathEngine({ model: r4Model, env: { kind: 'home' } })
+    const passed: { kind: { type: 'code' | 'string' } } = { kind: { type: 'code' } }
+    const kindOf = () => undeclared.evaluateTyped('%kind', undefined, { envTypes: passed })[0]?.type
+    expect(kindOf()).toBe('FHIR.code')
+    passed.kind = { type: 'string' }
+    expect(kindOf()).toBe('FHIR.string')
   })
 
   it('in a DTO, follows the declaration its columns were typed from, not one of the call', () => {
@@ -190,14 +270,18 @@ describe('a declared env value', () => {
       kind = this.column('%kind.ofType(code)')
       note = this.column('%note.ofType(code)')
     }
-    // A name the engine only declares takes the call's declaration.
-    const later = new FhirPathEngine({ model: r4Model, envTypes: { note: { type: 'code' } } })
-    class Later extends later.defineView('Patient', { callerEnv: ['note'] }) {
-      note = this.column('%note.ofType(integer)', { type: 'integer' })
+    // The same holds for a name the engine only declares.
+    const declaring = new FhirPathEngine({ model: r4Model, envTypes: { note: { type: 'code' } } })
+    class Named extends declaring.defineView('Patient', { callerEnv: ['note'] }) {
+      note = this.column('%note.ofType(code)')
     }
-    const integer = { env: { note: 5 }, envTypes: { note: { type: 'integer' } } } as const
-    expect(Later.from(patient, integer).note).toBe(5)
-    expect(Later.from(patient, { ...integer, strict: true }).note).toBe(5)
+    const integer = { note: { type: 'integer' } } as const
+    for (const strict of [false, true]) {
+      expect(Named.from(patient, { strict, env: { note: 'n' }, envTypes: integer }).note).toBe('n')
+      expect(() => Named.from(patient, { strict, env: { note: 5 }, envTypes: integer })).toThrow(
+        'The env value %note does not fit its declared type code'
+      )
+    }
 
     const string = { type: 'string' } as const
     for (const options of [{}, { strict: true }, { functions: {} }]) {

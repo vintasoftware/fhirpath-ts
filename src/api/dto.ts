@@ -42,6 +42,7 @@ import {
   type EvaluateOptions,
   type SingleCustomFunction,
   snapshotEnv,
+  snapshotTypes,
 } from './compile.ts'
 import type { FhirPathEngine } from './engine.ts'
 import type { ColumnOptions, ColumnResult, ProjectionColumn, ProjectOptions, ProjectOptionsFor } from './project.ts'
@@ -786,7 +787,11 @@ export interface DtoDefinition {
    * column apply them over the caller's.
    */
   readonly columnEnv: Record<string, unknown> | undefined
-  /** The engine's declaration of each `columnEnv` value; undefined for one without, and for the DTO's own. */
+  /**
+   * The declarations the columns' types were inferred from: the engine's, and
+   * the class's in `callerEnv` over them. A DTO's own value is typed from the
+   * value, so its name holds undefined, which hides the engine's declaration.
+   */
   readonly columnEnvTypes: EnvDeclarations
   readonly vars: Record<string, AnyExpression | readonly TypedValue[]> | undefined
   /** Env names the projecting call supplies (see DtoOptions.callerEnv). */
@@ -939,13 +944,8 @@ function baseDefinition(
   }
   const { model } = engine.defaults
   const mergedColumnEnv = compact({ ...engineEnv, ...snapshottedEnv })
-  const engineEnvTypes = normalizeEnvKeys(engine.defaults.envTypes)
-  const columnEnvTypes = Object.fromEntries(
-    Object.keys(mergedColumnEnv ?? {}).map(name => [
-      name,
-      Object.hasOwn(snapshottedEnv ?? {}, name) ? undefined : engineEnvTypes[name],
-    ])
-  )
+  const callerEnvTypes = compact({ ...inherited?.callerEnvTypes, ...(callerEnvIsNames ? undefined : callerEnv) })
+  const undeclared = Object.fromEntries(Object.keys(snapshottedEnv ?? {}).map(name => [name, undefined]))
   return {
     engine,
     kind,
@@ -953,10 +953,14 @@ function baseDefinition(
     resource: model !== undefined && derivesFrom(model, fhirType, 'Resource'),
     env: snapshottedEnv,
     columnEnv: mergedColumnEnv === undefined ? undefined : snapshotEnv(mergedColumnEnv),
-    columnEnvTypes,
+    columnEnvTypes: snapshotTypes<ValueDeclaration | undefined>({
+      ...normalizeEnvKeys(engine.defaults.envTypes),
+      ...undeclared,
+      ...normalizeEnvKeys(callerEnvTypes),
+    }),
     vars: compact({ ...inherited?.vars, ...vars }),
     callerEnvNames,
-    callerEnvTypes: compact({ ...inherited?.callerEnvTypes, ...(callerEnvIsNames ? undefined : callerEnv) }),
+    callerEnvTypes,
     base: options.base,
   }
 }
@@ -1290,7 +1294,7 @@ function columnFunction(
     ]),
     callerEnv: dto.callerEnvNames,
   })
-  const bound = env !== undefined && { env, envTypes: envTypes as FhirpathTypeDeclarations }
+  const bound = { ...(env !== undefined && { env }), envTypes: envTypes as FhirpathTypeDeclarations }
   if ('test' in spec) {
     return Object.freeze({
       expression: compile(spec.test),
@@ -1362,21 +1366,12 @@ function describeValue(value: unknown): string {
   return `a ${typeof value}`
 }
 
-/**
- * The declarations of the env names a projection binds. Those its definition
- * fixed, for a `columnEnv` value and in `callerEnv`, win over the call's, because
- * a column's type was inferred from them. A name that only the engine's
- * `envTypes` declares takes the call's declaration.
- */
-export function dtoEnvTypes(
-  { engine, columnEnvTypes, callerEnvTypes }: DtoDefinition,
+/** The declarations of the env names a projection binds: a call's adds only names the definition does not declare. */
+function dtoEnvTypes(
+  { columnEnvTypes }: DtoDefinition,
   callTypes: EnvDeclarations | undefined
 ): Record<string, ValueDeclaration | undefined> {
-  return {
-    ...mergeEnvKeys<ValueDeclaration | undefined>(engine.defaults.envTypes, callTypes),
-    ...columnEnvTypes,
-    ...normalizeEnvKeys(callerEnvTypes),
-  }
+  return callTypes === undefined ? columnEnvTypes : mergeEnvKeys(callTypes, columnEnvTypes)
 }
 
 /**

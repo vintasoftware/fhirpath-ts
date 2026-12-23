@@ -96,8 +96,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   where they were empty, and `%rate.ofType(System.Integer)` is empty, where it
   returned `2`. A value that does not fit its declaration throws a
   `FhirPathTypeError`: a string declared as `HumanName`, an object declared as
-  `System.String`, a resource of another type, or several items without
-  `collection: true`. An engine default that does not fit throws when the engine
+  `System.String`, a resource of another type, an object declared as one of
+  several object types, or several items without `collection: true`. A function's
+  `envTypes` and a DTO's `callerEnv` also type what a body reads from its
+  caller's env. An engine default that does not fit throws when the engine
   is constructed. To migrate, correct the declaration or the value; a string
   declared as `string` is now a `FHIR.string`, so write `ofType(string)` for
   `ofType(System.String)`, or declare `System.String`. Per-call `envTypes` and

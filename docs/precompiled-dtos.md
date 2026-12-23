@@ -205,7 +205,8 @@ An `env` value has the type that `callerEnv` or the engine's `envTypes` declares
 as on the engine, and a `callerEnv` value that does not fit throws the engine's
 error. A build refuses a class whose `callerEnv` declares a date, date-time,
 time, `System.Long`, or `System.Quantity`, whose values the runtime does not
-check, and a column that reads an engine `env` value declared as one of the last
+check, or several object types, which an object does not tell apart. It also
+refuses a column that reads an engine `env` value declared as one of the last
 two.
 
 The engine runs a called column with the caller's `%context`, `%resource`,
@@ -276,7 +277,8 @@ types. These cases differ:
 - An element that has only its `_name` sibling, with no value, is absent. The
   engine reads it as a valueless primitive that carries extensions.
 - A view on an abstract type such as `Resource` projects a subject whose
-  `resourceType` the model does not define. The engine refuses that subject.
+  `resourceType` the model does not define, and a `callerEnv` name declared as
+  such a type takes that value. The engine refuses both.
 - An item of a `Resource` element, such as `contained`, may have no
   `resourceType`, or one the model does not define. A compiled column reads it
   as a `Resource`. The engine reads it as untyped JSON: `contained.id` gives its

@@ -510,11 +510,18 @@ together:
   `jsonAsType` in `src/fhir/declared-type.ts` types the value for it and for
   `toTyped()`. The precompiled runtime shares its rules through
   `src/values/declared-value.ts`, which must stay free of the model and of
-  `Decimal`.
-- `dtoEnvTypes` gives a projection's declarations. A DTO's own `env` value has
-  none and hides the engine's declaration of the name, because the checkers type
-  the column from that value; a declaration of the call never replaces one the
-  definition fixed.
+  `Decimal`. What an item keeps depends on `elementOrigin`, not on the brand: an
+  evaluation brands the values it returns, and an engine's env table shares them
+  with later calls.
+- A body's declaration types what the body reads, its own values and its
+  caller's (`declaredTable`), because the checkers and TypeScript infer the body
+  from it. `walkExpressionFunction` lays a column's declarations the same way,
+  except for a name that neither the class nor the caller binds, which stays
+  undefined.
+- `DtoDefinition.columnEnvTypes` holds every declaration a column's type was
+  inferred from: the engine's, and `callerEnv` over them. A DTO's own `env` value
+  has none and hides the engine's, because the checkers type the column from that
+  value. A call's `envTypes` never replace one of them.
 - `typedOrJsonCollection` reads both the input and each `env` value: typed
   values by brand, JSON wrapped. Mixed typed and JSON values are refused there
   once, for the input (`inputCollection`) and for `env` (`envCollection`).
@@ -605,7 +612,7 @@ variables from `env`, `envTypes`, `vars`, and `varTypes`. Strict evaluation and
 the public `AnalyzeOptions` fields both call it, so a host that analyzes with
 its evaluation options gets the declarations strict evaluation would check.
 It declares a typed value from its type alone, so a host can analyze before
-data exists with values typed from `{}`; a typed `env` value is still
+data exists with objects typed from `{}`; a typed `env` value is still
 recognized by its brand, never its shape. Strict evaluation keeps the exact
 runtime types (`runtime`), and reports a `vars` expression's errors; the public
 analyzer reports only the analyzed expression's.
@@ -775,7 +782,7 @@ public package subpath). It imports only `errors.ts`, `api/bundle.ts`,
 `isTypedValue` and the `%resource` rule), `values/json-equality.ts` (the one rule for `=` between complex
 values, shared with the evaluator), and, tree-shaken into their own helpers,
 `values/json-numbers.ts`, `values/decimal.ts`, `values/quantity.ts`,
-`values/ucum.ts`, `values/numeric.ts`, and `values/typed-value.ts`; an import of
+`values/ucum.ts`, `values/numeric.ts`, `values/declared-value.ts`, and `values/typed-value.ts`; an import of
 the parser, the evaluator, the analyzer, or a model puts them back into every
 precompiled bundle.
 `src/precompile/vite.test.ts` builds a project with Vite and fails when the
@@ -997,8 +1004,12 @@ Each cache rests on one rule:
   `functions`, and `vars` tables only for records marked fixed; per-call records
   (including a per-call expression function's `env`) are converted afresh on
   every call. `envTable` keeps the table of a fixed `env` record with the
-  declarations and the model that typed it, and builds it again when either
+  fixed declarations and the model that typed it, and builds it again when either
   differs. `engine defaults` in `src/api/engine.test.ts` pins this.
+- `merged()` copies a call's `env` and `envTypes` as the defaults are copied, so
+  the items of one `filter()` share a table. `envCollection` keeps the collection
+  of a frozen array, so a call that adds a name does not convert a large default
+  again.
 - `planFixedColumns` in `src/api/project.ts` plans every column of a DTO once
   and reuses it across projections. `columnShaper` in `src/api/column-shape.ts`
   copies `choices` and `enum` when it plans a column, so both runtimes copy

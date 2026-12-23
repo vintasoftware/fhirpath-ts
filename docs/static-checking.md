@@ -419,8 +419,9 @@ operations on it. Omitting `ordered` keeps the ordering unknown.
 A host that evaluates with `env` and `vars` can give the analyzer the same
 values, and it declares each variable from them. A typed value gives its type
 and never its content, so a value typed with `toTyped({}, type)` stands for
-data that does not exist yet. JSON with a `resourceType` gives that resource,
-and other JSON no type. A typed `vars` collection gives its types and size,
+an object that does not exist yet. Declare a primitive that does not exist yet
+in `envTypes`, which needs no value. JSON with a `resourceType` gives that
+resource, and other JSON no type. A typed `vars` collection gives its types and size,
 and a `vars` expression the result type the analyzer infers for it; its own
 diagnostics are not reported. `envTypes` and `varTypes` win over the values,
 and `variables` over both. The analyzer does not check that a value fits its

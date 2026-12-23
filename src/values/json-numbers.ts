@@ -27,22 +27,22 @@ export function recordNumberSource(holder: object, key: string, source: string):
 }
 
 /**
- * A copy of an `env` record in which each array value is copied too, keeping
- * the number text `parseFhirJson` recorded in it. Any other value keeps its
+ * A copy of an `env` record in which each array value is copied and frozen too,
+ * keeping the number text `parseFhirJson` recorded in it. Any other value keeps its
  * identity: an object inside an env value is read as it is when the env is
  * read. The engine and the precompiled runtime copy env defaults through this,
  * when an engine is constructed and when a class is defined.
  */
 export function copyEnv(env: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const copy: Record<string, unknown> = {}
+  const copy = Object.create(null) as Record<string, unknown>
   for (const [name, value] of Object.entries(env)) {
-    if (Array.isArray(value)) {
+    if (Array.isArray(value) && !Object.isFrozen(value)) {
       const cloned = [...value]
       const sources = NUMBER_SOURCES.get(value)
       if (sources !== undefined) {
         NUMBER_SOURCES.set(cloned, new Map(sources))
       }
-      copy[name] = cloned
+      copy[name] = Object.freeze(cloned)
     } else {
       copy[name] = value
     }

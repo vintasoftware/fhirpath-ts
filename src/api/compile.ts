@@ -5,6 +5,7 @@ import {
   COLUMN_NAMES,
   type ColumnNames,
   contextOver,
+  declaredTable,
   EMPTY_TABLE,
   envCollections,
   type EnvDeclarations,
@@ -19,6 +20,7 @@ import {
   type NameTable,
   type NarrativeSanitizer,
   normalizeEnvKeys,
+  overlaid,
   type RegexEngine,
   scopeFor,
   typedOrJsonCollection,
@@ -471,9 +473,13 @@ export function snapshotEnv(env: Readonly<Record<string, unknown>>): Record<stri
  * expression, or overload set), its `signature`, and any local `env` are copied
  * and frozen so later mutations to the caller's objects do not affect the
  * engine. Internal DTO column functions, and declarations another engine already
- * copied, keep their identity, by which the evaluator finds recursion.
+ * copied, keep their identity, by which the evaluator finds recursion. A local
+ * `env` value that does not fit its declaration throws here.
  */
-export function snapshotFunctions(functions: Readonly<Record<string, CustomFunction>>): Record<string, CustomFunction> {
+export function snapshotFunctions(
+  functions: Readonly<Record<string, CustomFunction>>,
+  model: ModelProvider | undefined
+): Record<string, CustomFunction> {
   if (fixedRecords.has(functions)) {
     return functions as Record<string, CustomFunction>
   }
@@ -481,35 +487,43 @@ export function snapshotFunctions(functions: Readonly<Record<string, CustomFunct
   for (const [name, fn] of Object.entries(functions)) {
     copy[name] =
       'overloads' in fn
-        ? Object.freeze({ overloads: Object.freeze(fn.overloads.map(snapshotSingleFunction)) })
-        : snapshotSingleFunction(fn)
+        ? Object.freeze({
+            overloads: Object.freeze(fn.overloads.map(overload => snapshotSingleFunction(overload, model))),
+          })
+        : snapshotSingleFunction(fn, model)
   }
   return snapshotRecord(copy)
 }
 
-function snapshotSingleFunction(fn: SingleCustomFunction): SingleCustomFunction {
+function snapshotSingleFunction(fn: SingleCustomFunction, model: ModelProvider | undefined): SingleCustomFunction {
   // A DTO column function is the engine's own frozen object, and `columnOrigin` reads it by identity.
   if (COLUMN_FUNCTIONS in fn || fixedRecords.has(fn)) {
     return fn
   }
-  const copy: SingleCustomFunction = {
+  const copy = {
     ...fn,
     ...(fn.signature !== undefined && { signature: frozenCopy(fn.signature) }),
     ...('env' in fn && fn.env !== undefined && { env: snapshotEnv(fn.env) }),
-    ...('envTypes' in fn && fn.envTypes !== undefined && { envTypes: frozenCopy(fn.envTypes) }),
-  } as SingleCustomFunction
+    ...('envTypes' in fn && fn.envTypes !== undefined && { envTypes: snapshotTypes(fn.envTypes) }),
+  } as SingleCustomFunction & { env?: Record<string, unknown>; envTypes?: FhirpathTypeDeclarations }
+  if (copy.env !== undefined) envTable(copy.env, copy.envTypes, model)
   return snapshotRecord(copy)
 }
 
-/** A frozen deep copy of declaration data: plain objects, arrays, and primitives. */
-export function frozenCopy<T>(data: T): T {
-  if (typeof data !== 'object' || data === null) {
+/** Snapshots a record of declarations once, so the engines that share it share the env table it types. */
+export function snapshotTypes<T>(types: Readonly<Record<string, T>>): Record<string, T> {
+  return fixedRecords.has(types) ? types : snapshotRecord(normalizeEnvKeys(frozenCopy(types)))
+}
+
+/** A frozen deep copy of declaration data: plain objects, arrays, and primitives. Data it made is kept. */
+function frozenCopy<T>(data: T): T {
+  if (typeof data !== 'object' || data === null || fixedRecords.has(data)) {
     return data
   }
   const copy = Array.isArray(data)
     ? data.map(frozenCopy)
     : Object.fromEntries(Object.entries(data).map(([key, value]) => [key, frozenCopy(value)]))
-  return Object.freeze(copy) as T
+  return snapshotRecord(copy) as T
 }
 
 /** Host function records already converted from fixed `functions` records. */
@@ -555,8 +569,8 @@ function varPlanOf(vars: Record<string, AnyExpression | readonly TypedValue[]>):
  * An `env` record as the collections a context binds, typed by its
  * declarations. The table of a snapshotted record (an engine's defaults, a
  * DTO's `columnEnv`, or an engine function's local `env`) is kept, so
- * evaluations and the columns of one DTO share it. A caller's own record is
- * converted afresh on every call.
+ * evaluations and the columns of one DTO share it. A caller's own record, of
+ * values or of declarations, is read afresh on every call.
  */
 export function envTable(
   env: Record<string, unknown>,
@@ -568,7 +582,7 @@ export function envTable(
     return known.table
   }
   const table = envCollections(env, types, model)
-  if (fixedRecords.has(env)) {
+  if (fixedRecords.has(env) && (types === undefined || fixedRecords.has(types))) {
     envTables.set(env, { types, model, table })
   }
   return table
@@ -689,24 +703,31 @@ function hostExpressionFunction(custom: ColumnCustomFunction): HostExpressionFun
     declaration: custom,
     ast: typeof expression === 'string' ? parse(expression) : expression.ast,
     ...(inputTypes !== undefined && { inputTypes }),
-    ...(custom.env !== undefined && { env: bodyEnv(custom.env, custom.envTypes) }),
+    ...((custom.env ?? custom.envTypes) !== undefined && { env: bodyEnv(custom.env, custom.envTypes) }),
     // Only a DTO column carries its function table.
     ...(functions !== undefined && { functions: functionsOverlay(functions), ownVariables: true }),
     ...(custom.criteria === true && { criteria: true }),
   }
 }
 
-/** A function's local `env`, converted when a body first runs and kept while the calls use one model. */
+/**
+ * A function's local `env` over its caller's, both typed by the function's
+ * declarations. The local one is converted when a body first runs and kept
+ * while the calls use one model.
+ */
 function bodyEnv(
-  env: Record<string, unknown>,
-  types: EnvDeclarations | undefined
+  env: Record<string, unknown> = {},
+  envTypes: EnvDeclarations | undefined
 ): NonNullable<HostExpressionFunction['env']> {
+  const own = normalizeEnvKeys(env)
+  const types = normalizeEnvKeys(envTypes)
+  const readsCaller = Object.keys(types).some(name => !Object.hasOwn(own, name))
   let built: Omit<EnvTable, 'types'> | undefined
-  return model => {
+  return (callerEnv, model) => {
     if (built === undefined || built.model !== model) {
-      built = { model, table: envTable(env, types, model) }
+      built = { model, table: envTable(env, envTypes, model) }
     }
-    return built.table
+    return overlaid(readsCaller ? declaredTable(callerEnv, types, model) : callerEnv, built.table)
   }
 }
 

@@ -151,11 +151,11 @@ export interface AnalyzeOptions {
    * The `env` values the expression will be evaluated with, as in
    * `EvaluateOptions`. Each is declared from its type: a typed value's own
    * type, never its content, so a value typed with `toTyped({}, type)` stands
-   * for data that does not exist yet; JSON with a `resourceType` as that
+   * for an object that does not exist yet; JSON with a `resourceType` as that
    * resource; other JSON with no type.
    */
   env?: Readonly<Record<string, unknown>>
-  /** Explicit types for `env` values, as in `EvaluateOptions`. They win over the values. */
+  /** Explicit types for `env` values, as in `EvaluateOptions`. They win over the values, and need none. */
   envTypes?: FhirpathTypeDeclarations
   /**
    * The `vars` the expression will be evaluated with, as in `EvaluateOptions`.
@@ -592,7 +592,7 @@ class Analyzer {
   private functions: NameTable<DeclaredFunction>
   private readonly declaredVariables: ReadonlyMap<string, AnalyzerVariableState>
   /** Each called body's own env, typed once because an env may hold a large table. */
-  private readonly ownEnvs = new Map<Declaration, NameTable<AnalyzerVariableState>>()
+  private readonly ownEnvs = new Map<Declaration, ReadonlyMap<string, AnalyzerVariableState>>()
   /** The function bodies being walked, as the evaluator's set of the same name holds them. */
   private readonly activeExpressionFunctions = new Set<Declaration>()
   /** Inside a called DTO column's body, where the row's DTO vars are not bound. */
@@ -1293,8 +1293,11 @@ class Analyzer {
     const { functions: callerFunctions, bodyEnv: callerEnv, inColumnBody, inPossibleBody, readsCallContext } = this
     // Both lie over the caller's, which a function the body calls reads too (`bodyContext`).
     this.functions = overlaid(callerFunctions, ownFunctions)
-    this.bodyEnv = overlaid(callerEnv, ownEnv)
     this.inColumnBody = inColumnBody || ownVariables
+    // A column's declaration types a value that its class or the caller binds. It does not supply one.
+    const own = normalizeEnvKeys(declaration.env)
+    const binds = (name: string): boolean => Object.hasOwn(own, name) || this.declaredVariable(name) !== undefined
+    this.bodyEnv = overlaid(callerEnv, ownVariables ? new Map([...ownEnv].filter(([name]) => binds(name))) : ownEnv)
     this.inPossibleBody = inPossibleBody || !reportsUnbound
     this.readsCallContext = false
     let result = UNKNOWN

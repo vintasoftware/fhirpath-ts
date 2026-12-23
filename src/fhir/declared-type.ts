@@ -5,6 +5,7 @@ import { fitDeclaration, holdsSystemType, type ValueDeclaration } from '../value
 import { CALENDAR_DURATION_UNITS } from '../values/quantity.ts'
 import { canonicalFocusType } from '../values/type-compat.ts'
 import {
+  OBJECT_TYPE,
   PRIMITIVE_FOR_SYSTEM,
   SYSTEM_DATE,
   SYSTEM_DATETIME,
@@ -15,7 +16,7 @@ import {
   toTypedChild,
   type TypedValue,
 } from '../values/typed-value.ts'
-import { isTypedValue } from './element-origin.ts'
+import { elementOrigin } from './element-origin.ts'
 import { convertSingle, typedJson } from './model-navigation.ts'
 
 const PARSED_TYPES: ReadonlySet<string> = new Set([SYSTEM_DATE, SYSTEM_DATETIME, SYSTEM_TIME])
@@ -63,10 +64,13 @@ function systemQuantity(json: unknown): TypedValue | undefined {
 }
 
 /**
- * The items an env value binds under its declaration: JSON takes the first
- * declared type it fits, and a typed value keeps its own type, which must be a
- * declared one or derive from it. Without a model a FHIR type cannot be
- * checked, so a declaration that names one changes nothing.
+ * The items an env value binds under its declaration. An item whose type is a
+ * declared one, or derives from it, keeps that type. Any other primitive takes
+ * the first declared primitive type it fits, unless navigation read it from a
+ * resource, and an untyped object takes the declared object type. An object
+ * that states no `resourceType` is not a resource, and does not say which of
+ * several object types it is. Without a model a FHIR type cannot be checked, so
+ * a declaration that names one changes no type.
  */
 export function declaredItems(
   name: string,
@@ -76,7 +80,7 @@ export function declaredItems(
 ): TypedValue[] {
   const names = [declaration.type].flat()
   if (model === undefined && !names.every(type => type.startsWith('System.'))) {
-    return items
+    return fitDeclaration(name, items, declaration, item => item)
   }
   const types = names.map(type => {
     const canonical = model === undefined ? type : canonicalFocusType(model, type)
@@ -86,13 +90,29 @@ export function declaredItems(
     }
     return canonical
   })
+  const derives = (type: string, from: string): boolean => type === from || model?.isSubtypeOf(type, from) === true
+  const primitives = types.filter(type => type !== SYSTEM_QUANTITY && systemTypeOfName(type) !== undefined)
+  const objects = types.filter(type => !primitives.includes(type) && !derives(type, `${model?.namespace}.Resource`))
   return fitDeclaration(name, items, declaration, item => {
     const { type: stated, value } = item
-    if (isTypedValue(item)) {
-      return types.some(type => stated === type || model?.isSubtypeOf(stated, type) === true) ? item : undefined
+    if (types.some(type => derives(stated, type))) {
+      return item
     }
-    for (const type of types) {
-      const typed = jsonAsType(value, type, model)
+    if (stated === OBJECT_TYPE) {
+      if (objects.length > 1) {
+        throw new FhirPathTypeError(
+          `The env value %${name} does not say which of its declared types it is, ${objects.join(' or ')}; type it with toTyped()`
+        )
+      }
+      return objects[0] === undefined ? undefined : jsonAsType(value, objects[0], model)
+    }
+    // An element of a resource keeps its own type.
+    const system = systemTypeOfName(stated)
+    if (system === undefined || system === SYSTEM_QUANTITY || elementOrigin(item) !== undefined) {
+      return undefined
+    }
+    for (const type of primitives) {
+      const typed = systemTypeOfName(type) === system ? { type, value } : jsonAsType(value, type, model)
       if (typed !== undefined) {
         return typed
       }

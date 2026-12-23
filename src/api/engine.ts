@@ -31,13 +31,13 @@ import {
   type Declaring,
   envTable,
   type EvaluateOptions,
-  frozenCopy,
   type InferredExpressionResult,
   type PromisedAsyncOptions,
   type SingleCustomFunction,
   snapshotEnv,
   snapshotFunctions,
   snapshotRecord,
+  snapshotTypes,
 } from './compile.ts'
 import { type ConstraintCheckResult, evaluateConstraints, type FhirConstraint } from './constraints.ts'
 import {
@@ -309,8 +309,8 @@ function engineModel(model: ModelProvider | undefined, what: string): ModelProvi
 
 /**
  * A FHIRPath engine with shared model and evaluation defaults. Per-call values
- * replace defaults, while `env`, `vars`, and `functions` merge by name. The
- * engine copies its defaults when it is constructed (see `snapshotEnv` and
+ * replace defaults, while `env`, `envTypes`, `vars`, `varTypes`, and
+ * `functions` merge by name. The engine copies its defaults when it is constructed (see `snapshotEnv` and
  * `snapshotFunctions`), so a later change to the records, env arrays, or
  * function declarations passed in has no effect. Keep an engine for reuse
  * because its parse cache is private to that instance.
@@ -348,17 +348,17 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     this.dtos = derivation?.dtos ?? []
     const base = this.precompiled(rawDefaults as EvaluateOptions)
     if (base.env !== undefined) base.env = snapshotEnv(base.env)
-    if (base.functions !== undefined) base.functions = snapshotFunctions(base.functions)
+    if (base.functions !== undefined) base.functions = snapshotFunctions(base.functions, base.model)
     if (base.vars !== undefined) base.vars = snapshotRecord(base.vars)
     if (base.envTypes !== undefined) {
-      base.envTypes = frozenCopy(base.envTypes)
+      base.envTypes = snapshotTypes(base.envTypes)
       // Reports a default that does not fit its declaration here, not at the first evaluation.
       if (base.env !== undefined) envTable(base.env, base.envTypes, base.model)
     }
     this.baseDefaults = Object.freeze(base)
     const built = withDtos(this.baseDefaults, this.dtos, this.compileCached)
     if (built !== this.baseDefaults && built.functions !== undefined) {
-      built.functions = snapshotFunctions(built.functions)
+      built.functions = snapshotFunctions(built.functions, base.model)
     }
     this.defaults = built === this.baseDefaults ? this.baseDefaults : Object.freeze(built)
     recordEngine(this.untyped())
@@ -762,7 +762,7 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     if (tables === undefined) {
       const merged = this.merged(dtoCallOptions(dto, {}, this.compileCached))
       tables = {
-        functions: snapshotFunctions(merged.functions ?? {}),
+        functions: snapshotFunctions(merged.functions ?? {}, merged.model),
         vars: dtoDefinition(dto).vars === undefined ? undefined : snapshotRecord(merged.vars ?? {}),
       }
       byDto.set(dto, tables)
@@ -793,8 +793,8 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
   }
 
   /**
-   * Replaces scalar defaults and merges `env`, `vars`, and `functions` by name.
-   * Per-call entries win. Environment keys are normalized with or without `%`.
+   * Replaces scalar defaults and merges `env`, `envTypes`, `vars`, `varTypes`,
+   * and `functions` by name. Per-call entries win. Environment keys are normalized with or without `%`.
    */
   private merged(options?: AsyncEvaluateOptions): AsyncEvaluateOptions {
     if (!options) {
@@ -802,11 +802,10 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     }
     const precompiled = this.precompiled(options)
     const merged = { ...this.defaults, ...precompiled }
-    if (this.defaults.env && precompiled.env) {
-      merged.env = mergeEnvKeys(this.defaults.env, precompiled.env)
-    }
-    if (this.defaults.envTypes && precompiled.envTypes) {
-      merged.envTypes = mergeEnvKeys(this.defaults.envTypes, precompiled.envTypes)
+    // Copied as the defaults are, so the rows and items of one call share the values it converts.
+    if (precompiled.env ?? precompiled.envTypes) {
+      merged.env = snapshotEnv(mergeEnvKeys(this.defaults.env, precompiled.env))
+      merged.envTypes = snapshotTypes(mergeEnvKeys(this.defaults.envTypes, precompiled.envTypes))
     }
     if (this.defaults.varTypes && precompiled.varTypes) {
       merged.varTypes = mergeEnvKeys(this.defaults.varTypes, precompiled.varTypes)

@@ -69,9 +69,8 @@ export function runtimeAnalyzerVariable(
   model: ModelProvider | undefined,
   declaration?: FhirpathTypeDeclaration
 ): RuntimeAnalyzerVariable {
-  const inferred = analyzerVariableFromCollection(collection, model)
   return {
-    ...(declaration === undefined ? inferred : analyzerVariable(declaration)),
+    ...(declaration === undefined ? analyzerVariableFromCollection(collection, model) : analyzerVariable(declaration)),
     ordered: true,
     exactTypes: collection.map(item => item.type),
   }

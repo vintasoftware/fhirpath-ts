@@ -12,14 +12,7 @@ import { type AnalyzerDiagnostic, CALL_CONTEXT_NAMES, type NodeStates } from '..
 import { checkDtoExpression, type DtoExpression, forEachDtoExpression } from '../analyzer/analyze-dto.ts'
 import { PROJECT_ROW_VARIABLES } from '../analyzer/declarations.ts'
 import { createCachedCompiler, type CustomFunction, type SingleCustomFunction } from '../api/compile.ts'
-import {
-  columnFunctionTable,
-  columnOrigin,
-  type DtoClass,
-  type DtoDefinition,
-  dtoDefinition,
-  dtoEnvTypes,
-} from '../api/dto.ts'
+import { columnFunctionTable, columnOrigin, type DtoClass, type DtoDefinition, dtoDefinition } from '../api/dto.ts'
 import { builtInConstant } from '../engine/built-in-constants.ts'
 import { normalizeEnvKeys } from '../engine/context.ts'
 import type { SourceSpan } from '../errors.ts'
@@ -202,7 +195,7 @@ export class DtoCompiler {
       return refuseClass(`its env binds %${rebound}, a built-in name that a build does not override; rename it`)
     }
     const callerEnv = declaredCallerEnv(definition, model, type =>
-      rootOf(ABSTRACT_RESOURCES.has(typeLocalName(type)), subtypesOf(type), subtypesOf(resourceType))
+      rootOf(model.isSubtypeOf(type, resourceType), subtypesOf(type), subtypesOf(resourceType))
     )
     if (typeof callerEnv === 'string') {
       return refuseClass(callerEnv)
@@ -596,9 +589,6 @@ export class DtoCompiler {
   }
 }
 
-/** The types that a value without a `resourceType` is not: nothing says which resource it is. */
-const ABSTRACT_RESOURCES: ReadonlySet<string> = new Set(['Resource', 'DomainResource'])
-
 /**
  * The declarations of a class's `callerEnv` names, as the runtime checks a
  * call's values against them (`CompiledDto.callerEnv`), or why a build refuses
@@ -610,9 +600,8 @@ function declaredCallerEnv(
   objectOf: (type: string) => DeclaredRoot
 ): Record<string, CompiledDeclaration> | string {
   const declared: Record<string, CompiledDeclaration> = {}
-  const declarations = dtoEnvTypes(definition, undefined)
   for (const name of definition.callerEnvNames) {
-    const declaration = declarations[name]
+    const declaration = definition.columnEnvTypes[name]
     if (declaration === undefined) {
       continue
     }
@@ -625,6 +614,9 @@ function declaredCallerEnv(
         return `its callerEnv declares %${name} as ${written}, a type a build does not check a value against`
       }
       fits.push(system ?? { type: typeLocalName(canonical), ...objectOf(canonical) })
+    }
+    if (fits.filter(fit => typeof fit !== 'string' && !fit.resource).length > 1) {
+      return `its callerEnv declares %${name} as ${[type].flat().join(' | ')}, and an object does not say which it is`
     }
     declared[name] = { type, ...(collection === true && { collection }), fits }
   }

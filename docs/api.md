@@ -952,19 +952,38 @@ r4.evaluate('%who.ofType(HumanName).family', undefined, {
 
 A value that does not fit throws a `FhirPathTypeError` that names the variable
 and its declared type, whether or not the expression reads it. An engine default
-that does not fit throws when the engine is constructed. These do not fit:
+that does not fit, in its `env` or in a function's own, throws when the engine is
+constructed. In a projection it is an error of each row. These do not fit:
 
 - a JSON value of another kind, such as a string declared as `HumanName`, `1.5`
   declared as `integer`, or text that is not a date declared as `date`;
-- a resource of another type. A subtype fits, and it keeps its own type;
-- a typed value whose type is neither the declared one nor a subtype of it;
+- a resource of another type, or an object without a `resourceType` declared as
+  a resource;
+- a typed value that `evaluateTyped()` read from a resource, or a typed object,
+  whose type is neither the declared one nor a subtype of it;
 - several items, unless the declaration sets `collection: true`.
 
-With several types, each item takes the first one it fits. The check covers the
-value itself, not the elements inside an object or the format of a string such
-as a `code`. Declare a `System.Quantity` for `{ value, unit }`. A declared name
-without a value stays undefined. Without a model, only declarations of `System`
-types apply. `varTypes` declares types for the checkers only.
+A value keeps a type that derives from the declared one: an Observation declared
+as `Resource` stays an Observation. A primitive that an expression computed, such
+as a count, takes the declared type as JSON does.
+
+With several types, a primitive takes the first one it fits. An object does not
+say which of `['CodeableConcept', 'Reference']` it is, so it throws; type it with
+`toTyped()`. The check covers the value itself, not the elements inside an
+object, the format of a string such as a `code`, or the range of a number such
+as a `positiveInt`. Declare a `System.Quantity` for `{ value, unit }`. A declared
+name without a value stays undefined. Without a model, a declaration of a FHIR
+type changes no type. `varTypes` declares types for the checkers only.
+
+A function's `envTypes` also type the values its body reads from the caller's
+env, and a DTO's `callerEnv` those a called column reads. So a body reads one
+type whoever calls it, and a caller's value that does not fit throws when the
+body reads it.
+
+TypeScript infers a literal that a call passes for a name the engine declares
+from the literal. This is the declared type's value too, except for
+`System.Long`: declare the name in the call's `envTypes` to infer the `bigint`
+that the call returns.
 
 ```ts
 import type { EvaluateOptions } from 'fhirpath-ts'
@@ -1394,8 +1413,8 @@ an array of names when their structure is intentionally opaque, or a declaration
 map when FHIRPath navigates through them. It does not create values. Pass them to
 `project()` through `env`, where the engine
 [applies the declarations](#type-context-declarations). The class's
-declaration, and the engine's for a value its `env` binds, win over one in the
-call's `envTypes`. A name cannot be both in `env` and in `callerEnv`, and
+declarations, and the engine's, win over the call's `envTypes`, because the
+column types were inferred from them. A name cannot be both in `env` and in `callerEnv`, and
 it cannot be a name the engine's `env` binds.
 
 FHIRPath does not let a variable override an environment value, so a `vars`
@@ -1418,8 +1437,8 @@ column reads. `analyzeDto()` and `fhirpath-check` report a call to a column that
 reads a DTO var. A column that reads a `callerEnv` name reads it from its
 caller's env, so a class that calls the column declares that name in its own
 `callerEnv` (or binds it in its `env`), and an expression that calls it passes
-the name in its `env`, with its type in `envTypes`: a called column reads the
-value with the type its caller declares; the checker reports the call otherwise. The same holds for
+the name in its `env`; the checker reports the call otherwise. The column reads
+the value with the type its own `callerEnv` declares. The same holds for
 `%rowIndex` and `%rowTotal` in a column called outside a projection, where no
 row binds them.
 A DTO's `env` is copied when the class is defined, as an engine's is, and its
