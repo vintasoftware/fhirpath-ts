@@ -49,7 +49,8 @@ or not it declares a class. That runtime throws on code that needs the engine:
   on a precompiled engine
   ([What a compiled module can use](#what-a-compiled-module-can-use));
 - `from()` and `project()` throw on an option other than `env` and `onRowError`,
-  and on an `env` key `%context`, `%resource`, or `%rootResource`;
+  and on an `env` key `%context`, `%resource`, `%rootResource`, or a built-in
+  constant such as `%loinc`;
 - a matched module throws when it loads if the engine of one of its classes is
   constructed outside `dtos`.
 
@@ -216,6 +217,12 @@ column the name of a function it calls. To pass a value of the caller to a
 column, call the column on that value, or read it in the calling class's own
 expression.
 
+A build does not override a built-in name. It refuses a class whose own `env` or
+`callerEnv` binds a constant (`ucum`, `sct`, `loinc`, or a `vs-` or `ext-` name),
+and one whose `env`, or its engine's, binds `rowIndex` or `rowTotal`. The engine
+reads such a value in a called column. Give it another name. A constant may be
+set in the engine's `env`, which every class of that engine reads.
+
 In a DTO on a backbone element, such as `Observation.component`, `%resource` is
 the component in `from()`. A build refuses what the component and the
 Observation would read differently, such as `%resource.tag()` for a column of an
@@ -270,7 +277,8 @@ types. These cases differ:
 - `from()` supports `env` and `onRowError` only; passing any other evaluation
   option (such as `strict`, `now`, `trace`, `vars`, or `functions`) throws a
   `FhirPathTypeError` naming the option.
-- Passing `%context`, `%resource`, or `%rootResource` in per-call `env` throws a
+- Passing `%context`, `%resource`, `%rootResource`, or a built-in constant
+  (`%ucum`, `%sct`, `%loinc`, a `vs-` or `ext-` name) in per-call `env` throws a
   `FhirPathTypeError`.
 
 ## How it works

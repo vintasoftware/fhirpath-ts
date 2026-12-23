@@ -16,8 +16,10 @@ import {
   type NodeStates,
 } from '../analyzer/analyze.ts'
 import { checkDtoExpression, type DtoExpression, forEachDtoExpression } from '../analyzer/analyze-dto.ts'
+import { PROJECT_ROW_VARIABLES } from '../analyzer/declarations.ts'
 import { createCachedCompiler, type CustomFunction, type SingleCustomFunction } from '../api/compile.ts'
 import { columnFunctionTable, columnOrigin, type DtoClass, type DtoDefinition, dtoDefinition } from '../api/dto.ts'
+import { builtInConstant } from '../engine/built-in-constants.ts'
 import { envCollection, normalizeEnvKeys } from '../engine/context.ts'
 import type { SourceSpan } from '../errors.ts'
 import type { ModelProvider } from '../model/provider.ts'
@@ -180,12 +182,6 @@ function dependsOnCaller(node: AstNode & { kind: 'call' }, cause: string): Unsup
   )
 }
 
-const BUILTIN_CONSTANTS: Readonly<Record<string, string>> = {
-  ucum: 'http://unitsofmeasure.org',
-  sct: 'http://snomed.info/sct',
-  loinc: 'http://loinc.org',
-}
-
 function property(name: string): string {
   return /^[A-Za-z_$][\w$]*$/.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`
 }
@@ -235,6 +231,16 @@ export class DtoCompiler {
       types.flatMap(type => (type.startsWith('System.') ? [type] : [type, ...(listSubtypes(type) ?? [])]))
     if (Object.keys(definition.engine.defaults.vars ?? {}).length > 0) {
       return refuseClass("its engine declares 'vars', which are read against the caller's root")
+    }
+    // In a called column the engine reads these names from env, and compiled code
+    // reads the constant or the row's number. A constant the engine's own env
+    // binds is the same in every class of that engine, so it compiles.
+    const rebound =
+      [...Object.keys(definition.env ?? {}), ...definition.callerEnvNames].find(
+        name => builtInConstant(name) !== undefined
+      ) ?? Object.keys(PROJECT_ROW_VARIABLES).find(name => Object.hasOwn(definition.columnEnv ?? {}, name))
+    if (rebound !== undefined) {
+      return refuseClass(`its env binds %${rebound}, a built-in name that a build does not override; rename it`)
     }
     const base = definition.base === undefined ? undefined : this.compile(definition.base)
     if (base !== undefined && base.compiled === undefined) {
@@ -542,15 +548,9 @@ export class DtoCompiler {
     if (name === 'context' || name === 'resource' || name === 'rootResource') {
       return { items: 'c.r' }
     }
-    const constant = BUILTIN_CONSTANTS[name]
+    const constant = builtInConstant(name)
     if (constant !== undefined) {
       return { one: JSON.stringify(constant) }
-    }
-    if (name.startsWith('vs-')) {
-      return { one: JSON.stringify(`http://hl7.org/fhir/ValueSet/${name.slice(3)}`) }
-    }
-    if (name.startsWith('ext-')) {
-      return { one: JSON.stringify(`http://hl7.org/fhir/StructureDefinition/${name.slice(4)}`) }
     }
     throw new Unsupported(`%${name}, which the class does not bind`, span)
   }

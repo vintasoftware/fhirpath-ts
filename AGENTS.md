@@ -713,7 +713,8 @@ resolves to the package's `DtoBase`. This keeps an unrelated class's own
 `src/precompiled` is what the bundle runs. It is resolved internally by
 `fhirpath-ts/vite` via `virtual:fhirpath-ts/precompiled` (never exported as a
 public package subpath). It imports only `errors.ts`, `api/bundle.ts`,
-`api/column-shape.ts`, `api/parse-fhir-json.ts`, `fhir/element-origin.ts` (for
+`api/column-shape.ts`, `api/parse-fhir-json.ts`,
+`engine/built-in-constants.ts`, `fhir/element-origin.ts` (for
 `isTypedValue`), `values/json-equality.ts` (the one rule for `=` between complex
 values, shared with the evaluator), and, tree-shaken into their own helpers,
 `values/json-numbers.ts`, `values/decimal.ts`, `values/quantity.ts`,
@@ -825,6 +826,13 @@ engine is in the output.
   in the class that has the column: the engine picks the declaration by the
   focus and runs the first one on an empty focus. Overloads of a native
   function compile.
+- The engine lets env override a built-in constant, and the specification does
+  not say which value wins. Compiled code writes the constant, so a build refuses
+  a class whose own `env` or `callerEnv` binds one, and the runtime refuses it in
+  per-call env. The engine's env may bind one, because every class of the engine
+  reads it (`columnEnv`); the dogfood app does so. A row binds `%rowIndex` and
+  `%rowTotal` over env, but a called column reads its own env first, so a build
+  refuses a class whose `columnEnv` has either name.
 - The engine refuses a call to a running declaration
   (`activeExpressionFunctions`), so `host()` refuses a call to a column that
   calls the current one. Only columns of one class can form such a cycle: an

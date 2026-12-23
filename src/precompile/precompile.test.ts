@@ -1618,6 +1618,37 @@ describe('precompiled classes', () => {
     })
   })
 
+  it.each([{}, { loinc: 'mine', 'vs-x': 'mine too' }])(
+    'reads a built-in name in a column and in a call to it, with the engine env %o',
+    env => {
+      const names = ['loinc', 'ucum', 'sct', 'vs-x', 'ext-x', 'rowIndex', 'rowTotal']
+      const path = names.map(name => `%\`${name}\`.toString()`).join(" & '|' & ")
+      const pair = both(lib => {
+        const fp = new lib.FhirPathEngine({ model: lib.r4Model, env: env as Record<string, unknown> })
+        class NameDto extends fp.defineDto('HumanName') {
+          read = this.column(path)
+        }
+        class Row extends fp.register(NameDto).defineView('Patient') {
+          own = this.column(path)
+          called = this.column('name.first().read()')
+        }
+        return { NameDto, Row }
+      })
+      const [loinc, valueSet] =
+        'loinc' in env ? ['mine', 'mine too'] : ['http://loinc.org', 'http://hl7.org/fhir/ValueSet/x']
+      const read = (index: number) =>
+        `${loinc}|http://unitsofmeasure.org|http://snomed.info/sct|${valueSet}|http://hl7.org/fhir/StructureDefinition/x|${index}|2`
+      // A row's numbers replace per-call values on both sides.
+      for (const options of [undefined, { env: { rowIndex: 7, rowTotal: 7 } }]) {
+        for (const { Row } of [pair.engine, pair.precompiled]) {
+          expect(outcome(Row, [amy, amy], options)).toEqual(
+            [0, 1].map(index => ({ own: read(index), called: read(index) }))
+          )
+        }
+      }
+    }
+  )
+
   it("calls a column that calls another class's column, which calls one of its own", () => {
     const pair = both(lib => {
       const fp = new lib.FhirPathEngine({ model: lib.r4Model })
@@ -2311,6 +2342,39 @@ describe('classes the compiler refuses', () => {
     }
   )
 
+  // In a called column the engine reads these from env, and compiled code reads the built-in value.
+  it.each([
+    ...['loinc', 'ucum', 'sct', 'vs-x', 'ext-x'].flatMap(name => [
+      { name, where: 'env', on: 'view' },
+      { name, where: 'callerEnv', on: 'view' },
+    ]),
+    ...['rowIndex', 'rowTotal'].flatMap(name => [
+      { name, where: 'env', on: 'engine' },
+      { name, where: 'env', on: 'dto' },
+    ]),
+  ])('a class whose env binds a built-in name: $name in the $where of its $on', ({ name, where, on }) => {
+    const binding = where === 'env' ? { env: { [name]: 'mine' } } : { callerEnv: [name] }
+    const options = (at: string): never => (at === on ? binding : {}) as never
+    const engine = new FhirPathEngine({ model: r4Model, ...(options('engine') as object) })
+    const dtoBase = engine.defineDto('HumanName', options('dto')) as unknown as new () => {
+      column(path: string): unknown
+    }
+    class NameDto extends dtoBase {
+      read = this.column(`%\`${name}\``)
+    }
+    const viewBase = engine
+      .register(NameDto as never)
+      .defineView('Patient', options('view')) as unknown as typeof dtoBase
+    class Row extends viewBase {
+      called = this.column('name.first().read()')
+    }
+    expect(reasons(on === 'view' ? Row : NameDto)).toEqual([
+      `its env binds %${name}, a built-in name that a build does not override; rename it`,
+    ])
+    expect(reasons(Row)).toHaveLength(1)
+    expect(outcome(Row, amy, where === 'env' ? undefined : { env: { [name]: 'mine' } })).toEqual({ called: 'mine' })
+  })
+
   // The engine runs a called column with the caller's %context, %resource,
   // %rootResource, and env, and the column's code was compiled for its own
   // class's. An Observation view gives the column another type than its own
@@ -2746,7 +2810,7 @@ describe('the precompiled runtime', () => {
       expect(() => row.from(amy, { [key]: value })).toThrow(FhirPathTypeError)
       expect(() => row.from(amy, { [key]: value })).toThrow(`Option '${key}' needs the engine`)
     }
-    for (const name of ['context', 'resource', 'rootResource', '%resource']) {
+    for (const name of ['context', 'resource', 'rootResource', '%resource', 'loinc', '%ucum', 'sct', 'vs-x', 'ext-x']) {
       expect(() => row.from(amy, { env: { [name]: amy } })).toThrow(FhirPathTypeError)
       expect(() => row.from(amy, { env: { [name]: amy } })).toThrow('cannot be overridden on a precompiled class')
     }
