@@ -766,6 +766,60 @@ describe('lambda result typing', () => {
     ])
   })
 
+  it('reads an element that only some focus types have as any subtype of the others may define it', () => {
+    const account = { model: r4Model, inputType: 'Account' }
+    const subject = '$this.combine(contained).subject'
+    const definition = { resourceType: 'ActivityDefinition', subjectCodeableConcept: { text: 'Adults' } }
+    const data = { resourceType: 'Account', contained: [definition] }
+    for (const expression of [`${subject}.text`, `${subject}.ofType(CodeableConcept).text`]) {
+      expect(r4.evaluate(expression, data)).toEqual(['Adults'])
+      expect(analyzeExpression(expression, account)).toEqual([])
+    }
+    expect(analyzeExpressionDetailed(subject, account).result.types).toEqual(['FHIR.Reference', 'FHIR.CodeableConcept'])
+    // No resource has these, and only subtypes have the last.
+    expect(analyzeExpression(`${subject}.nope`, account).map(d => d.code)).toEqual(['unknown-element'])
+    expect(analyzeExpression('contained.subject', account).map(d => d.code)).toEqual(['subtype-element'])
+  })
+
+  it('leaves the cardinality unknown when only some types repeat an element', () => {
+    // An Observation's `subject` is one Reference, and an Account's a list.
+    const observation = { model: r4Model, inputType: 'Observation' }
+    const expression = "$this.combine(contained).where(subject.reference.startsWith('Patient/')).id"
+    expect(analyzeExpression(expression, observation)).toEqual([])
+    const data = { resourceType: 'Observation', id: 'o1', subject: { reference: 'Patient/1' } }
+    expect(r4.evaluate(expression, data, { strict: true })).toEqual(['o1'])
+    const first = (path: string) => analyzeExpressionDetailed(`$this.combine(contained).first().${path}`, observation)
+    expect(first('subject').result.single).toBeUndefined()
+    expect(first('status').result.single).toBe(true)
+    expect(first('category').result.single).toBe(false)
+
+    // `source` may be the element of an AuditEvent, whose `type` repeats, or a Consent's Reference.
+    const consent = { resourceType: 'Consent', sourceReference: { type: 'DocumentReference' } }
+    const type = '$this.combine(contained).first().source.type.upper()'
+    expect(r4.evaluate(type, consent, { strict: true })).toEqual(['DOCUMENTREFERENCE'])
+  })
+
+  it('ofType() and as() select a FHIR primitive by exact type, as at run time', () => {
+    const patient = { resourceType: 'Patient', gender: 'male' } as const
+    for (const expression of [
+      'Patient.gender.ofType(string)',
+      'Patient.gender.ofType(FHIR.string)',
+      'Patient.gender.as(string)',
+      'Patient.gender as string',
+    ]) {
+      expect(r4.evaluate(expression, patient)).toEqual([])
+      expect(codes(expression)).toEqual(['always-empty'])
+      expect(analyzeExpressionDetailed(expression, options).result.types).toEqual([])
+    }
+    const appointment = { model: r4Model, inputType: 'Appointment' }
+    expect(analyzeExpression('minutesDuration.ofType(integer)', appointment).map(d => d.code)).toEqual(['always-empty'])
+    // `is` matches a subtype, `uri` takes its specializations, and a supertype may hold the named type.
+    expect(codes('Patient.gender is string')).toEqual([])
+    expect(codes('Patient.photo.url.ofType(uri)')).toEqual([])
+    expect(codes('Patient.extension.value.ofType(string)')).toEqual([])
+    expect(codes('Patient.descendants().ofType(string)')).toEqual([])
+  })
+
   // Every operand shape against every other, through every arithmetic operator and the unary
   // signs. The evaluator reads each pair of items on its own, so a choice element, a Quantity
   // profile (Age), a path from an untyped root, and a literal each decide their own result.

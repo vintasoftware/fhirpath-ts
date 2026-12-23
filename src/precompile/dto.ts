@@ -12,6 +12,7 @@ import {
   analyzeAstStates,
   type AnalyzeOptions,
   type AnalyzerDiagnostic,
+  CALL_CONTEXT_NAMES,
   type DeclaredVariable,
   type NodeStates,
 } from '../analyzer/analyze.ts'
@@ -169,9 +170,6 @@ function externalTypes(name: string, options: AnalyzeOptions): string[] | undefi
   const span = { start: 0, end: 0, line: 1, column: 1 }
   return analyzeAstStates({ kind: 'external', name, span }, options).result.types
 }
-
-/** The names that read the subject the engine projects; a called column reads its caller's. */
-const SUBJECT_NAMES: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
 
 /** Whether a function's declared input types take a focus of these types. */
 function accepts(model: ModelProvider | undefined, fn: SingleCustomFunction, focus: readonly string[]): boolean {
@@ -791,7 +789,7 @@ export class DtoCompiler {
       for (const [node, states] of analyzed.states) {
         if (node.kind === 'external' && varNames.includes(node.name)) {
           use.vars.add(node.name)
-        } else if (node.kind === 'external' && SUBJECT_NAMES.has(node.name)) {
+        } else if (node.kind === 'external' && CALL_CONTEXT_NAMES.has(node.name)) {
           use.subjects.add(node.name)
         } else if (node.kind === 'external' && definition.callerEnvNames.includes(node.name)) {
           use.callerEnv.add(node.name)

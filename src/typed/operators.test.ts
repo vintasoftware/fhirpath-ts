@@ -92,6 +92,27 @@ describe('type-level operators', () => {
     >()
   })
 
+  it('leaves an element unknown when a contained resource may define it differently', () => {
+    expectTypeOf<FhirpathResult<'(Account | Account.contained).subject'>>().toEqualTypeOf<unknown[]>()
+    // A `string` in a choice has subtypes too, but none has elements of its own.
+    expectTypeOf<FhirpathResult<'Observation.value.unit'>>().toEqualTypeOf<string[]>()
+    // Every resource has an `id`, and Patient and Practitioner have no subtypes.
+    expectTypeOf<FhirpathResult<'(Account | Account.contained).id'>>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<'(Patient | Practitioner).name.family'>>().toEqualTypeOf<string[]>()
+  })
+
+  it('selects a FHIR primitive by exact type in ofType() and as, as the analyzer does', () => {
+    // `gender` is a `code`, so nothing is left.
+    expectTypeOf<FhirpathResult<'Patient.gender.ofType(string)'>>().toEqualTypeOf<unknown[]>()
+    expectTypeOf<FhirpathResult<'(Patient.gender).ofType(FHIR.string)'>>().toEqualTypeOf<unknown[]>()
+    expectTypeOf<FhirpathResult<'Patient.gender as string'>>().toEqualTypeOf<unknown[]>()
+    expectTypeOf<FhirpathResult<'Appointment.minutesDuration.ofType(integer)'>>().toEqualTypeOf<unknown[]>()
+    expectTypeOf<FhirpathResult<'Patient.gender.ofType(code)'>>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<'Patient.name.family.ofType(string)'>>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<'Patient.photo.url.ofType(uri)'>>().toEqualTypeOf<string[]>()
+    expectTypeOf<FhirpathResult<'Patient.extension.value.ofType(string)'>>().toEqualTypeOf<string[]>()
+  })
+
   it('types each operand pair as the analyzer does: a Quantity profile, a Long, a date, and an empty operand', () => {
     expectTypeOf<FhirpathResult<'Condition.onset.ofType(Age) * 2'>>().toEqualTypeOf<SystemQuantity[]>()
     expectTypeOf<FhirpathResult<'MedicationRequest.dispenseRequest.expectedSupplyDuration / 2'>>().toEqualTypeOf<

@@ -177,6 +177,12 @@ compile. `ofType(string)` and `ofType(integer)` compile on a choice element,
 whose JSON key names the type. On another `string` or `integer` value they are
 refused: the engine does not keep a `code` or a `positiveInt` there.
 
+An element read from a mix of types is refused when its JSON key is another
+element of a type the data may hold. On a Library,
+`$this.combine(contained).effectivePeriod` is refused, because a contained
+Observation writes its `effective` under that key. Select the type first, as
+`contained.ofType(EvidenceVariable).effectivePeriod` does.
+
 The engine also runs a column on another type of the same kind: a column of a
 `string` DTO on a `uri`, one of an `integer` DTO on a decimal, and either on
 what a function computes, which is a System value. A compiled column is built

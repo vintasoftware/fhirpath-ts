@@ -606,7 +606,12 @@ The columns a view declares are typed and checked this way: in a view on
 at an element, as in `component.reportStatus()`, where `%resource` is the
 caller's. Its `%resource` is typed as any type on the root's path, here the
 Observation or the component, so `%resource.status` is accepted there, and it
-is still empty when `from()` projects the DTO.
+is still empty when `from()` projects the DTO. The call is checked with the
+caller's `%resource`: `reportStatus()` in a view on `Observation.component` is an
+`unknown-element` error, because the component has no `status` and the call is
+always empty. To call the column from both, read
+`%resource.ofType(Observation).status`, which is empty there. The same check
+covers `%context` and `%rootResource`.
 
 `toTyped()` types a JSON value the host found itself. With `{ in: resource }`
 it finds the value inside that resource by object identity, so the value keeps
@@ -1431,8 +1436,10 @@ subclasses, not the base: an inherited column registered for both roots is an
 overlap `register()` rejects.
 
 When shared columns depend on options each subclass passes, a function that
-forwards them to `defineView()` still works. Its return type is needed only when
-an exported class extends the result and the project emits declaration files;
+forwards them to `defineView()` still works. In a project that emits declaration
+files, write its return type when the function is exported, or when an exported
+class extends its result. Without it `tsc` reports TS4094 ("Property 'column' of
+exported anonymous class type may not be private or protected").
 `ViewBaseClass` names the base class that engine's `defineView()` returns, plus
 the columns the function adds:
 

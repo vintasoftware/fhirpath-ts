@@ -607,6 +607,8 @@ class Analyzer {
   private typingBody = false
   /** The reports, at a call, of a DTO var a called column reads, so a call to that call keeps the var message. */
   private readonly dtoVarReads = new WeakSet<AnalyzerDiagnostic>()
+  /** Whether the column body being walked has read `%context`, `%resource`, or `%rootResource`, which its caller sets. */
+  private readsCallContext = false
   /** Inside repeatedItems()'s exploratory walks, which read an unknown element as empty, as the runtime does. */
   private exploringRepeat = 0
   private readonly reportUnchecked: boolean
@@ -775,6 +777,7 @@ class Analyzer {
    * analyzer (AnalyzeOptions is the place this will grow).
    */
   private walkExternal(node: AstNode & { kind: 'external' }, scope: VariableScope): StaticState {
+    this.readsCallContext ||= CALL_CONTEXT_NAMES.has(node.name)
     const defined = scope.vars.get(node.name)
     if (defined !== undefined) {
       return defined
@@ -896,12 +899,15 @@ class Analyzer {
       }
     }
     const found: string[] = []
-    let isCollection = false
+    // The data may not hold every type, least of all one `typesHolding` adds, here or in an earlier
+    // step. So the element is surely a collection only when each input type that has it repeats it.
+    let repeats = false
+    let inputRepeats = true
     // Reference targets (Reference.targetProfile) accumulate so a later
     // resolve() yields their union; one unconstrained reference makes the
     // whole set unknown.
     let targets: string[] | undefined = []
-    for (const type of input.types) {
+    for (const type of this.typesHolding(input.types, node.name)) {
       const element =
         type === 'System.Quantity'
           ? Analyzer.SYSTEM_QUANTITY_ELEMENTS.get(node.name)
@@ -912,7 +918,8 @@ class Analyzer {
         if (!type.startsWith('System.')) {
           this.dependencies.add(`${typeLocalName(type)}.${node.name}`)
         }
-        isCollection = isCollection || element.isCollection
+        repeats ||= element.isCollection
+        inputRepeats &&= element.isCollection || !input.types.includes(type)
         for (const elementType of element.types) {
           found.push(this.canonicalize(elementType))
         }
@@ -943,6 +950,11 @@ class Analyzer {
           'error',
           node.name
         )
+        // A called column's caller may have no value for the element, and the body goes on without it.
+        // The engine reads `resourceType` from JSON, though no resource type defines it.
+        if (this.inColumnBody && node.name !== 'resourceType') {
+          return singleState([])
+        }
       }
       if (this.exploringRepeat > 0) {
         return { types: [], single: true, ordered: true }
@@ -954,7 +966,7 @@ class Analyzer {
         ? singleState([asType])
         : { ...UNKNOWN, ordered: input.ordered }
     }
-    const single = singleAnd(input.single, !isCollection)
+    const single = singleAnd(input.single, !repeats || (inputRepeats ? false : undefined))
     const state: StaticState = {
       types: [...new Set(found)],
       single,
@@ -1035,6 +1047,20 @@ class Analyzer {
       }
     }
     return [...found].sort()
+  }
+
+  /**
+   * The types an element is read from: the input types, and the subtypes that
+   * have it of a type that lacks it. In `$this.combine(contained).subject` on an
+   * Account, a contained resource may be of any type, and `subject` may then be a
+   * CodeableConcept. When no input type has the element, there is nothing to add:
+   * the caller reports that only subtypes do.
+   */
+  private typesHolding(types: string[], name: string): string[] {
+    const lacking = types.filter(type => this.model?.getElement(type, name) === undefined)
+    return lacking.length === 0 || lacking.length === types.length
+      ? types
+      : [...types, ...this.subtypesWithElement(lacking, name)]
   }
 
   /** Every element name the input types can offer, for typo suggestions. */
@@ -1264,31 +1290,44 @@ class Analyzer {
       }
     }
     const diagnosticCount = this.diagnostics.length
-    const { inColumnBody, inPossibleBody } = this
+    const { inColumnBody, inPossibleBody, readsCallContext } = this
     this.inColumnBody = inColumnBody || ownVariables
     this.inPossibleBody = inPossibleBody || !reportsUnbound
+    this.readsCallContext = false
+    let result = UNKNOWN
     this.activeExpressionFunctions.add(declaration)
     this.frames.push(input)
     try {
-      return this.walk(ast, input, functionScope)
+      result = this.walk(ast, input, functionScope)
+      return result
     } finally {
       if (this.runtime) {
         for (const diagnostic of this.diagnostics.slice(diagnosticCount)) {
           diagnostic.message = `Custom function '${name}': ${diagnostic.message}`
         }
       } else {
-        const dropped = this.diagnostics.splice(diagnosticCount)
+        // A call on an empty focus, as `%resource.ofType(Observation).label()` may be, is empty
+        // by the caller's choice, whatever its body reads.
+        const dropped = this.diagnostics
+          .splice(diagnosticCount)
+          .filter(({ code }) => code !== 'unknown-element' || input.types?.length !== 0)
         if (reportsUnbound && ownVariables) {
           this.reportUnboundColumnName(node, declaration.columnNames, dropped)
+          if (result.types?.length === 0 && this.readsCallContext) {
+            this.reportEmptyColumn(node, declaration, dropped)
+          }
         } else if (reportsUnbound && !ownVariables && inColumnBody) {
           // A function a column body calls runs with the column's variables, so the column reports its reads.
-          this.diagnostics.push(...dropped.filter(diagnostic => diagnostic.code === 'unknown-variable'))
+          this.diagnostics.push(
+            ...dropped.filter(({ code }) => code === 'unknown-variable' || code === 'unknown-element')
+          )
         }
       }
       this.frames.pop()
       this.activeExpressionFunctions.delete(declaration)
       this.inColumnBody = inColumnBody
       this.inPossibleBody = inPossibleBody
+      this.readsCallContext ||= readsCallContext
     }
   }
 
@@ -1345,6 +1384,34 @@ class Analyzer {
         )
         return
       }
+    }
+  }
+
+  /**
+   * Reports a call to a DTO column that is always empty, because its body reads
+   * an element that the caller's `%context`, `%resource`, or `%rootResource`
+   * does not have. The column's class is right to read it, because another
+   * caller's value may have it. A criteria column gives `false`, not empty, and
+   * an empty focus runs the first declaration of the name, whichever the static
+   * focus selects.
+   */
+  private reportEmptyColumn(
+    node: AstNode & { kind: 'call' },
+    declaration: ResolvedDeclaration,
+    dropped: readonly AnalyzerDiagnostic[]
+  ): void {
+    if (declaration.criteria === true || declaration !== this.customFunctions.get(node.name)?.[0]) {
+      return
+    }
+    const missing = dropped.find(diagnostic => diagnostic.code === 'unknown-element')
+    if (missing !== undefined) {
+      this.report(
+        'unknown-element',
+        `Column '${node.name}()' is always empty here: ${missing.message}`,
+        node.span,
+        'error',
+        missing.name
+      )
     }
   }
 
@@ -1762,11 +1829,15 @@ class Analyzer {
     return survivors
   }
 
-  /** The candidates that can be a `target`: subtypes stay, supertypes narrow to the target. */
+  /**
+   * The candidates that `ofType(target)` may keep: a type that matches by the
+   * runtime rule stays, and a supertype narrows to the target. A `code` is
+   * neither for `string`, because `ofType()` selects FHIR primitives by exact type.
+   */
   private survivingTypes(types: readonly string[], target: string): string[] {
     const survivors = new Set<string>()
     for (const type of types) {
-      if (this.isTypeCompatible(type, target)) {
+      if (typeMatches(this.model, type, target.split('.'), 'ofType')) {
         survivors.add(type)
       } else if (this.isTypeCompatible(target, type) || this.mayHoldPrimitive(type, target)) {
         survivors.add(target)
@@ -2173,6 +2244,9 @@ const NARROW_HINT = ' — narrow it to one item with first(), last(), or single(
 function isCollection(state: StaticState): boolean {
   return state.types !== undefined && state.single === false
 }
+
+/** The variables that read the subject a projection runs on; a called DTO column reads its caller's. */
+export const CALL_CONTEXT_NAMES: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
 
 /**
  * A host-supplied declaration as the analyzer uses it: arity and signature,

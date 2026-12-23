@@ -107,6 +107,17 @@ whole result unknown: a type narrower than the evaluator builds gives a false
 `src/analyzer/analyze.test.ts` runs every operand shape through every operator
 against `evaluateTyped()`; add an operand shape there when a rule changes.
 
+A type with subtypes that lacks an element stands for the subtypes that have it,
+once another focus type has the element: `subject` on `Account | Resource` may
+be an ActivityDefinition's CodeableConcept. The analyzer reads all of them
+(`typesHolding`), and the type layer gives up (`SubtypeOnlyElement`), because
+listing subtypes would cost instantiations. Such a type may not be in the data,
+so an element is a collection only when every input type that has it repeats it;
+when only some do, its cardinality is unknown. The compiler reads the element
+under the JSON keys of every type the focus may hold, because each value uses a
+key of its own type, and refuses it when a key is another element of one of
+those types (`storesOther`).
+
 Normalize host declaration names through `src/typed/context-maps.ts`. Per-call
 declarations override engine defaults, matching runtime option merging.
 Infer literal `env` values before applying `envTypes`; explicit declarations
@@ -265,6 +276,10 @@ hold the shared implementation rules:
   `columnInputTypes` roots a column body's analysis on them, and
   `expressionBodyInput` types a called body from the focus types dispatch
   admits, so the checker does not call an `ofType()` empty that the engine fills.
+  Do not narrow a supertype focus to the root, even for one item: dispatch also
+  admits other types, as an `Age` column runs on a Quantity, and the narrowed
+  type refused valid calls. Without it, the checker misses some mistakes on a
+  call over `contained.first()`.
   Strict evaluation keeps a body's errors, so it reports the body on the declared
   input and uses the focus only to type the call: a `Resource` column may have a
   branch for each resource type.
@@ -329,6 +344,19 @@ class, not at each call. Variables resolve before env, so a
 caller's `vars` or `defineVariable()` would otherwise hide the DTO's own env
 value that the column's type was inferred from, and give one declaration two
 answers. Engine-level expression functions keep seeing the caller's variables.
+
+A called body also takes `%context`, `%resource`, and `%rootResource` from its
+caller. An element that the caller's value lacks reads as empty in the body
+(`resourceType` does not, because the engine reads it from JSON), and the call
+is an `unknown-element` error only when the body's result is then always empty
+(`reportEmptyColumn`). A body that still gives a value, such as
+`coalesce(%resource.status, code.text)` or a criteria's `false`, is not
+reported: `unknown-element` is in `DATA_INDEPENDENT_ERROR_CODES`, so hosts and
+builds refuse the call it marks. Neither is a call to a later declaration of an
+overloaded name, because an empty focus runs the first, nor a call on a focus
+that is always empty, as after `%resource.ofType(Observation)`. Strict
+evaluation throws on every such read. The rest of a called body's diagnostics
+stay dropped, because the column's class reports them.
 
 ## Recursion
 
@@ -666,7 +694,11 @@ initializer may construct an engine that reads another DTO definition.
 expose them. The cost: an exported class extending a class returned by a user
 function needs that function's return type written out when declarations are
 emitted (TS4094). `ViewBaseClass<Engine, Root, Options, Fields>` exists for that
-annotation; the dogfood factories use it.
+annotation; the dogfood factories use it. Keep `RequiredConstraint` exported from
+`dto.ts`: without a name for it, declaration emit expands it until `tsc` runs out
+of memory, before it can report TS4094. Do not export `RequiredColumnResult`: a
+required field's declaration would then name it, and no entry point has it.
+`pnpm check:package` compiles both cases.
 
 The walkers read a column only in a class `dtoClassesOf` proves to be a DTO:
 extending `<engine>.defineDto/defineView(...)` whose receiver is not another
@@ -753,8 +785,7 @@ engine is in the output.
   (`kindOf`), whether its `id` and `extension` sit in a `_name` sibling
   (`primitive`), whether a kept decimal can arrive (`mayBeDecimal`), what
   `ofType()` keeps, and which host declaration fits. A rule that reads
-  `state.types` alone states why a subtype cannot change its answer, as
-  element lookup does: a subtype inherits the element.
+  `state.types` alone states why a subtype cannot change its answer.
 - The engine checks a host function's declared input type against the items,
   and throws when none fits. The compiler has only the static types, so a call
   compiles when each type the focus may hold fits the declaration alone.

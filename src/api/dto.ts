@@ -296,8 +296,13 @@ type KindConstraint<Kind extends DtoKind, Options> = Kind extends 'dto' ? unknow
  * `required` is allowed only where the input type can name what it demands: a
  * path of singular element names from the root. Any other expression is
  * rejected at the option, and `default` covers it instead.
+ *
+ * Exported from this module, not from the package, so that declaration emit can
+ * name it: for a function that returns a class extending `DtoBase`, tsc writes
+ * `column()`'s signature out, and expands this alias until it runs out of
+ * memory when it has no name for it.
  */
-type RequiredConstraint<Root extends string, Expr extends string, Options> = Options extends { required: true }
+export type RequiredConstraint<Root extends string, Expr extends string, Options> = Options extends { required: true }
   ? [RequiredPathInput<Root, Expr>] extends [never]
     ? {
         readonly requiredPath: 'a required column reads a path of singular element names, such as id or meta.lastUpdated'
