@@ -893,7 +893,8 @@ engine is in the output.
 - The engine types an env value by its declaration, so the compiler reads the
   checker's type for `%name`. The build cannot see a caller's value: it writes
   what fits each `callerEnv` declaration (`declaredCallerEnv`), and the runtime
-  checks the call's env on each row, as the engine does (`declaredEnv`). A
+  checks the call's env once, before the first row (`declaredEnv`), as
+  `projectRows` does on the engine. A
   declaration that only the engine's parsers can check refuses the class.
 - `host()` compiles a call to a column only when the column does not depend on
   its caller. The engine runs a called column with the caller's `%context`,

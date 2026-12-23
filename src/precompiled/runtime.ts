@@ -545,12 +545,10 @@ function assertSupportedOptions(options: ProjectOptions | undefined): void {
 function projectRow(
   plan: Plan,
   subject: unknown,
-  callEnv: CompiledContext['e'],
+  env: CompiledContext['e'],
   at: RowPosition,
   reading: Reading
 ): object {
-  // Each row reports an env that does not fit, as on the engine.
-  const env = (reading.env ??= plan.callerEnv === undefined ? callEnv : declaredEnv(callEnv, plan.callerEnv))
   const items = collection(subject)
   // The engine types the subject of a decimal DTO as a decimal, which is never negative zero.
   const root = plan.cls.fhirType === 'decimal' ? items.map(unsigned) : items
@@ -576,32 +574,28 @@ function projectRow(
 interface Reading {
   /** The column a failing row was reading, for its ProjectionRowError. */
   column: string | undefined
-  /** The call's env, once it is known to fit the class's declarations. */
-  env?: CompiledContext['e']
 }
 
 function project(cls: DtoClass, input: unknown, options: ProjectOptions | undefined): unknown {
   assertSupportedOptions(options)
   const plan = planOf(cls)
-  const env = options?.env === undefined ? NO_ENV : collections(options.env, (baseOf(cls) as Base).callerEnv)
   const onRowError = options?.onRowError
-  const reading: Reading = { column: undefined }
-  if (!Array.isArray(input) && !isBundle(input)) {
-    if (onRowError === undefined) {
-      plan.check(input, 0)
-      return projectRow(plan, input, env, { index: 0, total: 1 }, reading)
-    }
-    return projectChecked(plan, input, env, { index: 0, total: 1 }, reading, onRowError)[0]
-  }
-  const subjects = toSubjects(input)
-  const total = subjects.length
+  const single = !Array.isArray(input) && !isBundle(input)
+  const subjects = single ? [input] : toSubjects(input).map(subject => subject.value)
   if (onRowError === undefined) {
-    subjects.forEach((subject, index) => plan.check(subject.value, index))
-    return subjects.map((subject, index) => projectRow(plan, subject.value, env, { index, total }, reading))
+    subjects.forEach((subject, index) => plan.check(subject, index))
   }
-  return subjects.flatMap((subject, index) =>
-    projectChecked(plan, subject.value, env, { index, total }, reading, onRowError)
+  // As on the engine, an env that does not fit fails the projection, not each row.
+  const passed = options?.env === undefined ? NO_ENV : collections(options.env, (baseOf(cls) as Base).callerEnv)
+  const env = plan.callerEnv === undefined ? passed : declaredEnv(passed, plan.callerEnv)
+  const reading: Reading = { column: undefined }
+  const total = subjects.length
+  const rows = subjects.flatMap((subject, index) =>
+    onRowError === undefined
+      ? projectRow(plan, subject, env, { index, total }, reading)
+      : projectChecked(plan, subject, env, { index, total }, reading, onRowError)
   )
+  return single ? rows[0] : rows
 }
 
 /** One row under `onRowError`: a failure becomes a ProjectionRowError the handler skips or stops on. */

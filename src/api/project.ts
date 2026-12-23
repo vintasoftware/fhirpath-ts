@@ -221,6 +221,8 @@ export function projectRows(
   roots?: Pick<DtoDefinition, 'fhirType' | 'columnRoots'>
 ): unknown[][] {
   const contexts = new ContextFactory(options, env)
+  // The rows share the env, so a value that cannot be bound fails the projection, not each row.
+  contexts.env()
   const subjects = toSubjects(input)
   const total = subjects.length
   // The column a failing row was reading, for its ProjectionRowError.

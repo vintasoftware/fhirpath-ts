@@ -104,7 +104,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   several object types, or several items without `collection: true`. A function's
   `envTypes` and a DTO's `callerEnv` also type what a body reads from its
   caller's env. An engine default that does not fit throws when the engine
-  is constructed. To migrate, correct the declaration or the value; a string
+  is constructed, and an `env` value of a projection throws before the first row:
+  `onRowError` does not receive it, nor the error of an `env` value that mixes
+  typed values and JSON, which it received for each row. To migrate, correct the declaration or the value; a string
   declared as `string` is now a `FHIR.string`, so write `ofType(string)` for
   `ofType(System.String)`, or declare `System.String`. Per-call `envTypes` and
   `varTypes` now merge with the engine's by name, as documented, where they

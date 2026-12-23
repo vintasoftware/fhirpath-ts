@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { analyzeDto, analyzeExpressionDetailed } from '../analyzer/index.ts'
+import { FhirPathTypeError, type ProjectionRowError } from '../errors.ts'
 import { r4, r4Model } from '../r4/index.ts'
 import type { FhirpathTypeDeclarations } from '../typed/infer.ts'
 import type { EvaluateOptions } from './compile.ts'
@@ -163,6 +164,50 @@ describe('a declared env value', () => {
       id = this.column('id')
     }
     expect(() => Row.from(patient, { env: { x: value } })).toThrow(message)
+  })
+
+  it('that does not fit stops a projection before its first row, whatever onRowError answers', () => {
+    const types = { who: { type: 'HumanName' } } as const
+    class Row extends r4.defineView('Patient', { callerEnv: types }) {
+      id = this.column('id')
+    }
+    class Registered extends r4.defineDto('Patient', { callerEnv: types }) {
+      family = this.column('%who.family')
+    }
+    // The class passes the value on without a type, so only the called column can refuse it.
+    class Calling extends r4.register(Registered).defineView('Patient', { callerEnv: ['who'] }) {
+      id = this.column('id')
+      family = this.column('family()')
+    }
+    const message = 'The env value %who does not fit its declared type HumanName'
+    const seen: string[] = []
+    const onRowError = ({ message: text, column }: ProjectionRowError): 'skip' => (
+      seen.push(`${column}: ${text}`),
+      'skip'
+    )
+    const misfit: EvaluateOptions = { env: { who: 'Doe' } }
+    const projections = [
+      (input: object[], options: object) => Row.from(input as never, { ...options, ...misfit } as never),
+      (input: object[], options: object) =>
+        r4.project(input, { id: 'id' }, { ...options, ...misfit, envTypes: types } as never),
+    ]
+    for (const project of projections) {
+      for (const input of [[], [patient], [patient, observation]]) {
+        for (const strict of [false, true]) {
+          expect(() => project(input, { strict, onRowError })).toThrow(new FhirPathTypeError(message))
+          expect(() => project(input, { strict, onRowError: () => 'stop' })).toThrow(new FhirPathTypeError(message))
+        }
+      }
+      expect(() => project([patient], {})).toThrow(message)
+    }
+    expect(seen).toEqual([])
+
+    // A row's own errors still go to onRowError.
+    expect(Row.from([patient, observation] as never, { env: { who: { family: 'Doe' } }, onRowError })).toEqual([
+      { id: 'p1' },
+    ])
+    expect(Calling.from([patient] as never, { ...misfit, onRowError } as never)).toEqual([])
+    expect(seen).toEqual([expect.stringMatching(/^undefined: /), expect.stringMatching(/^family: /)])
   })
 
   it('refuses several items unless the declaration is a collection, and an unknown type', () => {

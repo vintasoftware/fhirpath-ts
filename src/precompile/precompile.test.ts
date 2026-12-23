@@ -1655,13 +1655,22 @@ describe('precompiled classes', () => {
     for (const change of [{}, { part: -0 }, { who: undefined }, ...misfits]) {
       const env = { ...fitting, ...change }
       expect(outcome(pair.precompiled.Row, amy, { env })).toStrictEqual(outcome(pair.engine.Row, amy, { env }))
-      // Under onRowError the engine reports the env for each row.
-      const read = (Row: typeof pair.engine.Row): unknown => {
+      // An env that does not fit throws before the first row, also without one, and onRowError does not see it.
+      const read = (Row: typeof pair.engine.Row, input: unknown[]): unknown => {
         const errors: unknown[] = []
         const onRowError = (error: Error): 'skip' => (errors.push(error.message), 'skip')
-        return [Row.from([amy, sparse] as never, { env, onRowError } as never), errors]
+        return [outcome(Row, input, { env, onRowError }), errors]
       }
-      expect(JSON.stringify(read(pair.precompiled.Row))).toBe(JSON.stringify(read(pair.engine.Row)))
+      for (const input of [[], [amy, sparse], [{ resourceType: 'Observation' }, amy]]) {
+        const built = read(pair.precompiled.Row, input)
+        expect(JSON.stringify(built)).toBe(JSON.stringify(read(pair.engine.Row, input)))
+        if (misfits.includes(change)) {
+          expect(built).toEqual([{ name: 'FhirPathTypeError', message: expect.any(String) }, []])
+        }
+      }
+      // Without onRowError, both name a wrong subject first.
+      const wrong = [{ resourceType: 'Observation' }]
+      expect(outcome(pair.precompiled.Row, wrong, { env })).toStrictEqual(outcome(pair.engine.Row, wrong, { env }))
     }
     for (const change of misfits) {
       expect(outcome(pair.precompiled.Row, amy, { env: { ...fitting, ...change } })).toMatchObject({

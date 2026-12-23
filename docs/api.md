@@ -465,9 +465,10 @@ const rows = r4.project(patients, columns, {
 
 The error's message names only the row and column. `subject` is not
 enumerable, so logging or serializing the error leaves the resource out; the
-engine never logs or keeps it. Errors that do not depend on a row, such as a
-column that does not compile, still throw before any row is read. DTO `from()`
-takes the same option.
+engine never logs or keeps it. Errors that do not depend on a row still throw
+before any row is read, and `onRowError` does not receive them: a column that does
+not compile, or an `env` value that does not fit
+[its declaration](#type-context-declarations). DTO `from()` takes the same option.
 
 `project()` creates application data. Structure-to-structure transformation is
 the job of StructureMap and the FHIR Mapping Language.
@@ -954,7 +955,8 @@ r4.evaluate('%who.ofType(HumanName).family', undefined, {
 A value that does not fit throws a `FhirPathTypeError` that names the variable
 and its declared type, whether or not the expression reads it. An engine default
 that does not fit, in its `env` or in a function's own, throws when the engine is
-constructed. In a projection it is an error of each row. These do not fit:
+constructed. A projection throws before its first row, whatever `onRowError`
+answers. These do not fit:
 
 - a JSON value of another kind, such as a string declared as `HumanName`, `1.5`
   declared as `integer`, or text that is not a date declared as `date`;
@@ -979,7 +981,7 @@ type changes no type. `varTypes` declares types for the checkers only.
 A function's `envTypes` also type the values its body reads from the caller's
 env, and a DTO's `callerEnv` those a called column reads. So a body reads one
 type whoever calls it, and a caller's value that does not fit throws when the
-body reads it.
+body reads it, which in a projection is an error of the row.
 
 TypeScript infers a literal that a call passes for a name the engine declares
 from the literal. This is the declared type's value too, except for
