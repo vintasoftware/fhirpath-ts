@@ -190,6 +190,14 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   text. `evaluate()`, `toString()`, and DTO columns returned it with `Z`
   ([#161](https://github.com/vintasoftware/fhirpath-ts/issues/161)). The value
   compares as before.
+- `=`, `~`, and the functions that deduplicate with them compare a value built
+  by host code the same way from either side. An object with a property that
+  holds `undefined` compares as if the property were absent, as navigation
+  reads it, so `{ gender: undefined }` equals `{}`; it equaled
+  `{ active: true }` on the left of `=` and not on the right. An array with a
+  hole compares the hole as an `undefined` item; the hole was skipped on the
+  left only. See
+  [Equality and primitive extensions](docs/conformance.md#equality-and-primitive-extensions).
 
 ## 0.7.0 - 2026-12-18
 

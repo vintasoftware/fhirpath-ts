@@ -331,6 +331,9 @@ describe('equality (=, !=)', () => {
           { _g: [null, { id: 'x' }, null, {}] },
           { _g: [{ id: 'x' }, null] },
           { _g: 'non-object-sidecar' },
+          { x: undefined },
+          { a: 1, b: 0, x: undefined },
+          { _a: [null, { x: undefined }] },
         ]
         for (const a of samples) {
           const keyA = jsonEqualityKey(a)
@@ -348,11 +351,11 @@ describe('equality (=, !=)', () => {
         for (const unkeyable of [
           Number.NaN,
           { x: Number.NaN },
-          { x: undefined },
+          { x: [undefined] },
           new Date(1),
           sparse,
           cyclic,
-          { _a: [null, { x: undefined }] },
+          { _a: [null, { x: [undefined] }] },
         ]) {
           expect(jsonEqualityKey(unkeyable)).toBeUndefined()
         }
@@ -411,6 +414,47 @@ describe('equality (=, !=)', () => {
     expect(evaluate('(child | child).count()', data)).toEqual([2])
     expect(evaluate("child.where(id = '1').intersect(child).count()", data)).toEqual([1])
     expect(evaluate("child.exclude(child.where(id = '1')).id", data)).toEqual(['2'])
+  })
+
+  it('compares a value host code built as navigation reads it, from either side', () => {
+    // Host code can build what JSON cannot: a property that holds `undefined`,
+    // an array with a hole, a property that sits on a prototype.
+    const hole = new Array<unknown>(2)
+    hole[1] = 1
+    const cases: [a: unknown, b: unknown, equal: boolean][] = [
+      [{ gender: undefined }, { active: true }, false],
+      [{ gender: undefined }, { birthDate: undefined }, true],
+      [{ resourceType: 'Patient', gender: undefined }, { resourceType: 'Patient' }, true],
+      [hole, [2, 1], false],
+      [hole, [undefined, 1], true],
+      [{ toString: Object.prototype.toString }, { active: true }, false],
+    ]
+    for (const [a, b, equal] of cases) {
+      expect(jsonEquals(a, b)).toBe(equal)
+      expect(jsonEquals(b, a)).toBe(equal)
+    }
+
+    const env = {
+      unset: { resourceType: 'Patient', gender: undefined },
+      absent: { resourceType: 'Patient' },
+      other: { resourceType: 'Patient', active: true },
+    }
+    for (const [left, right] of [
+      ['%unset', '%absent'],
+      ['%absent', '%unset'],
+    ]) {
+      expect(evaluate(`${left} = ${right}`, {}, { env })).toEqual([true])
+      expect(evaluate(`${left} ~ ${right}`, {}, { env })).toEqual([true])
+      expect(evaluate(`(${left} | ${right}).count()`, {}, { env })).toEqual([1])
+    }
+    for (const [left, right] of [
+      ['%unset', '%other'],
+      ['%other', '%unset'],
+    ]) {
+      expect(evaluate(`${left} = ${right}`, {}, { env })).toEqual([false])
+      expect(evaluate(`${left} ~ ${right}`, {}, { env })).toEqual([false])
+      expect(evaluate(`(${left} | ${right}).count()`, {}, { env })).toEqual([2])
+    }
   })
 
   it('quantities with the same unit compare by value', () => {
