@@ -767,6 +767,10 @@ engine is in the output.
   `ofType()` keeps, and which host declaration fits. A rule that reads
   `state.types` alone states why a subtype cannot change its answer, as
   element lookup does: a subtype inherits the element.
+- A check that a value fits a declaration, or holds only the types a body was
+  compiled for, asks `typeOutside` in `src/precompile/dto.ts`. It reads the
+  subtypes and refuses a value of unknown type, the two parts a copy of the
+  check written by hand leaves out.
 - The engine checks a host function's declared input type against the items,
   and throws when none fits. The compiler has only the static types, so a call
   compiles when each type the focus may hold fits the declaration alone.

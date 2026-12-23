@@ -175,6 +175,27 @@ function externalTypes(name: string, options: AnalyzeOptions): string[] | undefi
 /** The names that read the subject the engine projects; a called column reads its caller's. */
 const SUBJECT_NAMES: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
 
+/**
+ * A type that a value of the static `types` may hold and `fits` refuses, if
+ * there is one. Every check that a value fits a declaration, or stays within
+ * the types some code was compiled for, asks this one question. A static type
+ * stands for itself and its subtypes (`possible`). A value the checker gives
+ * no type may hold any type, so the answer is the text that stands for one.
+ */
+function typeOutside(
+  possible: Unit['possible'],
+  types: readonly string[] | undefined,
+  fits: (type: string) => boolean
+): string | undefined {
+  return types === undefined ? 'a value of unknown type' : possible(types).find(type => !fits(type))
+}
+
+/** The `fits` of a value that must hold only what a value of the static types `covering` may hold. */
+function coveredBy(possible: Unit['possible'], covering: readonly string[]): (type: string) => boolean {
+  const covered = new Set(possible(covering))
+  return type => covered.has(type)
+}
+
 /** Whether a function's declared input types take a focus of these types. */
 function accepts(model: ModelProvider | undefined, fn: SingleCustomFunction, focus: readonly string[]): boolean {
   return unsatisfiedInput(model, fn.signature?.input?.types, focus) === undefined
@@ -625,8 +646,9 @@ export class DtoCompiler {
     // holds only where the two agree.
     if (definition.columnEnv !== undefined && Object.hasOwn(definition.columnEnv, name)) {
       if (types !== undefined) {
-        const covered = new Set(shared.possible(types))
-        const held = envCollection(name, definition.columnEnv[name]).find(item => !covered.has(item.type))
+        // The value is at hand, so each item is read for the type it has.
+        const fits = coveredBy(shared.possible, types)
+        const held = envCollection(name, definition.columnEnv[name]).find(item => !fits(item.type))
         if (held !== undefined) {
           throw new Unsupported(
             `%${name}, declared as ${types.join(' | ')}, which holds a value of type ${held.type}`,
@@ -693,8 +715,7 @@ export class DtoCompiler {
     if (declared !== undefined) {
       // The engine reads the types of the items and throws when none fits the
       // declaration, so the call compiles only when every type an item may have fits.
-      const held = focus === undefined ? undefined : possible(focus)
-      if (held?.every(type => accepts(model, declaration, [type])) !== true) {
+      if (typeOutside(possible, focus, type => accepts(model, declaration, [type])) !== undefined) {
         throw new Unsupported(
           `'${node.name}()' on a focus that may hold a type other than ${declared.join(' | ')}; narrow it with ofType()`,
           node.span
@@ -706,8 +727,7 @@ export class DtoCompiler {
       // the compiled body would answer for the wrong type.
       if (!isNative(declaration)) {
         const roots = declared.map(type => canonicalFocusType(model, type)).filter(type => type !== undefined)
-        const covered = new Set(possible(roots))
-        const outside = held.find(type => !covered.has(type))
+        const outside = typeOutside(possible, focus, coveredBy(possible, roots))
         if (outside !== undefined) {
           throw new Unsupported(
             `'${node.name}()' on ${outside}, which the column's root ${declared.join(' | ')} does not cover`,
@@ -721,7 +741,6 @@ export class DtoCompiler {
     // engine returns what the body it runs yields, and an empty focus runs the
     // name's first declaration, so the call's types must cover each of those.
     const typed = states.result.types
-    const covered = new Set(typed === undefined ? [] : possible(typed))
     const reference = (index: number): HostCall => {
       const candidate = candidates[index] as SingleCustomFunction
       if (isNative(candidate)) {
@@ -734,8 +753,7 @@ export class DtoCompiler {
       if (typed !== undefined && (index !== chosen || candidate.signature?.result !== undefined)) {
         // A criteria yields the Boolean the engine makes of its body.
         const yielded = candidate.criteria === true ? [SYSTEM_BOOLEAN] : this.analyzedColumn(origin)?.result.types
-        const outside =
-          yielded === undefined ? 'a value of unknown type' : possible(yielded).find(type => !covered.has(type))
+        const outside = typeOutside(possible, yielded, coveredBy(possible, typed))
         if (outside !== undefined) {
           throw new Unsupported(
             index === chosen
@@ -816,9 +834,7 @@ export class DtoCompiler {
       // column's, so the types it was compiled for cover the columns it calls.
       const compiled = externalTypes(name, own)
       if (compiled !== undefined) {
-        const covered = new Set(possible(compiled))
-        const here = externalTypes(name, options)
-        const outside = here === undefined ? 'a value of unknown type' : possible(here).find(type => !covered.has(type))
+        const outside = typeOutside(possible, externalTypes(name, options), coveredBy(possible, compiled))
         if (outside !== undefined) {
           return `a column compiled for %${name} as ${compiled.join(' | ')}, which here may hold ${outside}`
         }
