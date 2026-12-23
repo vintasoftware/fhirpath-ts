@@ -919,7 +919,7 @@ class Analyzer {
           node.name
         )
         // A called column's caller may have no value for the element, and the body goes on without it.
-        // The engine reads `resourceType` from JSON, though no type defines it.
+        // The engine reads `resourceType` from JSON, though no resource type defines it.
         if (this.inColumnBody && node.name !== 'resourceType') {
           return singleState([])
         }
