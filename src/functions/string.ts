@@ -1,39 +1,9 @@
 import type { EvaluationContext } from '../engine/context.ts'
+import { typedItems } from '../engine/typed-items.ts'
 import { FhirPathTypeError } from '../errors.ts'
-import type { AstNode } from '../parser/ast.ts'
-import { singleton, wrapBoolean } from '../values/collection.ts'
-import { SYSTEM_INTEGER, SYSTEM_STRING, systemTypeOf, type TypedValue } from '../values/typed-value.ts'
-import type { NodeEvaluator } from './iteration.ts'
+import { wrapBoolean } from '../values/collection.ts'
+import { SYSTEM_INTEGER, SYSTEM_STRING, type TypedValue } from '../values/typed-value.ts'
 import { type FhirPathFunction, registerFunction } from './registry.ts'
-
-/** Singleton String input; empty stays empty, anything else is a type error (spec "String Manipulation"). */
-function stringInput(name: string, input: TypedValue[]): string | undefined {
-  const item = singleton(input)
-  if (item === undefined) {
-    return undefined
-  }
-  if (systemTypeOf(item) !== SYSTEM_STRING) {
-    throw new FhirPathTypeError(`${name}() expects a String input, found ${item.type}`)
-  }
-  return item.value as string
-}
-
-function stringArgument(
-  name: string,
-  context: EvaluationContext,
-  input: TypedValue[],
-  node: AstNode,
-  evaluateNode: NodeEvaluator
-): string | undefined {
-  const item = singleton(evaluateNode(node, context, input))
-  if (item === undefined) {
-    return undefined
-  }
-  if (systemTypeOf(item) !== SYSTEM_STRING) {
-    throw new FhirPathTypeError(`${name}() expects a String argument, found ${item.type}`)
-  }
-  return item.value as string
-}
 
 const str = (value: string): TypedValue[] => [{ type: SYSTEM_STRING, value }]
 
@@ -51,11 +21,13 @@ function stringFunction(
     minArity: arity.min,
     maxArity: arity.max,
     evaluate: (context, input, args, evaluateNode) => {
-      const value = stringInput(name, input)
+      const value = typedItems.string(input, `${name}() expects a String input`)
       if (value === undefined) {
         return []
       }
-      const argValues = args.map(arg => stringArgument(name, context, input, arg, evaluateNode))
+      const argValues = args.map(arg =>
+        typedItems.string(evaluateNode(arg, context, input), `${name}() expects a String argument`)
+      )
       return body(value, argValues, context)
     },
   }

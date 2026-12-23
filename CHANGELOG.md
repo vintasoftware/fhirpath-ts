@@ -268,8 +268,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   a name that an engine's expression function reads and its caller does not bind, at
   the call. The evaluation throws there: `Undefined environment variable`. Declare
   the name, or pass it.
-- `lower()`, `join()`, and the other string functions give empty for a primitive
-  that has only an id or extensions, whatever its type, as `&` and `+` read it.
+- The string functions, such as `lower()` and `matches()`, give empty for a
+  primitive that has only an id or extensions, whatever its type, as `+` does. They
+  threw for one that is not a string. `join()` skips such an item, and
   `substring()` reads such a length as no length.
 - **Breaking:** strict evaluation reports a name that `varTypes` or `envTypes`
   declares and nothing binds. The evaluation threw on it after the check passed.

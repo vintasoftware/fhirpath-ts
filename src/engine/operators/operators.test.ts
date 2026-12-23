@@ -214,6 +214,8 @@ describe('equality (=, !=)', () => {
         expect(runMasked("'DOB: ' & birthDate")).toEqual(['DOB: '])
         expect(runMasked("'DOB: ' + birthDate")).toEqual([])
         expect(runMasked('birthDate.lower()')).toEqual([])
+        expect(runMasked("birthDate.indexOf('1')")).toEqual([])
+        expect(runMasked("'abc'.replace(birthDate, 'x')")).toEqual([])
         expect(runMasked("'abc'.startsWith(gender)")).toEqual([])
         expect(runMasked("name.given.join(',')")).toEqual(['Ada'])
       })
