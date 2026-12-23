@@ -2583,23 +2583,17 @@ describe('%resource in a class rooted at an element', () => {
     expect(analyzeDto(First).map(finding => finding.code)).toEqual(['unknown-element'])
   })
 
-  it('reads the body of a call on one contained resource as the type the column is for', () => {
+  it('accepts a call on one contained resource, whose element other resources repeat', () => {
     class MedicationDto extends r4.defineDto('Medication') {
       codeText = this.column('code.text')
-      state = this.column('status')
     }
-    const fp = r4.register(MedicationDto)
-    class Row extends fp.defineView('MedicationRequest') {
+    class Row extends r4.register(MedicationDto).defineView('MedicationRequest') {
       codeText = this.column('contained.first().codeText().upper()')
     }
     const medication = { resourceType: 'Medication', status: 'active', code: { text: 'aspirin' } }
     const request = { resourceType: 'MedicationRequest', contained: [medication] } as const
     expect(Row.from(request, { strict: true })).toEqual({ codeText: 'ASPIRIN' })
-    // A Medication's `status` is a code, which has no `text`.
-    class Wrong extends fp.defineView('MedicationRequest') {
-      text = this.column('contained.first().state().text')
-    }
-    expect(analyzeDto(Wrong).map(finding => finding.code)).toEqual(['unknown-element'])
+    expect(analyzeDto(Row)).toEqual([])
   })
 
   it('keeps the type of one item that dispatch admits without it being the type the column is for', () => {

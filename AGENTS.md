@@ -275,9 +275,10 @@ hold the shared implementation rules:
   `columnInputTypes` roots a column body's analysis on them, and
   `expressionBodyInput` types a called body from the focus types dispatch
   admits, so the checker does not call an `ofType()` empty that the engine fills.
-  One item typed `Resource` is of the root's type, because dispatch refuses any
-  other and a resource states its type. Do not narrow a datatype that way: a
-  Quantity runs an `Age` column.
+  Do not narrow a supertype focus to the root, even for one item: dispatch also
+  admits other types, as an `Age` column runs on a Quantity, and the narrowed
+  type refused valid calls. Without it, the checker misses some mistakes on a
+  call over `contained.first()`.
   Strict evaluation keeps a body's errors, so it reports the body on the declared
   input and uses the focus only to type the call: a `Resource` column may have a
   branch for each resource type.
