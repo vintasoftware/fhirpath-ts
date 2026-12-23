@@ -240,6 +240,12 @@ export function overlaid<Value>(under: NameTable<Value>, over: NameTable<Value> 
   return new Overlay(over, under)
 }
 
+/** A record's entries as a table, read in place. */
+export function recordTable<Value>(record: Readonly<Record<string, Value>>): NameTable<Value> {
+  const has = (name: string) => Object.hasOwn(record, name)
+  return { has, get: name => (has(name) ? record[name] : undefined) }
+}
+
 /** The table with no entries, which `overlaid` skips. */
 export const EMPTY_TABLE: NameTable<never> = new Map<string, never>()
 

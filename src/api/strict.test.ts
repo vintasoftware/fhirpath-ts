@@ -349,6 +349,8 @@ describe('strict evaluation', () => {
       // The body of a function the column calls reads the column's functions too.
       shoutVia = this.column('viaLabel().upper()')
       nested = this.column('shout().lower()')
+      // The function alone gives the column its type.
+      tag = this.column('label()')
     }
     const engine = base.register(PatientDto)
     const label = { expression: '1' }
@@ -356,6 +358,7 @@ describe('strict evaluation', () => {
       ['shout()', ['ENGINE']],
       ['shoutVia()', ['ENGINE']],
       ['nested()', ['engine']],
+      ['tag().upper()', ['ENGINE']],
       // Outside a column body, the call's own function wins.
       ['label() + 1', [2]],
       ['viaLabel() + 1', [2]],
