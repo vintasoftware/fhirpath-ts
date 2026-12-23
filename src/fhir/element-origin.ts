@@ -77,15 +77,15 @@ export function* ancestors(value: TypedValue): Generator<TypedValue> {
   }
 }
 
-function isResourceValue(value: TypedValue): boolean {
-  const raw = value.value
+/** Whether JSON is a resource, which states its `resourceType`. */
+export function isResourceJson(raw: unknown): boolean {
   return typeof raw === 'object' && raw !== null && typeof (raw as { resourceType?: unknown }).resourceType === 'string'
 }
 
 /** The nearest resource in a value's ancestry, the value itself included: what `%resource` refers to. */
 export function owningResource(value: TypedValue): TypedValue | undefined {
   for (const node of ancestors(value)) {
-    if (isResourceValue(node)) return node
+    if (isResourceJson(node.value)) return node
   }
   return undefined
 }
@@ -94,4 +94,12 @@ export function owningResource(value: TypedValue): TypedValue | undefined {
 export function rootResourceOf(resource: TypedValue): TypedValue {
   const origin = Origin.of(resource)
   return origin?.name === 'contained' ? origin.parent : resource
+}
+
+/** The error of reading `%resource` or `%rootResource` where the input has no owning resource, at runtime and in the checker. */
+export function noOwningResource(name: string): string {
+  return (
+    `%${name} is not available: the input has no owning resource. Pass it in 'env', which a DTO or view declares ` +
+    'with callerEnv, or type the input with toTyped(value, type, { in: resource })'
+  )
 }

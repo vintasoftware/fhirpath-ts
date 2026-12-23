@@ -33,6 +33,7 @@ import {
   isForeignModule,
   type LocalModuleOptions,
   mayBeUnprovenDtoOf,
+  mayBindVariables,
   type SiteContext,
   type SourceBindings,
   TAG_NAME,
@@ -60,7 +61,7 @@ export interface ExpressionSite {
   variables?: NonNullable<SiteContext['variables']>
   /** Ordered per-call vars, interpreted together with loaded engine defaults by analyzeSite. */
   variablePlan?: NonNullable<SiteContext['variablePlan']>
-  /** The call binds variables the source cannot name (a computed key or spread) — see `SiteContext`. */
+  /** The call or its DTO class may bind variables the source cannot name (a computed key or spread) — see `SiteContext`. */
   openVariables?: true
   /** Host function names the call's own `functions` option declares. */
   callFunctions?: NonNullable<SiteContext['callFunctions']>
@@ -176,6 +177,7 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
       extendsDtoBase: false,
       dtoBaseReceiver: undefined,
       ownRoot: undefined,
+      openVariables: false,
       baseName: undefined,
       baseCall: undefined,
       extendsOther: false,
@@ -192,6 +194,7 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
       heritage.extendsDtoBase = true
       heritage.dtoBaseReceiver = receiverRoot(base.expression)
       heritage.ownRoot = root === undefined ? undefined : tsAst.string(root)?.expression
+      heritage.openVariables = mayBindVariables<TS.Node>(base.arguments[1], tsAst)
     } else if (ts.isIdentifier(base)) {
       heritage.baseName = base.text
     } else if (ts.isCallExpression(base) && ts.isIdentifier(base.expression)) {
@@ -435,7 +438,7 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
     }
     const fhirType = checker.getTypeAtLocation(callee.expression).getProperty('fhirType')
     const root = fhirType === undefined ? undefined : checker.getTypeOfSymbolAtLocation(fhirType, callee)
-    return { root: root?.isStringLiteral() === true ? root.value : undefined }
+    return { root: root?.isStringLiteral() === true ? root.value : undefined, openVariables: true }
   }
 
   /** Whether TypeScript resolved an expression to this package's engine class. */
@@ -831,7 +834,7 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
             for (const candidate of callExpressionCandidates<TS.Node>(
               policy,
               index => args[index],
-              columnClass?.root,
+              columnClass,
               tsAst,
               policy.inputArg === undefined
                 ? undefined

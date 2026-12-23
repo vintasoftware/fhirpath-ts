@@ -4,6 +4,7 @@ import tseslint from 'typescript-eslint'
 import { describe, expect, it } from 'vitest'
 
 import eslintPlugin from '../eslint/index.ts'
+import { noOwningResource } from '../fhir/element-origin.ts'
 import { r4, r4Model } from '../r4/index.ts'
 import { createSiteFinder } from '../sites/index.ts'
 import { analyzeSite } from './analyze.ts'
@@ -766,6 +767,31 @@ describe('the walkers agree on a site’s context', () => {
         '}',
       ].join('\n'),
       expected: [],
+    },
+    {
+      name: '%resource on an element root is judged, in columns and vars, where no option may bind it',
+      code: [
+        "import { r4 } from 'fhirpath-ts/r4'",
+        "class Row extends r4.defineView('Observation.component', { vars: { v: '%resource.status' } }) {",
+        "  status = this.column('%rootResource.status')",
+        '}',
+        'class Sub extends Row {',
+        "  held = this.criteria('%resource.exists()')",
+        '}',
+        "class Given extends r4.defineDto('Observation.component', { callerEnv: ['resource'], vars: { v: '%resource' } }) {",
+        "  status = this.column('%resource.status')",
+        '}',
+        "class Based extends r4.defineView('Observation.component', { base: Given }) {",
+        "  status = this.column('%resource.status')",
+        '}',
+        "class Spread extends r4.defineView('Observation.component', options) {",
+        "  status = this.column('%resource.status')",
+        '}',
+        "class Whole extends r4.defineView('Observation') {",
+        "  status = this.column('%resource.status')",
+        '}',
+      ].join('\n'),
+      expected: ['resource', 'rootResource', 'resource'].map(name => `unknown-variable: ${noOwningResource(name)}`),
     },
     {
       name: 'project vars see env, row values, and only earlier vars',

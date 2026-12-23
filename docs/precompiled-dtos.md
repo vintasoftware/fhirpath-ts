@@ -49,7 +49,8 @@ or not it declares a class. That runtime throws on code that needs the engine:
   on a precompiled engine
   ([What a compiled module can use](#what-a-compiled-module-can-use));
 - `from()` and `project()` throw on an option other than `env` and `onRowError`,
-  and on an `env` key `%context`, `%resource`, or `%rootResource`;
+  and on an `env` key `%context`, or a `%resource` or `%rootResource` that the
+  class does not declare in `callerEnv`;
 - a matched module throws when it loads if the engine of one of its classes is
   constructed outside `dtos`.
 
@@ -214,17 +215,12 @@ columns it calls, that:
   `Patient` DTO's `%resource.id` called from an `Observation` view;
 - reads a `callerEnv` name that the calling class does not also take from its
   caller;
-- binds a name with `defineVariable()` that the calling class's `env` binds,
+- reads `%context`, `%resource`, or `%rootResource` where the calling class's
+  `env` binds it, or binds a name with `defineVariable()` that this `env` binds,
   which the engine refuses.
 
 A call from a class with the column's root, or a root FHIR derives from it,
 compiles: a `Resource` DTO's `%resource.id` runs on a `Patient` view.
-
-In a DTO on a backbone element, such as `Observation.component`, `%resource` is
-the component in `from()` and the Observation in a call from an Observation
-view. A build refuses what the two types would read differently, such as
-`%resource.tag()` for a column of an `Observation` DTO. Write
-`%resource.ofType(Observation).tag()`.
 
 The engine throws at a call to a column that is already running. So a build
 refuses a call to a column that calls itself, directly or through other columns,
@@ -275,8 +271,8 @@ types. These cases differ:
 - `from()` supports `env` and `onRowError` only; passing any other evaluation
   option (such as `strict`, `now`, `trace`, `vars`, or `functions`) throws a
   `FhirPathTypeError` naming the option.
-- Passing `%context`, `%resource`, or `%rootResource` in per-call `env` throws a
-  `FhirPathTypeError`.
+- Passing `%context` in per-call `env` throws a `FhirPathTypeError`. So does
+  `%resource` or `%rootResource`, unless the class declares it in `callerEnv`.
 
 ## How it works
 

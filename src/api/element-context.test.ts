@@ -296,6 +296,26 @@ describe('toTyped()', () => {
   })
 })
 
+describe('%resource and %rootResource of JSON input', () => {
+  const item = response.item[2]!
+
+  it('are the resource itself, and not available to an element', () => {
+    expect(r4.evaluate('%resource.status | %rootResource.status', response)).toEqual(['completed'])
+    expect(r4.evaluate('%context.linkId', item)).toEqual([item.linkId])
+    for (const input of [item, [response, item], 'note']) {
+      expect(() => r4.evaluate('%resource', input)).toThrow('%resource is not available')
+      expect(() => r4.evaluate('%rootResource', input)).toThrow('%rootResource is not available')
+      expect(() => r4.evaluate('%resource', input, { strict: true })).toThrow('%resource is not available')
+    }
+    expect(r4.evaluate('%resource', undefined)).toEqual([])
+    expect(r4.evaluate('%resource.status', item, { env: { resource: response } })).toEqual(['completed'])
+  })
+
+  it('are the input on an engine without a model, which cannot tell an element from a resource', () => {
+    expect(new FhirPathEngine().evaluate('%resource.linkId', item)).toEqual([item.linkId])
+  })
+})
+
 describe('%resource and %rootResource types', () => {
   const resultTypes = (expression: string, inputType: string) =>
     analyzeExpressionDetailed(expression, { model: r4Model, inputType }).result.types

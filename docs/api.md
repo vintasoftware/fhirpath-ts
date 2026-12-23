@@ -594,24 +594,31 @@ With typed input:
   the derived one, and may be typed (see
   [`%context` apart from the input](#context-apart-from-the-input)).
 
-JSON input is its own `%resource` and `%rootResource`. That includes a DTO
-`from()` subject: in a view on `Observation.component` both are the component,
-not the Observation, because a JSON component does not say which resource holds
-it. Pass what a column needs from the resource as a `callerEnv` value.
+A JSON resource is its own `%resource` and `%rootResource`. JSON of an element,
+such as a component or a HumanName, does not say which resource holds it, so on
+an engine with a model reading either one throws, unless `env` sets it. That
+includes a DTO or view on an element, because `from()` projects the element
+alone: `analyzeDto()`, `fhirpath-check`, the ESLint rule, and a precompiled
+build report such a read as an `unknown-variable` error. Read the element
+directly, as in `code.text`. A class that needs the resource declares it in
+`callerEnv`, and the projecting call passes it:
 
-The columns a view declares are typed and checked this way: in a view on
-`Observation.component`, `%resource.code` reads the component's code, and
-`%resource.status` infers `unknown` and is an `unknown-element` error in
-`analyzeDto()` and `fhirpath-check`. A `defineDto()` column can also be called
-at an element, as in `component.reportStatus()`, where `%resource` is the
-caller's. Its `%resource` is typed as any type on the root's path, here the
-Observation or the component, so `%resource.status` is accepted there, and it
-is still empty when `from()` projects the DTO. The call is checked with the
-caller's `%resource`: `reportStatus()` in a view on `Observation.component` is an
-`unknown-element` error, because the component has no `status` and the call is
-always empty. To call the column from both, read
-`%resource.ofType(Observation).status`, which is empty there. The same check
-covers `%context` and `%rootResource`.
+```ts
+class ComponentRow extends r4.defineView('Observation.component', {
+  callerEnv: { resource: { type: 'Observation' } },
+}) {
+  text = this.column('code.text')
+  status = this.column('%resource.status')
+}
+ComponentRow.from(component, { env: { resource: observation } })
+```
+
+A registered DTO column called at an element, as in `component.reportStatus()`,
+reads the caller's `%resource`. A class on Observation gives the Observation,
+and a class on `Observation.component` declares it in its own `callerEnv`. A
+call to a column that reads an element the caller's `%resource`,
+`%rootResource`, or `%context` does not have is always empty, and it is an
+`unknown-element` error.
 
 `toTyped()` types a JSON value the host found itself. With `{ in: resource }`
 it finds the value inside that resource by object identity, so the value keeps

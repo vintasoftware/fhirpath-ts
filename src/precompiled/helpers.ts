@@ -18,9 +18,11 @@
  * (`Unit.carry` in `src/precompile/expression.ts`).
  */
 import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
+import { isResourceJson, noOwningResource } from '../fhir/element-origin.ts'
 import { Decimal } from '../values/decimal.ts'
 import { jsonEquals } from '../values/json-equality.ts'
 import { jsonValue } from '../values/json-numbers.ts'
+import type { CompiledContext } from './runtime.ts'
 
 type Items = readonly unknown[]
 type Tri = boolean | undefined
@@ -564,11 +566,17 @@ export function definable(env: Readonly<Record<string, unknown[]>>, name: string
   }
 }
 
-/** A caller environment value; the projecting call must supply it. */
-export function callerEnv(env: Readonly<Record<string, unknown[]>>, name: string): unknown[] {
-  const value = env[name]
-  if (value === undefined) {
+/** `%name` from the projecting call's env. Without one, a projected resource is its own `%resource` and `%rootResource`. */
+export function callerEnv({ e, r }: CompiledContext, name: string): readonly unknown[] {
+  const value = e[name]
+  if (value !== undefined) {
+    return value
+  }
+  if (name !== 'resource' && name !== 'rootResource') {
     throw new FhirPathTypeError(`Undefined environment variable %${name}`)
   }
-  return value
+  if (!r.every(isResourceJson)) {
+    throw new FhirPathTypeError(noOwningResource(name))
+  }
+  return r
 }

@@ -19,6 +19,7 @@ import {
 } from '../engine/instance-selector.ts'
 import { typeMatches } from '../engine/type-matching.ts'
 import { FhirPathSyntaxError, type SourceSpan } from '../errors.ts'
+import { noOwningResource } from '../fhir/element-origin.ts'
 import { choiceElementOfKey } from '../fhir/fhir-json.ts'
 import { compileDateFormat } from '../functions/date-format.ts'
 import { intervalKindsMessage, intervalPrecisionMessage, intervalPrecisions } from '../functions/date-intervals.ts'
@@ -339,10 +340,11 @@ export function analyzeSite(
       inputType: site.dto === true ? columnInputTypes(options?.model, inputType) : inputType,
     }),
     functions: declared,
-    // A site does not say whether it is in a DTO or a view. The types a DTO
-    // gives `%resource` include the root, which is all a view gives it.
     variables: {
-      ...(site.dto === true && inputType !== undefined && dtoResource(options?.model, inputType)),
+      ...(site.dto === true &&
+        inputType !== undefined &&
+        site.openVariables !== true &&
+        projectedResource(options?.model, inputType)),
       ...variables,
     },
   }
@@ -384,7 +386,7 @@ export function analyzeSite(
   return diagnostics.filter(diagnostic => {
     // For `datatype-root`, see `checkDtoExpression`.
     if (diagnostic.code === 'unknown-variable' || diagnostic.code === 'datatype-root') {
-      return false
+      return readsNoOwner(diagnostic)
     }
     if (diagnostic.code !== 'unknown-function') {
       return true
@@ -417,25 +419,26 @@ function owningResource(model: ModelProvider, type: string): string | undefined 
 }
 
 /**
- * `%resource` in a `defineDto()` column on a backbone element: the JSON a class
- * projects, which is the element itself or, when another class calls the
- * column, the resource or an element around it. Any other root keeps the
- * built-in `%resource`.
+ * `%resource` and `%rootResource` in a class rooted at `root`, under every
+ * other declaration. A class projects JSON, and JSON of an element does not
+ * say which resource holds it.
  */
-export function dtoResource(
+export function projectedResource(
   model: ModelProvider | undefined,
   root: string | readonly string[]
 ): Record<string, DeclaredVariable> {
-  const types = [root].flat().map(type => model?.resolveType(type) ?? type)
-  return model !== undefined && types.every(type => owningResource(model, type) !== undefined)
-    ? { resource: { types: [...new Set(types.flatMap(pathTypes))], single: true } }
-    : {}
+  const types = [root].flat().flatMap(type => model?.resolveType(type) ?? [])
+  return model === undefined || types.every(type => owningResource(model, type) === type)
+    ? {}
+    : { resource: NO_OWNING_RESOURCE, rootResource: NO_OWNING_RESOURCE }
 }
 
-/** Each type on a canonical type's path: `FHIR.A`, `FHIR.A.b`, and `FHIR.A.b.c` for `FHIR.A.b.c`. */
-function pathTypes(type: string): string[] {
-  const names = type.split('.')
-  return names.slice(1).map((_, index) => names.slice(0, index + 2).join('.'))
+/** The declaration of a variable that only an owning resource gives, where the input has none. */
+const NO_OWNING_RESOURCE: DeclaredVariable = Object.freeze({})
+
+/** Whether a diagnostic reports `%resource` or `%rootResource` where the input has no owning resource. */
+function readsNoOwner({ code, name }: AnalyzerDiagnostic): boolean {
+  return code === 'unknown-variable' && (name === 'resource' || name === 'rootResource')
 }
 
 /** Recreate strict evaluation's vars prefix without flattening away engine/default insertion order. */
@@ -679,12 +682,12 @@ class Analyzer {
    * another root, the runtime reads them from the input's ancestry: a backbone
    * element's `%resource` is the resource its type path starts with, and the
    * container of a contained resource can be any resource, so `%rootResource`
-   * is unknown.
+   * is unknown. Undefined when the evaluation's input has no owning resource.
    */
-  private resourceState(name: 'resource' | 'rootResource'): StaticState {
+  private resourceState(name: 'resource' | 'rootResource'): StaticState | undefined {
     const resources = this.root.resources
     if (resources !== undefined) {
-      return resources[name] ?? singleState(undefined)
+      return resources[name]
     }
     const model = this.model
     const types = this.root.types
@@ -783,6 +786,9 @@ class Analyzer {
       return defined
     }
     const declared = this.declaredVariables.get(node.name)
+    if (declared === NO_OWNING_RESOURCE) {
+      return this.unavailable(node)
+    }
     if (declared !== undefined && !(this.inColumnBody && VAR_DECLARATION in declared)) {
       return this.declaredVariableState(declared, node.name)
     }
@@ -791,7 +797,7 @@ class Analyzer {
         return this.rootState()
       case 'resource':
       case 'rootResource':
-        return this.resourceState(node.name)
+        return this.resourceState(node.name) ?? this.unavailable(node)
       case 'ucum':
       case 'sct':
       case 'loinc':
@@ -808,6 +814,12 @@ class Analyzer {
     if (!scope.hasDynamic) {
       this.report('unknown-variable', `Undefined environment variable %${node.name}`, node.span, 'error', node.name)
     }
+    return UNKNOWN
+  }
+
+  /** `%resource` or `%rootResource` on an input with no owning resource, where the runtime throws. */
+  private unavailable({ name, span }: AstNode & { kind: 'external' }): StaticState {
+    this.report('unknown-variable', noOwningResource(name), span, 'error', name)
     return UNKNOWN
   }
 
@@ -1311,7 +1323,10 @@ class Analyzer {
         const dropped = this.diagnostics
           .splice(diagnosticCount)
           .filter(({ code }) => code !== 'unknown-element' || input.types?.length !== 0)
-        if (reportsUnbound && ownVariables) {
+        const unowned = dropped.find(readsNoOwner)
+        if (reportsUnbound && unowned !== undefined) {
+          this.report('unknown-variable', `In '${name}()', ${unowned.message}`, node.span, 'error', unowned.name)
+        } else if (reportsUnbound && ownVariables) {
           this.reportUnboundColumnName(node, declaration.columnNames, dropped)
           if (result.types?.length === 0 && this.readsCallContext) {
             this.reportEmptyColumn(node, declaration, dropped)

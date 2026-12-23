@@ -22,6 +22,7 @@ import {
   isCheckedTag,
   isForeignModule,
   type LocalModuleOptions,
+  mayBindVariables,
   REGISTER_NAME,
   type SiteContext,
   type SourceBindings,
@@ -147,12 +148,13 @@ function heritageOf(node: ESTree.ClassDeclaration | ESTree.ClassExpression): Cla
 function heritageOfBase(name: string | undefined, base: ESTree.Expression | null | undefined): ClassHeritage {
   const callee = base?.type === 'CallExpression' ? base.callee : undefined
   const extendsDtoBase = callee?.type === 'MemberExpression' && DTO_BASE_NAMES.has(nameOf(callee) ?? '')
-  const rootArgument = extendsDtoBase && base?.type === 'CallExpression' ? base.arguments[0] : undefined
+  const [rootArgument, options] = extendsDtoBase && base?.type === 'CallExpression' ? base.arguments : []
   return {
     name,
     extendsDtoBase,
     dtoBaseReceiver: extendsDtoBase ? receiverRoot(callee) : undefined,
     ownRoot: rootArgument === undefined ? undefined : estreeAst.string(rootArgument)?.expression,
+    openVariables: mayBindVariables<ESTree.Node>(options, estreeAst),
     baseName: base?.type === 'Identifier' ? base.name : undefined,
     baseCall: callee?.type === 'Identifier' ? callee.name : undefined,
     extendsOther:
@@ -452,7 +454,7 @@ const noInvalidExpressions: Rule.RuleModule = {
           for (const candidate of callExpressionCandidates<ESTree.Node>(
             call.policy,
             index => call.node.arguments[index],
-            dto?.root,
+            dto,
             estreeAst
           )) {
             if (candidate.expression !== undefined) {

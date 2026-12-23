@@ -14,7 +14,7 @@ import { copyEnv } from '../values/json-numbers.ts'
 
 /** What a compiled column reads besides its focus. */
 export interface CompiledContext {
-  /** The row's root, as a collection: `%context`, `%resource`, and `%rootResource`. */
+  /** The row's root, as a collection: `%context`, and `%resource` and `%rootResource` when it is a resource. */
   r: readonly unknown[]
   /** The DTO's `vars` for this row, in declaration order. */
   v: unknown[][]
@@ -69,6 +69,7 @@ interface DtoOptions {
   base?: DtoClass
   env?: Record<string, unknown>
   vars?: Record<string, unknown>
+  callerEnv?: readonly string[] | Record<string, unknown>
   [option: string]: unknown
 }
 
@@ -84,6 +85,8 @@ interface Base {
   env: Record<string, unknown>
   /** The names of its base's vars and its own, bare. */
   vars: string[]
+  /** The names its base's `callerEnv` and its own declare, bare. */
+  callerEnv: string[]
   base: DtoClass | undefined
 }
 
@@ -111,7 +114,11 @@ function asCollection(value: unknown): unknown[] {
   return Array.isArray(value) ? value.flatMap(asCollection) : [value]
 }
 
-/** Environment variables a precompiled projection cannot replace per call. */
+/**
+ * Environment variables a precompiled projection cannot replace per call: the
+ * columns were compiled for the projected JSON. A class that declares
+ * `resource` or `rootResource` in `callerEnv` was compiled for that value.
+ */
 const RESERVED_CALL_ENV: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
 
 /**
@@ -119,11 +126,11 @@ const RESERVED_CALL_ENV: ReadonlySet<string> = new Set(['context', 'resource', '
  * such as an `evaluateTyped()` result, with its type and ancestry. A compiled
  * column reads JSON only, so a typed value is refused here by name.
  */
-function collections(env: Record<string, unknown>, isCallEnv = false): Record<string, unknown[]> {
+function collections(env: Record<string, unknown>, callerEnv?: readonly string[]): Record<string, unknown[]> {
   const out: Record<string, unknown[]> = {}
   for (const [name, value] of Object.entries(env)) {
     const bare = bareName(name)
-    if (isCallEnv && RESERVED_CALL_ENV.has(bare)) {
+    if (callerEnv !== undefined && RESERVED_CALL_ENV.has(bare) && (bare === 'context' || !callerEnv.includes(bare))) {
       throw new FhirPathTypeError(`The env value %${bare} cannot be overridden on a precompiled class`)
     }
     const items = asCollection(value)
@@ -205,6 +212,7 @@ function createDtoBase(engine: FhirPathEngine, kind: DtoKind, fhirType: string, 
   Object.defineProperty(base, 'name', { value: `${fhirType}${kind === 'dto' ? 'Dto' : 'View'}` })
   Object.defineProperty(base, 'fhirType', { value: fhirType, enumerable: true })
   const inherited = options.base === undefined ? undefined : baseOf(options.base)
+  const given = options.callerEnv ?? []
   bases.set(base, {
     engine,
     kind,
@@ -212,6 +220,7 @@ function createDtoBase(engine: FhirPathEngine, kind: DtoKind, fhirType: string, 
     // Copied when the class is defined, as the engine snapshots a DTO's env.
     env: { ...inherited?.env, ...bareKeys(options.env === undefined ? undefined : copyEnv(options.env)) },
     vars: [...(inherited?.vars ?? []), ...Object.keys(bareKeys(options.vars))],
+    callerEnv: [inherited?.callerEnv ?? [], Array.isArray(given) ? given : Object.keys(given)].flat().map(bareName),
     base: options.base,
   })
   return base as unknown as DtoClass
@@ -537,7 +546,7 @@ interface Reading {
 function project(cls: DtoClass, input: unknown, options: ProjectOptions | undefined): unknown {
   assertSupportedOptions(options)
   const plan = planOf(cls)
-  const env = options?.env === undefined ? NO_ENV : collections(options.env, true)
+  const env = options?.env === undefined ? NO_ENV : collections(options.env, (baseOf(cls) as Base).callerEnv)
   const onRowError = options?.onRowError
   const reading: Reading = { column: undefined }
   if (!Array.isArray(input) && !isBundle(input)) {

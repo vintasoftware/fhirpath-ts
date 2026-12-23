@@ -15,9 +15,9 @@ import {
   columnInputTypes,
   type DeclaredFunction,
   type DeclaredVariable,
-  dtoResource,
   type EvaluationValueOption,
   type NodeStates,
+  projectedResource,
   type StaticState,
   withoutEvaluationValues,
 } from './analyze.ts'
@@ -206,11 +206,8 @@ export function forEachDtoExpression(
     ...analyzerEnvironmentVariables(definition.env, undefined, context.model),
     ...analyzerVariables(undefined, definition.callerEnvTypes),
   }
-  const analyze = (member: string, expression: string, column?: ColumnSpec, root: string = definition.fhirType) => {
-    const projected = context.inputType ?? root
-    // A view only projects JSON, which is its own `%resource`.
-    const subject = { types: [projected].flat(), single: true }
-    return visit({
+  const analyze = (member: string, expression: string, column?: ColumnSpec, root: string = definition.fhirType) =>
+    visit({
       member,
       expression,
       ...(column !== undefined && { column }),
@@ -218,9 +215,7 @@ export function forEachDtoExpression(
         ...context,
         inputType: context.inputType ?? columnInputTypes(context.model, root),
         variables: {
-          ...(definition.kind === 'view'
-            ? { resource: subject, rootResource: subject }
-            : dtoResource(context.model, projected)),
+          ...projectedResource(context.model, context.inputType ?? root),
           ...callerNames,
           ...context.variables,
           ...declared,
@@ -228,7 +223,6 @@ export function forEachDtoExpression(
         },
       },
     })
-  }
   for (const [name, value] of Object.entries(definition.vars ?? {})) {
     const source = typeof value === 'string' ? value : sourceOf(value)
     if (source !== undefined) {

@@ -557,15 +557,18 @@ export class DtoCompiler {
       }
       return { items: `E${property(name)}` }
     }
-    if (definition.callerEnvNames.includes(name)) {
+    const isCallerEnv = definition.callerEnvNames.includes(name)
+    if (isCallerEnv) {
       // The build does not see a caller's value, only its declaration.
       const declared = types?.find(type => !JSON_SYSTEM_TYPES.has(type) && !shared.resources.has(type))
       if (declared !== undefined) {
         throw new Unsupported(`%${name}, declared as ${declared}, a type the engine does not give a JSON value`, span)
       }
-      return { items: `${unit.helper('callerEnv')}(c.e, ${JSON.stringify(name)})` }
     }
-    if (name === 'context' || name === 'resource' || name === 'rootResource') {
+    if (isCallerEnv || name === 'resource' || name === 'rootResource') {
+      return { items: `${unit.helper('callerEnv')}(c, ${JSON.stringify(name)})` }
+    }
+    if (name === 'context') {
       return { items: 'c.r' }
     }
     const constant = BUILTIN_CONSTANTS[name]
@@ -760,10 +763,8 @@ export class DtoCompiler {
         }
       }
     }
-    const bound = [...use.defined].find(name => Object.hasOwn(definition.columnEnv ?? {}, name))
-    return bound === undefined
-      ? undefined
-      : `a column that binds %${bound} with defineVariable(), a name this class's env binds`
+    const bound = [...use.subjects, ...use.defined].find(name => Object.hasOwn(definition.columnEnv ?? {}, name))
+    return bound === undefined ? undefined : `a column that reads or defines %${bound}, a name this class's env binds`
   }
 
   /** What a column reads from its context and the columns it calls, through every column it may call. */

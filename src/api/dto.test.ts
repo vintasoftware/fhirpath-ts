@@ -2354,42 +2354,38 @@ describe('analyzeDto', () => {
 
 describe('%resource in a class rooted at an element', () => {
   const component = { code: { text: 'Systolic' }, valueQuantity: { value: 120 } }
+  const observation = { ...weighed, component: [component] }
 
-  it('is the element in a view, for the types, the checker, and the runtime', () => {
-    class ComponentRow extends r4.defineView('Observation.component') {
-      text = this.column('%resource.code.text')
-      amount = this.column('%rootResource.value.ofType(Quantity).value')
+  it('is not available to a class that projects the element, for the checker and the runtime', () => {
+    class ComponentRow extends r4.defineView('Observation.component', { vars: { state: '%resource.status' } }) {
+      text = this.column('code.text')
     }
-    const row = ComponentRow.from(component, { strict: true })
-    expectTypeOf(row.text).toEqualTypeOf<string | undefined>()
-    expectTypeOf(row.amount).toEqualTypeOf<number | undefined>()
-    expect(row).toEqual({ text: 'Systolic', amount: 120 })
-    expect(analyzeDto(ComponentRow)).toEqual([])
-
+    class ComponentDto extends r4.defineDto('Observation.component') {
+      status = this.column('%resource.status')
+      root = this.column('%rootResource.status')
+      text = this.column('%context.code.text')
+    }
     class NameRow extends r4.defineView('HumanName') {
       family = this.column('%resource.family')
     }
-    expectTypeOf(new NameRow().family).toEqualTypeOf<string | undefined>()
-    expect(NameRow.from({ family: 'Shaw' }, { strict: true })).toEqual({ family: 'Shaw' })
-    expect(analyzeDto(NameRow)).toEqual([])
-  })
-
-  it('has no element of the owning resource in a view', () => {
-    class ComponentRow extends r4.defineView('Observation.component', { vars: { state: '%resource.status' } }) {
-      status = this.column('%resource.status')
-      root = this.column('%rootResource.status')
-    }
-    expectTypeOf(new ComponentRow().status).toEqualTypeOf<unknown>()
-    expectTypeOf(new ComponentRow().root).toEqualTypeOf<unknown>()
-    expect(ComponentRow.from(component)).toEqual({ status: undefined, root: undefined })
-    expect(analyzeDto(ComponentRow).map(f => [f.member, f.code])).toEqual([
-      ['vars.state', 'unknown-element'],
-      ['status', 'unknown-element'],
-      ['root', 'unknown-element'],
+    expect(analyzeDto(ComponentRow).map(f => [f.member, f.code])).toEqual([['vars.state', 'unknown-variable']])
+    expect(analyzeDto(ComponentDto).map(f => [f.member, f.code, f.name])).toEqual([
+      ['status', 'unknown-variable', 'resource'],
+      ['root', 'unknown-variable', 'rootResource'],
     ])
+    expect(analyzeDto(NameRow)[0]?.message).toMatch(/^%resource is not available: .* declares with callerEnv/)
+    for (const strict of [false, true]) {
+      expect(() => ComponentRow.from(component, { strict })).toThrow('%resource is not available')
+      expect(() => ComponentDto.from(component, { strict })).toThrow('%resource is not available')
+      expect(() => NameRow.from({ family: 'Shaw' }, { strict })).toThrow('%resource is not available')
+    }
+    // The type is the owning resource's, which a call from an Observation class gives.
+    expectTypeOf(new ComponentDto().status).toEqualTypeOf<Observation['status'] | undefined>()
+    expectTypeOf(new ComponentDto().root).toEqualTypeOf<unknown>()
+    expectTypeOf(new NameRow().family).toEqualTypeOf<unknown>()
   })
 
-  it('is the value a view takes from its caller under that name', () => {
+  it('is the value a class takes from its caller under that name', () => {
     class ComponentRow extends r4.defineView('Observation.component', {
       callerEnv: { resource: { type: 'Observation' } },
     }) {
@@ -2397,11 +2393,13 @@ describe('%resource in a class rooted at an element', () => {
     }
     expectTypeOf(new ComponentRow().status).toEqualTypeOf<Observation['status'] | undefined>()
     expect(analyzeDto(ComponentRow)).toEqual([])
-    expect(ComponentRow.from(component, { env: { resource: weighed } })).toEqual({ status: weighed.status })
+    const env = { resource: weighed }
+    expect(ComponentRow.from(component, { env })).toEqual({ status: weighed.status })
+    expect(ComponentRow.from(component, { env, strict: true })).toEqual({ status: weighed.status })
+    expect(() => ComponentRow.from(component)).toThrow('%resource is not available')
   })
 
   it('has no type when the class only names it as a caller value', () => {
-    // The caller's Questionnaire has a Narrative as `text`, and the item a string.
     class ItemRow extends r4.defineView('Questionnaire.item', { callerEnv: ['%resource'] }) {
       text = this.column('%resource.text')
       own = this.column('%rootResource.text')
@@ -2410,9 +2408,8 @@ describe('%resource in a class rooted at an element', () => {
       text = this.column('%resource.text')
     }
     expectTypeOf(new ItemRow().text).toEqualTypeOf<unknown>()
-    expectTypeOf(new ItemRow().own).toEqualTypeOf<string | undefined>()
     expectTypeOf(new ItemDto().text).toEqualTypeOf<unknown>()
-    expect(analyzeDto(ItemRow)).toEqual([])
+    expect(analyzeDto(ItemRow).map(f => [f.member, f.code])).toEqual([['own', 'unknown-variable']])
     expect(analyzeDto(ItemDto)).toEqual([])
 
     // A list of names the types cannot see hides nothing.
@@ -2424,101 +2421,111 @@ describe('%resource in a class rooted at an element', () => {
     expectTypeOf(new LimitRow().limit).toEqualTypeOf<number | undefined>()
   })
 
-  it('is any element on the root path in a DTO, as the calling class projects it', () => {
-    class OptionDto extends r4.defineDto('Questionnaire.item.answerOption') {
-      text = this.column('%resource.text')
-    }
-    class ItemDto extends r4.register(OptionDto).defineDto('Questionnaire.item') {
-      optionText = this.column('answerOption.first().text()')
-    }
-    const item = { linkId: 'q', type: 'choice', text: 'A question', answerOption: [{ valueString: 'yes' }] } as const
-    // The Questionnaire's text is a Narrative, and the item's a string.
-    expectTypeOf<string>().toExtend<OptionDto['text']>()
-    expectTypeOf<{ status: 'empty'; div: string }>().toExtend<OptionDto['text']>()
-    expect(ItemDto.from(item)).toEqual({ optionText: 'A question' })
-  })
-
-  it('is the element or the resource around it in a DTO', () => {
-    class LocationDto extends r4.defineDto('Encounter.location') {
-      state = this.column('%resource.status')
-      typo = this.column('%resource.statuss')
-    }
-    // 'arrived' is a status of the Encounter, and 'active' one of its location.
-    expectTypeOf<'arrived' | 'active'>().toExtend<LocationDto['state']>()
-    expect(LocationDto.from({ location: {}, status: 'active' })).toEqual({ state: 'active', typo: undefined })
-    expect(analyzeDto(LocationDto).map(f => [f.member, f.code])).toEqual([['typo', 'unknown-element']])
-  })
-
-  it('is the resource around the element in a called DTO column', () => {
-    class ComponentDto extends r4.defineDto('Observation.component') {
+  it('is the resource of the calling class in a called column', () => {
+    class ComponentDto extends r4.defineDto('Observation.component', {
+      callerEnv: { resource: { type: 'Observation' } },
+    }) {
       reportStatus = this.column('%resource.status')
     }
-    class Row extends r4.register(ComponentDto).defineView('Observation') {
+    const engine = r4.register(ComponentDto)
+    class Row extends engine.defineView('Observation') {
       status = this.column('component.first().reportStatus()')
     }
-    expectTypeOf(new ComponentDto().reportStatus).toEqualTypeOf<Observation['status'] | undefined>()
     expect(analyzeDto(ComponentDto)).toEqual([])
     expect(analyzeDto(Row)).toEqual([])
-    expect(Row.from({ ...weighed, component: [component] })).toEqual({ status: weighed.status })
-    expect(ComponentDto.from(component)).toEqual({ reportStatus: undefined })
+    expect(Row.from(observation)).toEqual({ status: weighed.status })
+    expect(Row.from(observation, { strict: true })).toEqual({ status: weighed.status })
+
+    // A class on the element has none to give, unless it takes it from its own caller.
+    class ComponentRow extends engine.defineView('Observation.component') {
+      status = this.column('reportStatus()')
+    }
+    expect(analyzeDto(ComponentRow).map(f => [f.member, f.code])).toEqual([['status', 'unknown-variable']])
+    expect(() => ComponentRow.from(component)).toThrow('%resource is not available')
+    class Supplied extends engine.defineView('Observation.component', {
+      callerEnv: { resource: { type: 'Observation' } },
+    }) {
+      status = this.column('reportStatus()')
+    }
+    expect(analyzeDto(Supplied)).toEqual([])
+    expect(Supplied.from(component, { env: { resource: weighed } })).toEqual({ status: weighed.status })
   })
+
+  it('is reported at a call that reads it in another class or an engine function', () => {
+    const engine = new FhirPathEngine({ model: r4Model, functions: { stateOf: { expression: '%resource.status' } } })
+    class PatientDto extends engine.defineDto('Patient') {
+      own = this.column('%resource.id')
+    }
+    const withPatient = engine.register(PatientDto)
+    class ComponentDto extends withPatient.defineDto('Observation.component') {
+      viaFunction = this.column('stateOf()')
+      viaColumn = this.column('extension.value.ofType(Reference).resolve().ofType(Patient).own()')
+    }
+    class ComponentRow extends withPatient.register(ComponentDto).defineView('Observation.component') {
+      nested = this.column('viaFunction()')
+    }
+    class Row extends withPatient.register(ComponentDto).defineView('Observation') {
+      nested = this.column('component.first().viaFunction()')
+    }
+    expect(analyzeDto(ComponentDto).map(f => [f.member, f.code, f.message.split(':')[0]])).toEqual([
+      ['viaFunction', 'unknown-variable', "In 'stateOf()', %resource is not available"],
+      ['viaColumn', 'unknown-variable', "In 'own()', %resource is not available"],
+    ])
+    expect(analyzeDto(ComponentRow).map(f => [f.member, f.code])).toEqual([['nested', 'unknown-variable']])
+    expect(() => ComponentDto.from(component)).toThrow('%resource is not available')
+    expect(() => ComponentRow.from(component)).toThrow('%resource is not available')
+    expect(analyzeDto(Row)).toEqual([])
+    expect(Row.from(observation)).toEqual({ nested: 'final' })
+  })
+})
+
+describe('a called column that reads its caller context', () => {
+  const component = { code: { text: 'Systolic' }, valueQuantity: { value: 120 } }
 
   it('reports a call that is always empty, because the caller has no value for what its column reads', () => {
     class ConceptDto extends r4.defineDto('CodeableConcept') {
       codings = this.column('%context.coding')
-    }
-    const withConcept = r4.register(ConceptDto)
-    class ComponentDto extends withConcept.defineDto('Observation.component') {
-      reportStatus = this.column('%resource.status')
-      viaVariable = this.column("defineVariable('r', %resource).select(%r.status)")
-      nested = this.column('$this.reportStatus()')
-      typo = this.column('statuss')
+      viaVariable = this.column("defineVariable('c', %context).select(%c.coding)")
+      nested = this.column('$this.codings()')
+      typo = this.column('codingg')
       // These have a value whatever the caller is.
-      isFinal = this.criteria("%resource.status = 'final'")
-      hasStatus = this.criteria('%resource.status')
-      statusOrText = this.column('coalesce(%resource.status, code.text)')
-      guarded = this.column("iif(%resource is Observation, %resource.status, 'component')")
+      isCoded = this.criteria("%context.coding.code = 'x'")
+      hasCoding = this.criteria('%context.coding')
+      codingOrText = this.column('coalesce(%context.coding.code, text)')
+      guarded = this.column("iif(%context is CodeableConcept, %context.coding.code, 'component')")
     }
-    const fp = withConcept.register(ComponentDto)
-    class ComponentRow extends fp.defineView('Observation.component') {
-      status = this.column('reportStatus()')
-      viaVariable = this.column('viaVariable()')
-      nested = this.column('nested()')
+    const engine = r4.register(ConceptDto)
+    class ComponentRow extends engine.defineView('Observation.component') {
       codings = this.column('code.codings()')
-      typo = this.column('typo()')
-      final = this.column('isFinal()')
-      hasStatus = this.column('hasStatus()')
-      statusOrText = this.column('statusOrText()')
-      guarded = this.column('guarded()')
+      viaVariable = this.column('code.viaVariable()')
+      nested = this.column('code.nested()')
+      typo = this.column('code.typo()')
+      coded = this.column('code.isCoded()')
+      hasCoding = this.column('code.hasCoding()')
+      codingOrText = this.column('code.codingOrText()')
+      guarded = this.column('code.guarded()')
     }
-    const missing = (column: string, element: string) =>
-      `Column '${column}()' is always empty here: Element '${element}' is not defined on FHIR.Observation.component`
+    const missing = (column: string) =>
+      `Column '${column}()' is always empty here: Element 'coding' is not defined on FHIR.Observation.component`
     expect(analyzeDto(ComponentRow).map(finding => [finding.member, finding.code, finding.message])).toEqual([
-      ['status', 'unknown-element', missing('reportStatus', 'status')],
-      ['viaVariable', 'unknown-element', missing('viaVariable', 'status')],
-      ['nested', 'unknown-element', `Column 'nested()' is always empty here: ${missing('reportStatus', 'status')}`],
-      ['codings', 'unknown-element', missing('codings', 'coding')],
+      ['codings', 'unknown-element', missing('codings')],
+      ['viaVariable', 'unknown-element', missing('viaVariable')],
+      ['nested', 'unknown-element', `Column 'nested()' is always empty here: ${missing('codings')}`],
     ])
     expect({ ...ComponentRow.from(component) }).toEqual({
-      final: false,
-      hasStatus: false,
-      statusOrText: 'Systolic',
+      coded: false,
+      hasCoding: false,
+      codingOrText: 'Systolic',
       guarded: 'component',
     })
-    // The class reports its own mistake, and a call from the Observation is right.
-    expect(analyzeDto(ComponentDto).map(finding => finding.member)).toEqual(['typo'])
-    class Row extends fp.defineView('Observation') {
-      status = this.column('component.first().reportStatus()')
-      nested = this.column('component.first().nested()')
-    }
-    expect(analyzeDto(Row)).toEqual([])
-    expect(Row.from({ ...weighed, component: [component] })).toEqual({ status: 'final', nested: 'final' })
+    // The class reports its own mistake.
+    expect(analyzeDto(ConceptDto).map(finding => finding.member)).toEqual(['typo'])
     // The engine's strict evaluation refuses the same call.
-    class StatusRow extends fp.defineView('Observation.component') {
-      status = this.column('reportStatus()')
+    class CodingRow extends engine.defineView('Observation.component') {
+      codings = this.column('code.codings()')
     }
-    expect(StatusRow.from(component)).toEqual({ status: undefined })
-    expect(() => StatusRow.from(component, { strict: true })).toThrow(/unknown-element.*reportStatus/)
+    expect(CodingRow.from(component)).toEqual({ codings: undefined })
+    expect(() => CodingRow.from(component, { strict: true })).toThrow(/unknown-element.*codings/)
   })
 
   it('accepts a call to a column that reads resourceType, which the model does not define', () => {
@@ -2545,21 +2552,18 @@ describe('%resource in a class rooted at an element', () => {
     expect(analyzeDto(Row).map(finding => [finding.member, finding.code])).toEqual([['died', 'unknown-element']])
   })
 
-  it('accepts a call after ofType() of the resource, which a class on the element leaves empty', () => {
-    const engine = new FhirPathEngine({
-      model: r4Model,
-      functions: { languageOf: { expression: '%resource.language' } },
-    })
-    class ComponentDto extends engine.defineDto('Observation.component') {
-      label = this.column('(code.text | %resource.language).first()')
-      firstLabel = this.column('%resource.ofType(Observation).component.first().label()')
-      language = this.column('%resource.ofType(Observation).languageOf()')
+  it('accepts a call after ofType() that the caller leaves empty', () => {
+    const engine = new FhirPathEngine({ model: r4Model, functions: { codingOf: { expression: '%context.coding' } } })
+    class ConceptDto extends engine.defineDto('CodeableConcept') {
+      label = this.column('(text | %context.coding.display).first()')
+      firstLabel = this.column('%context.ofType(CodeableConcept).label()')
+      codings = this.column('%context.ofType(CodeableConcept).codingOf()')
     }
-    class Row extends engine.register(ComponentDto).defineView('Observation.component') {
-      firstLabel = this.column('firstLabel()')
-      language = this.column('language()')
+    class Row extends engine.register(ConceptDto).defineView('Observation.component') {
+      firstLabel = this.column('code.firstLabel()')
+      codings = this.column('code.codings()')
     }
-    expect(Row.from(component)).toEqual({ firstLabel: undefined, language: undefined })
+    expect(Row.from(component)).toEqual({ firstLabel: undefined, codings: undefined })
     expect(analyzeDto(Row)).toEqual([])
   })
 
@@ -2627,16 +2631,14 @@ describe('%resource in a class rooted at an element', () => {
   })
 
   it('reports it for an expression function that a called column runs', () => {
-    const engine = new FhirPathEngine({ model: r4Model, functions: { stateOf: { expression: '%resource.status' } } })
-    class ComponentDto extends engine.defineDto('Observation.component') {
-      reportStatus = this.column('stateOf()')
+    const engine = new FhirPathEngine({ model: r4Model, functions: { codingOf: { expression: '%context.coding' } } })
+    class ConceptDto extends engine.defineDto('CodeableConcept') {
+      codings = this.column('codingOf()')
     }
-    class ComponentRow extends engine.register(ComponentDto).defineView('Observation.component') {
-      status = this.column('reportStatus()')
+    class Row extends engine.register(ConceptDto).defineView('Observation.component') {
+      codings = this.column('code.codings()')
     }
-    expect(analyzeDto(ComponentDto)).toEqual([])
-    expect(analyzeDto(ComponentRow).map(finding => [finding.member, finding.code])).toEqual([
-      ['status', 'unknown-element'],
-    ])
+    expect(analyzeDto(ConceptDto)).toEqual([])
+    expect(analyzeDto(Row).map(finding => [finding.member, finding.code])).toEqual([['codings', 'unknown-element']])
   })
 })

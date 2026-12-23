@@ -44,7 +44,8 @@ _Avoid_: base, focus resource, sub-context
 **Owning resource**:
 The nearest resource in a typed value's ancestry, which `%resource` refers to.
 `%rootResource` is the container of a contained owning resource, and otherwise
-the owning resource itself.
+the owning resource itself. A JSON resource owns itself, and JSON of an element
+has no owning resource.
 _Avoid_: parent resource, root (a different term)
 
 **Writing to an element**:
