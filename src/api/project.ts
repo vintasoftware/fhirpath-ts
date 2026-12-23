@@ -1,17 +1,18 @@
 import { columnInputTypes } from '../analyzer/analyze.ts'
 import { envCollection, type EvaluationContext, type NameTable, scopeFor } from '../engine/context.ts'
 import { evaluateNode } from '../engine/evaluator.ts'
-import { ProjectionRowError } from '../errors.ts'
+import type { ProjectionRowError } from '../errors.ts'
 import { typedJson } from '../fhir/model-navigation.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { R4TypeOf } from '../r4/generated/type-maps.ts'
 import type { EmptyFhirpathTypeContext, FhirpathResultForContext } from '../typed/infer.ts'
 import { criteriaBoolean } from '../values/collection.ts'
 import { toCollection, type TypedValue, unwrapAll } from '../values/typed-value.ts'
-import { type BundleLike, toSubjects } from './bundle.ts'
+import type { BundleLike } from './bundle.ts'
 import { columnShaper, type PathColumn, type RowPosition } from './column-shape.ts'
 import { type Compiler, ContextFactory, type EvaluateOptions } from './compile.ts'
 import type { DtoDefinition } from './dto.ts'
+import type { RowReader } from './rows.ts'
 import { assertStrictExpression } from './strict.ts'
 
 /**
@@ -144,13 +145,6 @@ export type ProjectOptionsFor<Input> = [Input] extends [readonly unknown[] | Bun
   ? ProjectOptions
   : EvaluateOptions
 
-/** How `projectRows` treats a failing row; without it, the row's error throws as it is. */
-export interface RowErrorHandling {
-  onRowError: NonNullable<ProjectOptions['onRowError']>
-  /** Rejects a subject the projection cannot read, as a failure of its row. */
-  checkSubject?: (subject: unknown, index: number) => void
-}
-
 /** A projection's columns, each planned once and run for every row. */
 export type PlannedColumns = readonly (readonly [name: string, column: PlannedColumn])[]
 
@@ -178,20 +172,6 @@ export function planFixedColumns(columns: ProjectionColumns, compile: Compiler):
 }
 
 /**
- * A row as an object with one property per column, in column order. Keyed
- * stores past a dozen properties leave an object in V8's slow dictionary form,
- * so the DTO path writes values into its class instance instead (see
- * `projectRows`).
- */
-export function rowRecord(planned: PlannedColumns, values: readonly unknown[]): Record<string, unknown> {
-  const row: Record<string, unknown> = {}
-  for (let index = 0; index < planned.length; index++) {
-    row[(planned[index] as PlannedColumns[number])[0]] = values[index]
-  }
-  return row
-}
-
-/**
  * A row's root. A datatype or backbone subject takes its DTO's root type, so
  * its choice elements, dates, and type tests read by the model.
  */
@@ -203,40 +183,31 @@ function subjectRoot(subject: unknown, type: string | undefined, model: ModelPro
 }
 
 /**
- * Projects one row per input subject, as each column's value in column order.
+ * Prepares a projection of planned columns, and gives the reader of its rows.
  * Each row gets one shared context, so variables bind once and every column
  * reads the same values. Runtime `%rowIndex` and `%rowTotal` replace matching
- * environment entries. Every row is read before the caller builds row objects
- * from the values (`rowRecord`, or a DTO instance). `env`, when given, builds
- * the env table in place of `options.env` (see `ContextFactory`). `roots`, a
- * DTO's definition, gives the type of a subject that states none, and the types
- * strict evaluation checks each column on.
+ * environment entries. A row's values go into the object `newRow` makes. `env`, when given, builds the env table in place of
+ * `options.env` (see `ContextFactory`). `roots`, a DTO's definition, gives the
+ * type of a subject that states none, and the types strict evaluation checks
+ * each column on.
  */
-export function projectRows(
-  input: unknown,
+export function rowReader(
   planned: PlannedColumns,
   options: EvaluateOptions,
-  rowErrors?: RowErrorHandling,
+  newRow: () => object,
   env?: () => NameTable<TypedValue[]>,
   roots?: Pick<DtoDefinition, 'fhirType' | 'columnRoots'>
-): unknown[][] {
+): RowReader {
   const contexts = new ContextFactory(options, env)
   // The rows share the env, so a value that cannot be bound fails the projection, not each row.
   contexts.env()
-  const subjects = toSubjects(input)
-  const total = subjects.length
-  // The column a failing row was reading, for its ProjectionRowError.
-  let column: string | undefined
-  const projectRow = (subject: unknown, index: number): unknown[] => {
-    column = undefined
-    rowErrors?.checkSubject?.(subject, index)
+  return (subject, at, reading) => {
     const root = subjectRoot(subject, roots?.fhirType, options.model)
-    const at: RowPosition = { index, total }
     if (options.strict === true) {
       const typesOf = (type?: string) => (type === undefined ? undefined : columnInputTypes(options.model, type))
-      const strictOptions = { ...options, env: { ...options.env, rowIndex: index, rowTotal: total } }
+      const strictOptions = { ...options, env: { ...options.env, rowIndex: at.index, rowTotal: at.total } }
       for (const [name, plannedColumn] of planned) {
-        column = name
+        reading.column = name
         assertStrictExpression(
           plannedColumn.ast,
           root,
@@ -245,32 +216,18 @@ export function projectRows(
           typesOf(roots?.fhirType)
         )
       }
-      column = undefined
+      reading.column = undefined
     }
     const rowEnv = new Map([
-      ['rowIndex', envCollection('rowIndex', index)],
-      ['rowTotal', envCollection('rowTotal', total)],
+      ['rowIndex', envCollection('rowIndex', at.index)],
+      ['rowTotal', envCollection('rowTotal', at.total)],
     ])
     const context = contexts.create(root, rowEnv)
-    const values: unknown[] = []
-    for (const [name, plannedColumn] of planned) {
-      column = name
-      values.push(plannedColumn.read(root, context, at))
+    const row = newRow() as Record<string, unknown>
+    for (const [name, column] of planned) {
+      reading.column = name
+      row[name] = column.read(root, context, at)
     }
-    return values
+    return row
   }
-  if (rowErrors === undefined) {
-    return subjects.map((subject, index) => projectRow(subject.value, index))
-  }
-  return subjects.flatMap((subject, index) => {
-    try {
-      return [projectRow(subject.value, index)]
-    } catch (cause) {
-      const error = new ProjectionRowError(cause, { index, total, column, subject: subject.value })
-      if (rowErrors.onRowError(error) === 'skip') {
-        return []
-      }
-      throw error
-    }
-  })
 }

@@ -74,6 +74,8 @@ export interface HostExpressionFunction {
    * caller's env, so a body reads one type whoever calls it.
    */
   env?: (callerEnv: NameTable<TypedValue[]>, model: ModelProvider | undefined) => NameTable<TypedValue[]>
+  /** The bare names the function's own `env` binds, which hide a caller's variable of the same name. */
+  envNames?: ReadonlySet<string>
   /**
    * Host functions the body calls, laid over the caller's the same way as `env`.
    * A DTO column carries its defining engine's functions here, so a caller's
@@ -189,16 +191,20 @@ export interface NarrativeSanitizer {
  * after the parent changed.
  */
 export class VariableScope {
-  /** The nearest enclosing scope that held a binding when this one was made. */
+  /** The nearest enclosing scope that held a binding, or hid one, when this one was made. */
   readonly #outer: VariableScope | undefined
+  /** Names of the enclosing scopes that this scope does not see. */
+  readonly #hidden: ReadonlySet<string> | undefined
   #own: Map<string, TypedValue[]> | undefined
 
-  constructor(parent?: VariableScope) {
-    this.#outer = parent === undefined || parent.#own !== undefined ? parent : parent.#outer
+  constructor(parent?: VariableScope, hidden?: ReadonlySet<string>) {
+    const skipped = parent !== undefined && parent.#own === undefined && parent.#hidden === undefined
+    this.#outer = skipped ? parent.#outer : parent
+    this.#hidden = hidden
   }
 
   get(name: string): TypedValue[] | undefined {
-    return this.#own?.get(name) ?? this.#outer?.get(name)
+    return this.#own?.get(name) ?? (this.#hidden?.has(name) === true ? undefined : this.#outer?.get(name))
   }
 
   has(name: string): boolean {
@@ -678,8 +684,8 @@ function topAncestor(value: TypedValue): TypedValue {
  * The context an expression function's body runs in: `$this` bound to the
  * call's input, its own environment and functions laid over the caller's, and
  * a defineVariable() scope of its own. The scope sees the caller's variables,
- * which take priority over the environment because variable lookup happens
- * first, unless the function starts with no variables (`ownVariables`).
+ * except those the function's own `env` binds, whose value the function's result
+ * type came from. A function with `ownVariables` starts with none.
  */
 export function bodyContext(
   context: EvaluationContext,
@@ -691,7 +697,7 @@ export function bodyContext(
     env: host.env === undefined ? context.env : host.env(context.env, context.model),
     functions: overlaid(context.functions, host.functions),
     frame: { parent: context.frame, thisValue: input, index: undefined, total: undefined },
-    variables: host.ownVariables === true ? new VariableScope() : new VariableScope(context.variables),
+    variables: host.ownVariables === true ? new VariableScope() : new VariableScope(context.variables, host.envNames),
   }
 }
 

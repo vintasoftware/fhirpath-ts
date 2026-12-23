@@ -19,7 +19,7 @@ import type {
 } from '../typed/infer.ts'
 import { criteriaBoolean } from '../values/collection.ts'
 import type { TypedValue } from '../values/typed-value.ts'
-import { type BundleLike, isBundle, toSubjects } from './bundle.ts'
+import { type BundleLike, toSubjects } from './bundle.ts'
 import {
   type AnyExpression,
   type AsyncEvaluateOptions,
@@ -41,7 +41,6 @@ import {
 } from './compile.ts'
 import { type ConstraintCheckResult, evaluateConstraints, type FhirConstraint } from './constraints.ts'
 import {
-  assertInputMatchesDto,
   assertRegistrable,
   type BaseConstraint,
   type BaseFields,
@@ -67,14 +66,13 @@ import {
 import {
   planColumns,
   planFixedColumns,
-  type PlannedColumns,
   type Projection,
   type ProjectionColumns,
   type ProjectOptions,
   type ProjectOptionsFor,
-  projectRows,
-  rowRecord,
+  rowReader,
 } from './project.ts'
+import { projectInput } from './rows.ts'
 import { toTyped, type ToTypedOptions } from './to-typed.ts'
 import { CompiledXFhirQuery } from './x-fhir-query.ts'
 
@@ -670,62 +668,21 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
   >(input: Input, columns: Columns, options?: Declaring<Options>): EngineProjection<Columns, Input, Defaults, Options>
   project(input: unknown, columns: ProjectionColumns | DtoClass, projectOptions?: ProjectOptions): unknown {
     const { onRowError, ...options } = projectOptions ?? {}
-    if (typeof columns === 'function') {
-      this.assertProjectable(columns)
-      if (onRowError === undefined) {
-        // Without a handler, a subject of the wrong type fails the call before any option merges or column plans.
-        assertInputMatchesDto(input, columns)
-      }
-    }
-    const rows =
-      typeof columns === 'function'
-        ? this.projectDto(input, columns, options, onRowError)
-        : this.projectColumns(input, columns, options, onRowError)
-    return Array.isArray(input) || isBundle(input) ? rows : rows[0]
-  }
-
-  /** `project()` with plain columns, planned on every call since the caller owns the record. */
-  private projectColumns(
-    input: unknown,
-    columns: ProjectionColumns,
-    options: EvaluateOptions,
-    onRowError: ProjectOptions['onRowError']
-  ): Record<string, unknown>[] {
-    const merged = this.merged(options)
-    const planned = planColumns(columns, this.compileCached)
-    return projectRows(input, planned, merged, onRowError && { onRowError }).map(values => rowRecord(planned, values))
-  }
-
-  /** `project()` with a DTO: its columns plan once per compiler, and each row becomes a class instance. */
-  private projectDto(
-    input: unknown,
-    dto: DtoClass,
-    options: EvaluateOptions,
-    onRowError: ProjectOptions['onRowError']
-  ): unknown[] {
-    const { merged, env } = this.dtoOptions(dto, options)
-    const definition = dtoDefinition(dto)
-    const planned = planFixedColumns(definition.columns, this.compileCached)
-    return (
-      projectRows(
-        input,
-        planned,
-        merged,
-        onRowError && { onRowError, checkSubject: subjectMatchesDto(dto) },
-        env,
-        definition
+    if (typeof columns !== 'function') {
+      // Planned on every call, since the caller owns the record.
+      return projectInput(input, undefined, onRowError, () =>
+        rowReader(planColumns(columns, this.compileCached), this.merged(options), () => ({}))
       )
-        // Materialize each row as a class instance, so the DTO's own methods
-        // and getters see the projected values. The instance already holds
-        // every column field, so the writes keep its fast property layout.
-        .map(values => {
-          const row = new dto() as unknown as Record<string, unknown>
-          for (let index = 0; index < planned.length; index++) {
-            row[(planned[index] as PlannedColumns[number])[0]] = values[index]
-          }
-          return row
-        })
-    )
+    }
+    this.assertProjectable(columns)
+    return projectInput(input, subjectMatchesDto(columns), onRowError, () => {
+      const { merged, env } = this.dtoOptions(columns, options)
+      const definition = dtoDefinition(columns)
+      const planned = planFixedColumns(definition.columns, this.compileCached)
+      // A row is a class instance, so the DTO's own methods and getters see the projected values. It
+      // holds every column field from the start, so the writes keep its fast property layout.
+      return rowReader(planned, merged, () => new columns(), env, definition)
+    })
   }
 
   /**

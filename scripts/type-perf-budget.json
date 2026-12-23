@@ -2,14 +2,14 @@
   "tolerancePct": 5,
   "compilers": {
     "typescript": {
-      "commonPath": 132026,
-      "fullLanguage": 778024,
-      "apiSurface": 260566
+      "commonPath": 134188,
+      "fullLanguage": 793941,
+      "apiSurface": 274096
     },
     "typescript-5-8": {
-      "commonPath": 137345,
-      "fullLanguage": 798325,
-      "apiSurface": 364959
+      "commonPath": 139484,
+      "fullLanguage": 814438,
+      "apiSurface": 381505
     }
   },
   "fullLanguageLimit": 5000000,

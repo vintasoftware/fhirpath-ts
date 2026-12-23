@@ -979,6 +979,10 @@ as a `positiveInt`. Declare a `System.Quantity` for `{ value, unit }`. A declare
 name without a value stays undefined. Without a model, a declaration of a FHIR
 type changes no type. `varTypes` declares types for the checkers only.
 
+A declared name without a value is a promise that each call binds it. The static
+checkers take the declaration as it is, because they do not see the calls. Strict
+evaluation sees the call, so it refuses a declared name that nothing binds.
+
 A function's `envTypes` also type the values its body reads from the caller's
 env, and a DTO's `callerEnv` those a called column reads. So a body reads one
 type whoever calls it, and a caller's value that does not fit throws when the
@@ -1181,8 +1185,11 @@ const functions = {
 } satisfies Record<string, CustomFunction>
 ```
 
-The body receives the call focus. `%context` and environment values remain the
-caller's. Results keep FHIRPath type information. Direct or indirect recursion is
+The body receives the call focus. `%context`, environment values, and variables
+remain the caller's, except that a name in the function's own `env` always reads
+that value, also when a caller's variable has the same name. The checker reports a
+name that the body reads and the caller does not bind at the call. Results keep
+FHIRPath type information. Direct or indirect recursion is
 an error: a call to a function that is already running throws. The checker reports
 a call it can prove always gets there as `recursive-call`
 ([what it checks](static-checking.md#public-analyzer)). A literal body supplies its result type to callers. Add a signature

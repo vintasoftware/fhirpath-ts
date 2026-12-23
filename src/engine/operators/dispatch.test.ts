@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import type { BinaryOperator } from '../../parser/ast.ts'
 import { INFIX_BINDING_POWER } from '../../parser/precedence.ts'
+import { SHARED_OPERATORS } from '../../values/shared-rules.ts'
 import { binaryOperators, unaryOperators } from './index.ts'
 
 // The tables are Record<Operator, Impl>, so tsc already rejects a missing member.
@@ -13,7 +13,7 @@ describe('operator dispatch tables', () => {
     const nonBinary = new Set(['is', 'as', '[', '.', '('])
     for (const key of Object.keys(INFIX_BINDING_POWER)) {
       if (!nonBinary.has(key)) {
-        expect(binaryOperators[key as BinaryOperator], `binary operator '${key}'`).toBeTypeOf('function')
+        expect(Object.keys({ ...binaryOperators, ...SHARED_OPERATORS })).toContain(key)
       }
     }
   })

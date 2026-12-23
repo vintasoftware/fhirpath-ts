@@ -250,7 +250,9 @@ that reads its DTO's `vars`, also from the DTO's own columns and vars. The
 engine reports the variable as undefined there, or reads a value of that name
 from the caller's env.
 
-A refused column fails the build with its class, field, and the reason:
+A refused column fails the build with its class, field, and the reason. What
+`fhirpath-check` reports on a class comes first, and the compiler's own refusals
+once the class has no such error:
 
 ```text
 fhirpath-ts precompile: 1 expression(s) cannot be compiled:
@@ -316,28 +318,30 @@ import {
   defineCompiled as $fp_defineCompiled,
   equal as $fp_equal,
   first as $fp_first,
+  json as $fp_json,
   nav as $fp_nav,
   where as $fp_where,
 } from 'virtual:fhirpath-ts/precompiled'
 
 $fp_defineCompiled(PatientRow, $ => {
-  const E = $.e, F = $.f
-  return {
-    root: { resource: true, only: [] },
-    columns: {
-      family: (a, c) =>
-        $fp_nav(
-          $fp_first($fp_where($fp_nav(a, 'name'), (x1, i2) => $fp_equal($fp_nav(x1, 'use'), () => ['official']))),
-          'family'
+  const E = $.e, F = $.f, C = {
+    family: (a, c) =>
+      $fp_nav(
+        $fp_first(
+          $fp_json,
+          $fp_where($fp_json, $fp_nav(a, 'name'), (x1, i2) => $fp_equal($fp_nav(x1, 'use'), () => ['official']))
         ),
-    },
+        'family'
+      ),
   }
+  return { root: { resource: true, only: [] }, vars: [], columns: C }
 })
 ```
 
 `a` is the subject as a collection, and `c` holds the row's variables. `E` and
 `F` are the engine's `env` values and functions, read when the class first
 projects. Every value is an array, and a function or an operator is a call to a
-helper, which runs its arguments when the engine would. A bundler drops the
-helpers no column imports. A class with a `base` holds only the columns that
-differ from the base's.
+helper, which runs its arguments when the engine would. A helper that takes
+`$fp_json` is the engine's own function: `$fp_json` tells it how to read JSON
+values. A bundler drops the helpers no column imports. A class with a `base` holds
+the columns it inherits too.

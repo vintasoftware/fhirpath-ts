@@ -615,8 +615,8 @@ class Analyzer {
   private inPossibleBody = false
   /** Walking a called body for its type alone, after it was reported on its declared input. */
   private typingBody = false
-  /** The reports, at a call, of a DTO var a called column reads, so a call to that call keeps the var message. */
-  private readonly dtoVarReads = new WeakSet<AnalyzerDiagnostic>()
+  /** The reports, at a call, of a variable a called column does not see, so a call to that call keeps the message. */
+  private readonly variableReads = new WeakSet<AnalyzerDiagnostic>()
   /** Whether the column body being walked has read `%context`, `%resource`, or `%rootResource`, which its caller sets. */
   private readsCallContext = false
   /** Inside repeatedItems()'s exploratory walks, which read an unknown element as empty, as the runtime does. */
@@ -1229,9 +1229,8 @@ class Analyzer {
       const yielded = this.walkExpressionFunction(node, declaration, bodyInput, scope, chosen)
       return yielded.types === undefined ? undefined : yielded
     }
-    if (this.runtime) {
-      this.walkExpressionFunction(node, declaration, bodyInput, scope, chosen)
-    }
+    // The declared result types the call, and the body still says which names it reads.
+    this.walkExpressionFunction(node, declaration, bodyInput, scope, chosen)
     return undefined
   }
 
@@ -1274,12 +1273,12 @@ class Analyzer {
   /**
    * Infer a literal expression-function body under its call focus and
    * temporary local environment declarations. A static analysis drops the
-   * body's diagnostics, whose spans index the body's source. In a DTO
-   * column's body, an undefined name that a row of the column's class binds is
-   * reported once, at the call, when the focus chose this declaration
-   * (`reportsUnbound`; see `reportUnboundColumnName`). That includes a name
-   * read by an expression function the body calls, which runs with the
-   * column's variables.
+   * body's diagnostics, whose spans index the body's source, except for the
+   * undefined names it reads. The call reports those, when the focus chose this
+   * declaration (`reportsUnbound`). An engine function reads its caller's names,
+   * so the outermost call reports every one. A DTO column binds its own, so the
+   * call reports only a name that the caller could supply
+   * (`reportUnboundColumnName`), and the column's class the others.
    */
   private walkExpressionFunction(
     node: AstNode & { kind: 'call' },
@@ -1305,15 +1304,24 @@ class Analyzer {
     const ownEnv =
       this.ownEnvs.get(declaration) ?? new Map(Object.entries(typed(declaration.env, declaration.envTypes, this.model)))
     this.ownEnvs.set(declaration, ownEnv)
+    // The function's own values hide the caller's variables of the same names (`bodyContext`).
+    const own = normalizeEnvKeys(declaration.env)
+    for (const name of Object.keys(own)) {
+      functionScope.vars.delete(name)
+    }
     const diagnosticCount = this.diagnostics.length
     const { functions: callerFunctions, bodyEnv: callerEnv, inColumnBody, inPossibleBody, readsCallContext } = this
     // Both lie over the caller's, which a function the body calls reads too (`bodyContext`).
     this.functions = overlaid(callerFunctions, ownFunctions)
     this.inColumnBody = inColumnBody || ownVariables
-    // A column's declaration types a value that its class or the caller binds. It does not supply one.
-    const own = normalizeEnvKeys(declaration.env)
-    const binds = (name: string): boolean => Object.hasOwn(own, name) || this.declaredVariable(name) !== undefined
-    this.bodyEnv = overlaid(callerEnv, ownVariables ? new Map([...ownEnv].filter(([name]) => binds(name))) : ownEnv)
+    // A declaration types a value of the function's own or of its caller's env. It types no variable, and
+    // supplies no value: only a static check of an engine function takes it as a promise that the caller does.
+    const promised = !ownVariables && !this.runtime
+    const typedNames = [...ownEnv].filter(([name]) => {
+      const read = this.declaredVariable(name)
+      return Object.hasOwn(own, name) || (read === undefined ? promised : !(VAR_DECLARATION in read))
+    })
+    this.bodyEnv = overlaid(callerEnv, new Map(typedNames))
     this.inPossibleBody = inPossibleBody || !reportsUnbound
     this.readsCallContext = false
     let result = UNKNOWN
@@ -1336,19 +1344,27 @@ class Analyzer {
         const dropped = this.diagnostics
           .splice(diagnosticCount)
           .filter(({ code }) => code !== 'unknown-element' || input.types?.length !== 0)
-        const unowned = dropped.find(readsNoOwner)
-        if (reportsUnbound && unowned !== undefined) {
-          this.report('unknown-variable', `In '${name}()', ${unowned.message}`, node.span, 'error', unowned.name)
-        } else if (reportsUnbound && ownVariables) {
-          this.reportUnboundColumnName(node, declaration[COLUMN_NAMES], dropped)
+        // One report for each name, however often the body reads it.
+        const unbound = [
+          ...new Map(
+            dropped.filter(({ code }) => code === 'unknown-variable').map(found => [found.message, found])
+          ).values(),
+        ]
+        const unowned = unbound.filter(readsNoOwner).slice(0, 1)
+        if (!reportsUnbound) {
+          // The focus did not choose this declaration, so its body may never run.
+        } else if (!ownVariables && this.activeExpressionFunctions.size > 1) {
+          // Another body makes this call, so the call to that body reports what this one reads.
+          this.diagnostics.push(...unbound, ...dropped.filter(({ code }) => code === 'unknown-element'))
+        } else if (!ownVariables || unowned.length > 0) {
+          for (const { message, name: read } of ownVariables ? unowned : unbound) {
+            this.report('unknown-variable', `In '${name}()', ${message}`, node.span, 'error', read)
+          }
+        } else {
+          this.reportUnboundColumnName(node, declaration[COLUMN_NAMES], unbound, callerScope)
           if (result.types?.length === 0 && this.readsCallContext) {
             this.reportEmptyColumn(node, declaration, dropped)
           }
-        } else if (reportsUnbound && !ownVariables && inColumnBody) {
-          // A function a column body calls runs with the column's variables, so the column reports its reads.
-          this.diagnostics.push(
-            ...dropped.filter(({ code }) => code === 'unknown-variable' || code === 'unknown-element')
-          )
         }
       }
       this.frames.pop()
@@ -1361,33 +1377,39 @@ class Analyzer {
 
   /**
    * Reports, at a call to a DTO column, the first name its body reads that the
-   * call leaves unbound and that a row of the column's class binds: a var of
-   * the DTO or its engine, which binds only on the class's own rows, or a name
-   * the caller supplies, a `callerEnv` name or a row name
-   * (`PROJECT_ROW_VARIABLES`). Any other unbound name is the class's own
-   * error, reported on the class. A var report from a column this one calls
-   * keeps its message.
+   * call leaves unbound and that the column's class or the caller binds: a
+   * variable of either, which a called column does not see, or a name the caller
+   * supplies, a `callerEnv` name or a row name (`PROJECT_ROW_VARIABLES`). Any
+   * other unbound name is the class's own error, reported on the class. A
+   * variable's report from a column this one calls keeps its message.
    */
   private reportUnboundColumnName(
     node: AstNode & { kind: 'call' },
     names: ColumnNames | undefined,
-    dropped: readonly AnalyzerDiagnostic[]
+    unbounds: readonly AnalyzerDiagnostic[],
+    callerScope: VariableScope
   ): void {
-    for (const unbound of dropped) {
+    for (const unbound of unbounds) {
       const variable = unbound.name
-      if (unbound.code !== 'unknown-variable' || unbound.severity !== 'error' || variable === undefined) {
+      if (variable === undefined) {
         continue
       }
       const column = `Column '${node.name}()' reads %${variable}`
-      if (this.dtoVarReads.has(unbound) || names?.vars.includes(variable) === true) {
+      const declared = this.declaredVariables.get(variable)
+      if (
+        this.variableReads.has(unbound) ||
+        names?.vars.includes(variable) === true ||
+        callerScope.vars.has(variable) ||
+        (declared !== undefined && VAR_DECLARATION in declared)
+      ) {
         this.report(
           'unknown-variable',
-          `${column}, which is undefined where the column runs as a function`,
+          `${column} from its caller's env; the variable '${variable}' does not reach a column that runs as a function`,
           node.span,
           'error',
           variable
         )
-        this.dtoVarReads.add(this.diagnostics.at(-1) as AnalyzerDiagnostic)
+        this.variableReads.add(this.diagnostics.at(-1) as AnalyzerDiagnostic)
         return
       }
       if (names?.callerEnv.includes(variable) === true) {

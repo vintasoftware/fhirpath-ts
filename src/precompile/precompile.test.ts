@@ -1318,9 +1318,29 @@ function measures(lib: Lib) {
 }
 
 describe('a subclass that redeclares columns of its base', () => {
-  // A class holds only the columns whose code differs from its base's, so the code must say all that differs.
+  it('compiles an inherited var on its own root', () => {
+    const { engine, precompiled } = both(lib => {
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model })
+      class Base extends fp.defineView('Resource', { vars: { who: 'ofType(Patient).name.first().family' } }) {
+        who = this.column('%who')
+      }
+      class ObservationRow extends fp.defineView('Observation', { base: Base }) {
+        status = this.column('status')
+      }
+      class PatientRow extends fp.defineView('Patient', { base: Base, vars: { shout: '%who.upper()' } }) {
+        shout = this.column('%shout')
+      }
+      return { Base, ObservationRow, PatientRow }
+    })
+    expect(outcome(precompiled.Base, amy)).toEqual({ who: 'Shaw' })
+    expect(outcome(precompiled.PatientRow, amy)).toEqual({ who: 'Shaw', shout: 'SHAW' })
+    expect(outcome(precompiled.PatientRow, amy)).toEqual(outcome(engine.PatientRow, amy))
+    expect(outcome(precompiled.ObservationRow, weight)).toEqual({ who: undefined, status: weight.status })
+    expect(outcome(precompiled.ObservationRow, weight)).toEqual(outcome(engine.ObservationRow, weight))
+  })
+
   it('gives its own where only a literal or an element differs', () => {
-    const { engine, precompiled, code } = both(lib => {
+    const { engine, precompiled } = both(lib => {
       class Base extends lib.r4.defineView('Patient') {
         kept = this.column("name.where(use = 'official').family")
         text = this.column("telecom.where(system = 'phone').value")
@@ -1354,7 +1374,6 @@ describe('a subclass that redeclares columns of its base', () => {
     })
     expect(outcome(precompiled.Row, input)).toEqual(outcome(engine.Row, input))
     expect(outcome(precompiled.Base, input)).toEqual(outcome(engine.Base, input))
-    expect(code.Row).not.toContain('kept')
   })
 })
 
@@ -1465,14 +1484,13 @@ describe('precompiled classes', () => {
     expect(row.fhirType).toBe('Observation')
   })
 
-  it('keeps in a subclass only the members that differ from its base', () => {
-    expect(code.ResourceRow).toContain('"id"')
-    expect(code.ObservationRow).not.toContain('"id"')
-    expect(code.WeightRow).toContain('"kilos"')
-    expect(code.WeightRow).toContain('"name"')
-    expect(code.WeightRow).not.toContain('"reading"')
-    // Only the var the subclass adds; the base's two are inherited.
-    expect(code.WeightRow.match(/^\(a, c\) =>/gm)).toHaveLength(1)
+  it('holds every column and var in a subclass, those of its bases included', () => {
+    for (const column of ['id', 'reading', 'name']) {
+      expect(code.WeightRow).toContain(`"${column}": (a, c) =>`)
+    }
+    // The base's two vars, and then the one the subclass adds.
+    expect(code.WeightRow.match(/\["\w+", \(a, c\) =>/g)).toHaveLength(3)
+    expect(code.WeightRow).toContain('["kilos", (a, c) =>')
   })
 
   it('refuses the subjects the engine refuses, with its messages', () => {
@@ -2083,7 +2101,7 @@ describe('classes the compiler refuses', () => {
     expect(reasons(Row)).toEqual(["its engine declares 'vars', which are read against the caller's root"])
   })
 
-  it('a base that is not compiled, and every class after it', () => {
+  it('an inherited column, unless the subclass redeclares it', () => {
     const engine = new FhirPathEngine({ model: r4Model })
     class Base extends engine.defineView('Resource') {
       now = this.column('today()')
@@ -2091,7 +2109,11 @@ describe('classes the compiler refuses', () => {
     class Row extends engine.defineView('Patient', { base: Base }) {
       id = this.column('id')
     }
-    expect(reasons(Row)).toEqual(['its base Base is not compiled'])
+    class Redeclared extends engine.defineView('Patient', { base: Base }) {
+      override now = this.column('birthDate') as never
+    }
+    expect(reasons(Row)).toEqual(['the compiler does not translate today()'])
+    expect(reasons(Redeclared)).toEqual([])
   })
 
   it('a call to a column of a DTO that is not compiled', () => {
@@ -2503,7 +2525,12 @@ describe('classes the compiler refuses', () => {
     }
     const always = (name: string): string =>
       `the checker reports: Function '${name}' calls itself, directly or through another function`
-    expect(reasons(PatientDto)).toEqual([again('loop'), always('pong'), always('ping')])
+    // The checker's errors come first; the compiler reads a class that has none.
+    expect(reasons(PatientDto)).toEqual([always('pong'), always('ping')])
+    class LoopDto extends engine.defineDto('Patient') {
+      loop = this.column('iif(contained.ofType(Patient).exists(), contained.ofType(Patient).loop(), id)')
+    }
+    expect(reasons(LoopDto)).toEqual([again('loop')])
     expect(analyzeDto(Row)).toEqual([])
     expect(outcome(Row, amy)).toEqual({ value: amy.id })
     expect(outcome(Row, { ...sparse, contained: [amy] })).toMatchObject(runningError('loop'))
@@ -2511,7 +2538,7 @@ describe('classes the compiler refuses', () => {
 
   // A called column starts with no variables, also when its own DTO projects; the checker reports the call.
   const varRead = (name: string, variable: string): string =>
-    `the checker reports: Column '${name}()' reads %${variable}, which is undefined where the column runs as a function`
+    `the checker reports: Column '${name}()' reads %${variable} from its caller's env; the variable '${variable}' does not reach a column that runs as a function`
   const undefinedVariable = (name: string): object => ({ message: `Undefined environment variable %${name}` })
   it('a call to a column that reads a var of its DTO', () => {
     const engine = new FhirPathEngine({ model: r4Model })
@@ -2599,18 +2626,6 @@ describe('classes the compiler refuses', () => {
     ])
   })
 
-  it('an inherited var that reads the root, which the subclass narrows', () => {
-    const engine = new FhirPathEngine({ model: r4Model })
-    class Base extends engine.defineView('Resource', { vars: { who: 'ofType(Patient).name.first().family' } }) {
-      who = this.column('%who')
-    }
-    class Row extends engine.defineView('Observation', { base: Base }) {
-      status = this.column('status')
-    }
-    expect(reasons(Base)).toEqual([])
-    expect(reasons(Row)).toEqual(["the inherited var 'who' compiles differently than on its base"])
-  })
-
   it('a var the compiler refuses, once', () => {
     class Row extends new FhirPathEngine({ model: r4Model }).defineView('Patient', { vars: { now: 'today()' } }) {
       id = this.column('id')
@@ -2622,7 +2637,9 @@ describe('classes the compiler refuses', () => {
     class Row extends new FhirPathEngine({ model: r4Model }).defineView('Patient') {
       bad = this.column('name..family')
     }
-    expect(reasons(Row)).toEqual(["Expected an element or function name after '.', got '.' (line 1, column 6)"])
+    expect(reasons(Row)).toEqual([
+      "the checker reports: Expected an element or function name after '.', got '.' (line 1, column 6)",
+    ])
   })
 
   it('an environment name the engine declares a type for and no value', () => {
@@ -2668,10 +2685,12 @@ describe('the precompiled runtime', () => {
     class Row extends new FhirPathEngine({ model: r4Model }).defineView('Patient') {
       id = this.column('id')
     }
-    expect(() => runtime.defineCompiled(Row, () => ({ root: { resource: true, only: [] }, columns: {} }))).toThrow(
-      FhirPathTypeError
-    )
-    expect(() => runtime.defineCompiled(Row, () => ({ root: { resource: true, only: [] }, columns: {} }))).toThrow(
+    expect(() =>
+      runtime.defineCompiled(Row, () => ({ root: { resource: true, only: [] }, vars: [], columns: {} }))
+    ).toThrow(FhirPathTypeError)
+    expect(() =>
+      runtime.defineCompiled(Row, () => ({ root: { resource: true, only: [] }, vars: [], columns: {} }))
+    ).toThrow(
       "Row was precompiled, but its engine was constructed outside the precompiled modules; add the module that calls new FhirPathEngine() to the precompile plugin's 'dtos'"
     )
   })
@@ -2689,7 +2708,7 @@ describe('the precompiled runtime', () => {
     class Row extends new PRECOMPILED.FhirPathEngine({ model: PRECOMPILED.r4Model }).defineView('Patient') {
       id = this.column('id')
     }
-    runtime.defineCompiled(Row, () => ({ root: { resource: true, only: [] }, columns: {} }))
+    runtime.defineCompiled(Row, () => ({ root: { resource: true, only: [] }, vars: [], columns: {} }))
     expect(() => (Row as unknown as { from: From }).from(amy)).toThrow(
       "Row column 'id' was not precompiled; rebuild after changing the class"
     )

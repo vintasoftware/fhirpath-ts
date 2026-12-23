@@ -339,10 +339,11 @@ registered function call has a focus but no row.
 
 A called DTO column starts with no variables (`ownVariables`, set where a
 column carries its function table). At a call, the analyzer reports a name
-the column reads that the call leaves unbound when a row of the column's
-class binds it: a var of the DTO or of its engine, a `callerEnv` name the
-caller must supply, or `%rowIndex`/`%rowTotal` (`PROJECT_ROW_VARIABLES`),
-which a call outside a projection must pass in its env. Every var declaration
+the column reads that the call leaves unbound when the column's class or the
+caller has it: a variable of either, which does not reach the column, a
+`callerEnv` name the caller must supply, or `%rowIndex`/`%rowTotal`
+(`PROJECT_ROW_VARIABLES`), which a call outside a projection must pass in its
+env. Every var declaration
 (`VAR_DECLARATION` in `src/analyzer/declarations.ts`: a DTO's, the engine's,
 or a call's `vars`/`varTypes`) is hidden inside a called column's body, as the
 runtime hides it; the CLI's source pass marks the engine's and the call's
@@ -350,11 +351,18 @@ runtime hides it; the CLI's source pass marks the engine's and the call's
 a column body calls runs with the column's variables, so its reads count as
 the column's. `COLUMN_NAMES` carries the class's bare var names (its own
 `vars`, its engine's `vars` and `varTypes`) and `callerEnv` names for the
-message. Any other unbound name the column reads directly is reported on the
+message. Any other unbound name the column reads is reported on the
 class, not at each call. Variables resolve before env, so a
 caller's `vars` or `defineVariable()` would otherwise hide the DTO's own env
 value that the column's type was inferred from, and give one declaration two
-answers. Engine-level expression functions keep seeing the caller's variables.
+answers. Engine-level expression functions keep seeing the caller's variables,
+except the names their own `env` binds (`HostExpressionFunction.envNames`), for
+the same reason. So the outermost call to one reports every name it reads that
+the caller leaves unbound, as a direct read is reported.
+
+A declaration without a value (`varTypes`, `envTypes`) is a promise that the
+calls bind the name. Static checks accept it. Strict evaluation sees the call, so
+`evaluationVariables` leaves the name out in its `runtime` form.
 
 The `env` a function body lays over its caller's (`bodyContext`) is an
 environment, not a variable. The analyzer lays it in `bodyEnv` with the same
@@ -364,8 +372,8 @@ body still reads it while its own scope starts empty.
 `src/api/dto-called-column-names.test.ts` holds these rules as a table: each
 kind of name against each way a column runs, compared with the runtime, strict
 evaluation, `analyzeDto`, `analyzeExpression`, and the CLI's source pass. When
-a binding rule changes, add a kind or a route there. A skipped cell names the
-question the documentation leaves open.
+a binding rule changes, add a kind or a route there.
+`src/api/function-names.test.ts` holds the rules of engine functions.
 
 A called body also takes `%context`, `%resource`, and `%rootResource` from its
 caller. An element that the caller's value lacks reads as empty in the body
@@ -720,7 +728,7 @@ rules together; each protects the types:
   it states, and other JSON takes the root type, as the compiled columns read it.
   A projection does not brand the value, so `%resource` reads it as JSON input: a
   resource is its own, and an element has none.
-- `assertInputMatchesDto` rejects a non-object or a missing `resourceType` only
+- `subjectMatchesDto` rejects a non-object or a missing `resourceType` only
   when the engine's model says the root is a resource. Without a model it
   compares a present `resourceType` and nothing else. A `resourceType` that
   derives from the root in the model passes, so a `Resource` DTO projects any
@@ -795,10 +803,10 @@ resolves to the package's `DtoBase`. This keeps an unrelated class's own
 `src/precompiled` is what the bundle runs. It is resolved internally by
 `fhirpath-ts/vite` via `virtual:fhirpath-ts/precompiled` (never exported as a
 public package subpath). It imports only `errors.ts`, `api/bundle.ts`,
-`api/column-shape.ts`, `api/parse-fhir-json.ts`,
+`api/column-shape.ts`, `api/rows.ts`, `api/parse-fhir-json.ts`,
 `engine/built-in-constants.ts`, `fhir/element-origin.ts` (for
 `isTypedValue` and the `%resource` rule), `values/json-equality.ts` (the one rule for `=` between complex
-values, shared with the evaluator), and, tree-shaken into their own helpers,
+values, shared with the evaluator), `values/shared-functions.ts`, and, tree-shaken into their own helpers,
 `values/json-numbers.ts`, `values/decimal.ts`, `values/quantity.ts`,
 `values/ucum.ts`, `values/numeric.ts`, `values/declared-value.ts`, and `values/typed-value.ts`; an import of
 the parser, the evaluator, the analyzer, or a model puts them back into every
@@ -819,8 +827,18 @@ engine is in the output.
   not emit a shorter form for a special case, or evaluate an argument in the
   emitted code: `exists()`, `all()`, and `contains` each differed from the engine
   when the compiler wrote part of the rule.
-- `FUNCTIONS` and `OPERATORS` in `src/precompile/expression.ts` are the one list
-  of what compiles. An entry says how the helper reads its input and arguments
+- Most helpers are the interpreter's own functions, in
+  `src/values/shared-functions.ts`. Each takes a `Representation`, which reads and
+  builds the runtime's items: `typedItems` in the interpreter, `json` in a build.
+  `src/values/shared-rules.ts` says what each one takes, and both the interpreter's
+  registration and the compiler read it. Put a function there when it reads its
+  items only through a `Representation`. One that reads a type or navigates, such as
+  `=`, `toString()`, or `extension()`, stays written twice, with its rule in
+  `src/precompile/expression.ts`. Look a shared function up once, as the module
+  loads: a key read from the module namespace at each evaluation made the
+  interpreter 15% slower.
+- An entry of `FUNCTIONS` or `OPERATORS` in `src/precompile/expression.ts` says how
+  the helper reads its input and arguments
   (`READINGS`), and a value compiles there only when every kind it may have is
   in that reading. A value the helper only passes on needs no reading.
 - An element is read only from a focus that one static type covers, itself and
@@ -850,12 +868,12 @@ engine is in the output.
 - A decimal element is read as the engine reads it (`decimals` in
   `src/precompiled/helpers.ts`): the `Decimal` of the text `parseFhirJson()`
   kept, or else the JavaScript number, which equals the engine's `Decimal` of
-  it. Neither is negative zero (`unsigned`), and `projectRow` reads the subject
+  it. Neither is negative zero (`unsigned`), and `rowReader` reads the subject
   of a DTO rooted at `decimal` through the same function, because the engine
   types that subject as a decimal. A number in a helper is therefore a
   JavaScript number or a `Decimal`, and a helper that reads one handles both
   (`compareDecimals`, `decimalOf`). `plain` turns a kept decimal back into its
-  number where the engine unwraps one: in `projectRow`, for every column, and in
+  number where the engine unwraps one: in `rowReader`, for every column, and in
   what a native host function receives. A call to a column still gets the
   decimals. Do not track which columns can hold one to leave `Decimal` out of a
   bundle: it saves about 1 KiB in an application with no decimal, and that
@@ -895,18 +913,17 @@ engine is in the output.
   holds nothing outside them. The subtype rule above is true of a compiled
   body only because of this check. A native function has no compiled body and
   keeps the engine's check alone.
-- The compiler reads every class, its own and each class it calls, through one
-  analysis (`DtoCompiler.analyze` in `src/precompile/dto.ts`) on the class's root
-  type alone, because `host()` refuses a call on another type of its kind. A
-  member the checker refuses keeps the checker's refusal: both run
-  `checkDtoExpression` in `src/analyzer/analyze-dto.ts`, so the build refuses
-  what `fhirpath-check` reports, a contradicted column type included. A native
-  function's declared result stays a documented difference.
+- The build refuses what `fhirpath-check` reports: `compileClass` runs
+  `analyzeDto()` and stops at its errors. Then the compiler reads every class, its
+  own and each class it calls, through one analysis (`DtoCompiler.analyze` in
+  `src/precompile/dto.ts`) on the class's root type alone, because `host()` refuses a
+  call on another type of its kind. A native function's declared result stays a
+  documented difference.
 - The engine types an env value by its declaration, so the compiler reads the
   checker's type for `%name`. The build cannot see a caller's value: it writes
   what fits each `callerEnv` declaration (`declaredCallerEnv`), and the runtime
-  checks the call's env once, before the first row (`declaredEnv`), as
-  `projectRows` does on the engine. A
+  checks the call's env once, before the first row (`declaredEnv`), as the
+  engine does. A
   declaration that only the engine's parsers can check refuses the class.
 - `host()` compiles a call to a column only when the column does not depend on
   its caller. The engine runs a called column with the caller's `%context`,
@@ -937,7 +954,7 @@ engine is in the output.
 - `defineDto()`/`defineView()` refuse a `vars` name that a row's env holds,
   as the engine refuses that var on every row. A per-call `env` name is known
   only at run time: the runtime throws the engine's message on each row for
-  one that names a var (`projectRow`), and compiled `defineVariable()` for
+  one that names a var (`rowReader`), and compiled `defineVariable()` for
   one it binds (`definable`). A name the calling class's own `env` binds
   refuses the call at build time.
 - A refusal for an error of the checker's analysis says "the checker
@@ -957,12 +974,14 @@ engine is in the output.
 - The runtime reads JSON only. It refuses a typed `env` value by name
   (`collections` in `src/precompiled/runtime.ts`): read as JSON, its wrapper
   would give empty where the engine gives the element.
-- The runtime links every class of a lineage with the projecting class's env,
-  engine, and columns (`linked` in `src/precompiled/runtime.ts`), because an
-  inherited column runs in the class that projects it.
-- `columnShaper` in `src/api/column-shape.ts` shapes a column's values for the
-  engine and for the runtime. Subject refusals in `subjectCheck` repeat the
-  messages of `assertInputMatchesDto`.
+- A compiled class holds every column and var it has, inherited ones included,
+  because an inherited column runs with the env, engine, and columns of the class
+  that projects it. Its base must still be in a matched module: a base on the real
+  engine declares no columns for the runtime to find.
+- `projectInput` and `subjectCheck` in `src/api/rows.ts` take a projection through
+  its subjects for the engine and for the runtime: which subjects there are, when
+  each is checked, and what `onRowError` receives. `columnShaper` in
+  `src/api/column-shape.ts` shapes a column's values for both.
 - The helpers in `src/precompiled/helpers.ts` are separate exported functions
   with no module-scope effects, and the directory is outside `sideEffects`, so
   a bundler drops the ones no column calls.

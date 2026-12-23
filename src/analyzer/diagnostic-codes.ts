@@ -38,6 +38,10 @@ export type AnalyzerCheckCode = (typeof ANALYZER_CHECK_CODES)[number]
  * builds an instance selector from a literal its type refuses. Every other error depends on the data, such as a
  * collection that may hold one item, an operand that may be empty, or a
  * datatype root that typed input matches.
+ *
+ * A call to an expression function or a DTO column is marked `unknown-variable`
+ * for an unbound name that its body reads, also where the body would skip that
+ * read for some data, as in a branch of `iif()`.
  */
 export const DATA_INDEPENDENT_ERROR_CODES: ReadonlySet<AnalyzerCheckCode> = new Set([
   'syntax',

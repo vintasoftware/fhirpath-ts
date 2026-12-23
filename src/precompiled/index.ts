@@ -8,8 +8,8 @@
  * implements what DTO modules use: `new FhirPathEngine()`, `r4`, `register()`,
  * `defineDto()`, `defineView()`, the DTO form of `project()`, and a class's
  * `from()`, and `parseFhirJson()`, whose kept number text a compiled column
- * reads (`decimals` in `helpers.ts`). The helpers are what compiled columns
- * call; a bundler drops the ones no column uses.
+ * reads (`decimals` in `helpers.ts`). The helpers and the shared functions are
+ * what compiled columns call; a bundler drops the ones no column uses.
  */
 export { parseFhirJson } from '../api/parse-fhir-json.ts'
 export {
@@ -21,6 +21,7 @@ export {
   ProjectionRowError,
   safeErrorMessage,
 } from '../errors.ts'
+export * from '../values/shared-functions.ts'
 export * from './helpers.ts'
 export { convertsToQuantity, toQuantity } from './quantity.ts'
 export {

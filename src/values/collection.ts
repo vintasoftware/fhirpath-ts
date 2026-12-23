@@ -11,7 +11,7 @@ type ExpectedType = typeof SYSTEM_BOOLEAN | typeof SYSTEM_INTEGER
  * 3. empty → empty (undefined here);
  * 4. more than one item → error.
  */
-export function singleton(collection: TypedValue[], expectedType?: ExpectedType): TypedValue | undefined {
+export function singleton(collection: readonly TypedValue[], expectedType?: ExpectedType): TypedValue | undefined {
   if (collection.length === 0) {
     return undefined
   }
@@ -33,7 +33,7 @@ export function singleton(collection: TypedValue[], expectedType?: ExpectedType)
  * only through its `_field` sibling has none, so arithmetic and the math
  * functions read it as empty, as the comparison operators do.
  */
-export function valuedSingleton(collection: TypedValue[]): TypedValue | undefined {
+export function valuedSingleton(collection: readonly TypedValue[]): TypedValue | undefined {
   const item = singleton(collection)
   return item?.value === undefined ? undefined : item
 }
@@ -49,7 +49,7 @@ function matchesExpectedType(item: TypedValue, expectedType: ExpectedType): bool
  * answer distinct from false. Do not turn it into `false` here; see
  * `criteriaBoolean`.
  */
-export function booleanSingleton(collection: TypedValue[]): boolean | undefined {
+export function booleanSingleton(collection: readonly TypedValue[]): boolean | undefined {
   const item = singleton(collection, SYSTEM_BOOLEAN)
   return item === undefined ? undefined : (item.value as boolean)
 }
@@ -59,7 +59,7 @@ export function booleanSingleton(collection: TypedValue[]): boolean | undefined 
  * FHIR constraints add that an empty result does not satisfy the criteria, so
  * empty becomes `false`. Other Boolean functions keep their own item rules.
  */
-export function criteriaBoolean(collection: TypedValue[]): boolean {
+export function criteriaBoolean(collection: readonly TypedValue[]): boolean {
   return booleanSingleton(collection) ?? false
 }
 

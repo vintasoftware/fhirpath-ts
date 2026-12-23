@@ -4,7 +4,8 @@
  *
  * Every sub-expression compiles to an array of values, as
  * `src/precompiled/helpers.ts` holds them, and every entry of `FUNCTIONS` and
- * `OPERATORS` to one call of a helper there. A function argument compiles to a
+ * `OPERATORS` to one call of a helper there or in `src/values/shared-functions.ts`,
+ * whose rules `src/values/shared-rules.ts` gives. A function argument compiles to a
  * function, which the helper calls when the interpreter would evaluate the
  * argument, so the helper alone decides what runs and in which order.
  * `ofType()` and `defineVariable()` are the two functions with rules of their
@@ -23,6 +24,14 @@ import type { SourceSpan } from '../errors.ts'
 import { functions as builtInFunctions } from '../functions/registry.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode, BinaryOperator } from '../parser/ast.ts'
+import * as shared from '../values/shared-functions.ts'
+import {
+  type FunctionRule,
+  type OperatorRule,
+  type Reading,
+  SHARED_FUNCTIONS,
+  SHARED_OPERATORS,
+} from '../values/shared-rules.ts'
 import { isTypeIdentifier, itemKindOfTypeName, rootTypeMatches, type ValueKind } from '../values/type-compat.ts'
 import { systemTypeOfName, typeLocalName } from '../values/typed-value.ts'
 
@@ -73,9 +82,6 @@ type Kind = ValueKind | 'Decimal' | undefined
 
 const SCALARS: readonly Kind[] = ['String', 'Boolean', 'Numeric', 'Decimal']
 
-/** How a helper may read a value. */
-type Reading = 'string' | 'integer' | 'number' | 'equality' | 'text' | 'quantity'
-
 /** The kinds whose JSON values each reading takes as the interpreter takes its items. */
 const READINGS: Readonly<Record<Reading, readonly Kind[]>> = {
   string: ['String'],
@@ -86,44 +92,11 @@ const READINGS: Readonly<Record<Reading, readonly Kind[]>> = {
   quantity: [...SCALARS, 'Quantity'],
 }
 
-interface FunctionRule {
-  /** How the helper reads its input; absent when it only passes the items on, counts them, or reads a Boolean. */
-  input?: Reading
-  /** How it reads its arguments, likewise. */
-  args?: Reading
-  /** What `$this` is in an argument: each item of the input, or the whole input. Without it, the caller's `$this`. */
-  binds?: 'item' | 'input'
-}
-
 /** The functions that compile, each to the helper of its name. */
-const FUNCTIONS: ReadonlyMap<string, FunctionRule> = new Map(
+const FUNCTIONS: ReadonlyMap<string, FunctionRule> = new Map<string, FunctionRule>(
   Object.entries({
-    first: {},
-    last: {},
-    tail: {},
-    single: {},
-    skip: { args: 'integer' },
-    take: { args: 'integer' },
-    empty: {},
-    count: {},
-    not: {},
-    exists: { binds: 'item' },
-    all: { binds: 'item' },
-    where: { binds: 'item' },
-    select: { binds: 'item' },
-    iif: { binds: 'input' },
+    ...SHARED_FUNCTIONS,
     combine: {},
-    distinct: { input: 'equality' },
-    union: { input: 'equality', args: 'equality' },
-    join: { input: 'string', args: 'string' },
-    lower: { input: 'string' },
-    upper: { input: 'string' },
-    trim: { input: 'string' },
-    length: { input: 'string' },
-    startsWith: { input: 'string', args: 'string' },
-    endsWith: { input: 'string', args: 'string' },
-    contains: { input: 'string', args: 'string' },
-    substring: { input: 'string', args: 'integer' },
     toString: { input: 'text' },
     toQuantity: { input: 'quantity', args: 'string' },
     convertsToQuantity: { input: 'quantity', args: 'string' },
@@ -131,29 +104,12 @@ const FUNCTIONS: ReadonlyMap<string, FunctionRule> = new Map(
   } satisfies Partial<Record<Helper, FunctionRule>>)
 )
 
-interface OperatorRule {
-  helper: Helper
-  /** The readings the operator has. One of them must read both operands. */
-  reads?: readonly Reading[]
-}
-
 /** The operators that compile. */
-const OPERATORS: Partial<Record<BinaryOperator, OperatorRule>> = {
+const OPERATORS: Partial<Record<BinaryOperator, OperatorRule<Helper>>> = {
+  ...SHARED_OPERATORS,
   '=': { helper: 'equal', reads: ['equality'] },
   '!=': { helper: 'notEqual', reads: ['equality'] },
-  and: { helper: 'and' },
-  or: { helper: 'or' },
-  xor: { helper: 'xor' },
-  implies: { helper: 'implies' },
-  '|': { helper: 'union', reads: ['equality'] },
-  in: { helper: 'isIn', reads: ['equality'] },
-  contains: { helper: 'has', reads: ['equality'] },
-  '&': { helper: 'concat', reads: ['string'] },
   '+': { helper: 'plus', reads: ['string'] },
-  '<': { helper: 'lt', reads: ['string', 'number'] },
-  '>': { helper: 'gt', reads: ['string', 'number'] },
-  '<=': { helper: 'le', reads: ['string', 'number'] },
-  '>=': { helper: 'ge', reads: ['string', 'number'] },
 }
 
 /** Where a sub-expression runs: `$this`, `$index` inside an iteration, and the `defineVariable()` names. */
@@ -198,9 +154,10 @@ class Compiler {
     return this.kindsOf(this.state(node).result.types)
   }
 
-  /** A call to a runtime helper. */
+  /** A call to a runtime helper. One the interpreter shares takes the representation of its items first. */
   private invoke(helper: Helper, ...args: readonly string[]): string {
-    return `${this.unit.helper(helper)}(${args.join(', ')})`
+    const given = Object.hasOwn(shared, helper) ? [this.unit.helper('json'), ...args] : args
+    return `${this.unit.helper(helper)}(${given.join(', ')})`
   }
 
   compile(node: AstNode, focus: string, scope: Scope): string {

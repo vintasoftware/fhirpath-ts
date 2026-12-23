@@ -1,7 +1,7 @@
 import { columnResultType } from '../api/column-signature.ts'
 import { createCachedCompiler } from '../api/compile.ts'
 import { columnFunctionTable, type ColumnSpec, type DtoClass, type DtoDefinition, dtoDefinition } from '../api/dto.ts'
-import { bareEnvironmentName, withoutNames } from '../engine/context.ts'
+import { bareEnvironmentName, mergeEnvKeys, withoutNames } from '../engine/context.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { parse } from '../parser/parser.ts'
@@ -15,7 +15,6 @@ import {
   columnInputTypes,
   type DeclaredFunction,
   type DeclaredVariable,
-  type EvaluationValueOption,
   type NodeStates,
   type ProjectedAnalyzeOptions,
   type StaticState,
@@ -56,10 +55,11 @@ export interface AnalyzedEngine {
 
 /**
  * `analyzeDto` options. The DTO's own engine supplies the context unless
- * `engine` replaces it; evaluation values (`env`, `vars`) come from that
- * engine, so these options take declarations only.
+ * `engine` replaces it. `vars` and `varTypes` are those a projection passes,
+ * which its rows read and a called column does not. Declare the names it passes
+ * in `env` with `variables`.
  */
-export interface AnalyzeDtoOptions extends Omit<AnalyzeOptions, EvaluationValueOption> {
+export interface AnalyzeDtoOptions extends Omit<AnalyzeOptions, 'env' | 'envTypes'> {
   /** Engine model, functions, and environment names used while checking the DTO. */
   engine?: AnalyzedContext
   /**
@@ -88,10 +88,13 @@ function definingContext(dto: DtoClass, definition: DtoDefinition): AnalyzedCont
  * engine's `env` binds or its `envTypes` declares, win over the caller's of the
  * same name, as in a column body at runtime (`dtoCallOptions`). Any other name
  * takes the caller's declaration, also one the engine has in `vars` or `varTypes`.
+ * A var has the type `varTypes` declares, and no type without one.
  * `model` and `inputType` are single values, so there the caller simply wins.
  */
 function contextOf(engine: AnalyzedContext, options: AnalyzeOptions): AnalyzeOptions {
-  const { model, functions, env, envTypes, vars, varTypes } = engine.defaults
+  const { model, functions, env, envTypes } = engine.defaults
+  const vars = mergeEnvKeys<unknown>({ ...engine.defaults.vars }, { ...options.vars })
+  const varTypes = mergeEnvKeys(engine.defaults.varTypes, options.varTypes)
   // A spread of evaluation options, or an `AnalyzeOptions` value, may still carry them.
   const caller = withoutEvaluationValues(options)
   const activeModel = caller.model ?? model

@@ -1,7 +1,7 @@
 import { childNodes, COLUMN_FUNCTIONS, type NameTable, overlaid, recordTable } from '../engine/context.ts'
-import { logicOperators } from '../engine/operators/logic.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { parse } from '../parser/parser.ts'
+import { LOGIC_OPERATORS } from '../values/shared-rules.ts'
 import type { Declaration, DeclaredFunction } from './analyze.ts'
 
 /**
@@ -47,7 +47,7 @@ export function columnFunctions({ [COLUMN_FUNCTIONS]: own }: Declaration): NameT
 
 /**
  * The names a node calls whenever it runs. The evaluator may skip a function
- * argument, the right operand of a logic operator (`decidedByLeft`), and the
+ * argument, the right operand of a logic operator (`LOGIC_OPERATORS`), and the
  * elements of an instance selector, which an empty focus does not build.
  */
 function certainCalls(node: AstNode | undefined): string[] {
@@ -57,7 +57,7 @@ function certainCalls(node: AstNode | undefined): string[] {
   if (node.kind === 'call') {
     return [node.name]
   }
-  if (node.kind === 'binary' && node.operator in logicOperators) {
+  if (node.kind === 'binary' && LOGIC_OPERATORS.has(node.operator)) {
     return certainCalls(node.left)
   }
   return childNodes(node).flatMap(certainCalls)

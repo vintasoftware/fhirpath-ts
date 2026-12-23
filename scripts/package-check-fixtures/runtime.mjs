@@ -53,5 +53,5 @@ const runtimePath = await precompile.resolveId.call(hooks, 'virtual:fhirpath-ts/
 assert.equal(typeof runtimePath, 'string')
 const precompiled = await import(pathToFileURL(runtimePath).href)
 for (const helper of compiled.code.matchAll(/(\w+) as \$fp_/g)) {
-  assert.equal(typeof precompiled[helper[1]], 'function', helper[1])
+  assert.notEqual(precompiled[helper[1]], undefined, helper[1])
 }

@@ -1,12 +1,10 @@
 import type { BinaryOperator, TypeSpecifier, UnaryOperator } from '../../parser/ast.ts'
+import { SHARED_OPERATORS, type SharedOperator } from '../../values/shared-rules.ts'
 import type { TypedValue } from '../../values/typed-value.ts'
 import type { EvaluationContext } from '../context.ts'
-import { collectionOperators } from './collections.ts'
-import { comparisonOperators } from './comparison.ts'
+import { sharedFunction, typedItems } from '../typed-items.ts'
 import { equalityOperators } from './equality.ts'
-import { logicOperators } from './logic.ts'
 import { arithmeticOperators, unaryArithmeticOperators } from './math.ts'
-import { stringOperators } from './strings.ts'
 import { typeOperator } from './types.ts'
 
 export type BinaryOperatorImpl = (context: EvaluationContext, left: TypedValue[], right: TypedValue[]) => TypedValue[]
@@ -24,27 +22,32 @@ export type TypeOperatorImpl = (
 ) => TypedValue[]
 
 /**
- * One entry per BinaryOperator union member, assembled statically — a missing
- * operator is a compile error here, not a runtime throw.
+ * The operators the interpreter does not share with a precompiled build. Every
+ * other member of the BinaryOperator union is in `SHARED_OPERATORS`, so an
+ * operator in neither is a compile error here, not a runtime throw.
  */
-export const binaryOperators: Readonly<Record<BinaryOperator, BinaryOperatorImpl>> = {
+export const binaryOperators: Readonly<Record<Exclude<BinaryOperator, SharedOperator>, BinaryOperatorImpl>> = {
   ...equalityOperators,
-  ...comparisonOperators,
-  ...logicOperators,
   ...arithmeticOperators,
-  ...collectionOperators,
-  ...stringOperators,
 }
+
+const sharedOperators: ReadonlyMap<string, ReturnType<typeof sharedFunction>> = new Map(
+  Object.entries(SHARED_OPERATORS).map(([operator, { helper }]) => [operator, sharedFunction(helper)])
+)
 
 export const unaryOperators: Readonly<Record<UnaryOperator, UnaryOperatorImpl>> = unaryArithmeticOperators
 
+/** `right` evaluates the right operand, which a logic operator that its left operand decides does not run. */
 export function evaluateBinary(
   context: EvaluationContext,
   operator: BinaryOperator,
   left: TypedValue[],
-  right: TypedValue[]
+  right: () => TypedValue[]
 ): TypedValue[] {
-  return binaryOperators[operator](context, left, right)
+  const run = sharedOperators.get(operator)
+  return run === undefined
+    ? binaryOperators[operator as keyof typeof binaryOperators](context, left, right())
+    : run(typedItems, left, right)
 }
 
 export function evaluateUnary(

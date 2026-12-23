@@ -1,4 +1,4 @@
-import { describe, expectTypeOf, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import { compile, type CustomFunction, type EvaluateOptions } from '../api/compile.ts'
 import { type EngineOptions, FhirPathEngine } from '../api/engine.ts'
@@ -177,6 +177,31 @@ describe('typed host context', () => {
     const result = new FhirPathEngine({ model: r4Model, functions }).evaluate('Condition.code.displayText()', condition)
 
     expectTypeOf(result).toEqualTypeOf<string[]>()
+  })
+
+  it("types a function's body from its own env, whatever a caller's variable of the name holds", () => {
+    const engine = new FhirPathEngine({
+      model: r4Model,
+      functions: {
+        reader: { expression: '%x', env: { x: 'text' } },
+        outer: { expression: 'inner()', env: { '%x': 1 } },
+        inner: { expression: '%x' },
+        both: { expression: '%x & %y', env: { x: 'text' } },
+      },
+    })
+    const patient = { resourceType: 'Patient' } as const
+    const byVariable = engine.evaluate("defineVariable('x', 1).select(reader())", patient)
+    const byVar = engine.evaluate('reader()', patient, { vars: { x: '1' } })
+    const nested = engine.evaluate("defineVariable('x', 'a').select(outer())", patient)
+    const after = engine.evaluate("defineVariable('x', 1).select(reader() | %x)", patient)
+    const unhidden = engine.evaluate("defineVariable('y', 'b').select(both())", patient)
+
+    expectTypeOf(byVariable).toEqualTypeOf<string[]>()
+    expectTypeOf(byVar).toEqualTypeOf<string[]>()
+    expectTypeOf(nested).toEqualTypeOf<number[]>()
+    expectTypeOf(after).toEqualTypeOf<(string | number)[]>()
+    expectTypeOf(unhidden).toEqualTypeOf<string[]>()
+    expect([byVariable, byVar, nested, after, unhidden]).toEqual([['text'], ['text'], [1], ['text', 1], ['textb']])
   })
 
   it('injects resource roots and projection row variables', () => {
