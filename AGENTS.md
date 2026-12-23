@@ -285,6 +285,11 @@ hold the shared implementation rules:
   branch for each resource type.
   Both rules go type by type. The engine asks only that one item fit, so in a
   mixed collection a body may also see an item of another kind.
+- `overlaid` in `src/engine/context.ts` lays a DTO column's own functions over
+  its caller's while its body runs. `bodyContext`, the analyzer's
+  `walkExpressionFunction`, and `certainRecursion` all call it, so a function
+  name in a body means the same declaration to each. Report a finding about the
+  call itself with the caller's table back in place.
 - `resolveByInput` chooses the first registered declaration that accepts the
   focus.
 - `mergedDeclaration` in `src/analyzer/analyze.ts` widens source declarations
@@ -346,9 +351,9 @@ value that the column's type was inferred from, and give one declaration two
 answers. Engine-level expression functions keep seeing the caller's variables.
 
 The `env` a function body lays over its caller's (`bodyContext`) is an
-environment, not a variable. The analyzer keeps it in `bodyEnv`, apart from the
-defineVariable() scope, so a column called from that body still reads it while
-its own scope starts empty.
+environment, not a variable. The analyzer lays it in `bodyEnv` with the same
+`overlaid`, apart from the defineVariable() scope, so a column called from that
+body still reads it while its own scope starts empty.
 
 `src/api/dto-called-column-names.test.ts` holds these rules as a table: each
 kind of name against each way a column runs, compared with the runtime, strict

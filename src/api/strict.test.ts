@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { analyzeExpression } from '../analyzer/index.ts'
 import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import type { Observation, Patient } from '../r4/generated/type-maps.ts'
@@ -336,6 +337,45 @@ describe('strict evaluation', () => {
         },
       })
     ).toEqual(['ok'])
+  })
+
+  it('calls the functions a column body runs, whatever a call names the same', () => {
+    const base = new FhirPathEngine({
+      model: r4Model,
+      functions: { label: { expression: "'engine'" }, viaLabel: { expression: 'label()' } },
+    })
+    class PatientDto extends base.defineDto('Patient') {
+      shout = this.column('label().upper()')
+      // The body of a function the column calls reads the column's functions too.
+      shoutVia = this.column('viaLabel().upper()')
+      nested = this.column('shout().lower()')
+      // The function alone gives the column its type.
+      tag = this.column('label()')
+    }
+    const engine = base.register(PatientDto)
+    const label = { expression: '1' }
+    const cases: [string, unknown[]][] = [
+      ['shout()', ['ENGINE']],
+      ['shoutVia()', ['ENGINE']],
+      ['nested()', ['engine']],
+      ['tag().upper()', ['ENGINE']],
+      // Outside a column body, the call's own function wins.
+      ['label() + 1', [2]],
+      ['viaLabel() + 1', [2]],
+      ['shout() + (label() + 1).toString()', ['ENGINE2']],
+    ]
+    for (const [expression, expected] of cases) {
+      for (const strict of [false, true]) {
+        expect(engine.evaluate(expression, patient, { functions: { label }, strict }), expression).toEqual(expected)
+      }
+      const functions = { ...engine.defaults.functions, label }
+      expect(analyzeExpression(expression, { model: r4Model, inputType: 'Patient', functions }), expression).toEqual([])
+    }
+    // The body's types reach the caller, so a wrong use of the column is still refused.
+    expect(() => engine.evaluate('shout() + 1', patient, { functions: { label } })).toThrow(FhirPathTypeError)
+    expect(() => engine.evaluate('shout() + 1', patient, { functions: { label }, strict: true })).toThrow(
+      /\[operand-type\]/
+    )
   })
 
   it('recognizes runtime type-name roots outside the FHIR model', () => {
