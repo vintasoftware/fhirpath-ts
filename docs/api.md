@@ -1393,8 +1393,9 @@ class LabResultRow extends r4.defineView('ServiceRequest', {
 an array of names when their structure is intentionally opaque, or a declaration
 map when FHIRPath navigates through them. It does not create values. Pass them to
 `project()` through `env`, where the engine
-[applies the declarations](#type-context-declarations). A declaration of the
-class or of its engine wins over one in the call's `envTypes`. A name cannot be both in `env` and in `callerEnv`, and
+[applies the declarations](#type-context-declarations). The class's
+declaration, and the engine's for a value its `env` binds, win over one in the
+call's `envTypes`. A name cannot be both in `env` and in `callerEnv`, and
 it cannot be a name the engine's `env` binds.
 
 FHIRPath does not let a variable override an environment value, so a `vars`

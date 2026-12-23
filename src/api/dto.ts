@@ -1363,15 +1363,17 @@ function describeValue(value: unknown): string {
 }
 
 /**
- * The declarations of the env names a projection binds, those its definition
- * fixed over the call's: a column's type was inferred from them.
+ * The declarations of the env names a projection binds. Those its definition
+ * fixed, for a `columnEnv` value and in `callerEnv`, win over the call's, because
+ * a column's type was inferred from them. A name that only the engine's
+ * `envTypes` declares takes the call's declaration.
  */
 export function dtoEnvTypes(
   { engine, columnEnvTypes, callerEnvTypes }: DtoDefinition,
   callTypes: EnvDeclarations | undefined
 ): Record<string, ValueDeclaration | undefined> {
   return {
-    ...mergeEnvKeys<ValueDeclaration | undefined>(callTypes, engine.defaults.envTypes),
+    ...mergeEnvKeys<ValueDeclaration | undefined>(engine.defaults.envTypes, callTypes),
     ...columnEnvTypes,
     ...normalizeEnvKeys(callerEnvTypes),
   }

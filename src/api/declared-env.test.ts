@@ -190,6 +190,15 @@ describe('a declared env value', () => {
       kind = this.column('%kind.ofType(code)')
       note = this.column('%note.ofType(code)')
     }
+    // A name the engine only declares takes the call's declaration.
+    const later = new FhirPathEngine({ model: r4Model, envTypes: { note: { type: 'code' } } })
+    class Later extends later.defineView('Patient', { callerEnv: ['note'] }) {
+      note = this.column('%note.ofType(integer)', { type: 'integer' })
+    }
+    const integer = { env: { note: 5 }, envTypes: { note: { type: 'integer' } } } as const
+    expect(Later.from(patient, integer).note).toBe(5)
+    expect(Later.from(patient, { ...integer, strict: true }).note).toBe(5)
+
     const string = { type: 'string' } as const
     for (const options of [{}, { strict: true }, { functions: {} }]) {
       expect(
