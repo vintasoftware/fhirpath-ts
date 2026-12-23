@@ -340,6 +340,14 @@ function single(
             },
           ],
         },
+        whisper: {
+          overloads: [
+            {
+              signature: { input: { types: ['System.String'] }, result: { types: ['System.String'] } },
+              fn: (input: unknown[]) => input.map(value => String(value).toLowerCase()),
+            },
+          ],
+        },
         size: { signature: { result: { types: ['System.Integer'] } }, fn: (input: unknown[]) => [input.length] },
         long: { signature: { result: { types: ['System.Long'] } }, fn: () => [1n] },
         mixed: { signature: { result: { types: ['System.String', 'System.Integer'] } }, fn: () => ['a', 1] },
@@ -586,6 +594,8 @@ const PATIENT_EXPRESSIONS = [
   // A host function with two declarations: the focus type selects one, and an empty focus the first.
   'gender.describe()',
   'multipleBirth.ofType(integer).describe()',
+  // A list of one overload
+  'name.first().family.whisper()',
   // An empty focus
   '{}.given',
   '{}.ofType(string)',

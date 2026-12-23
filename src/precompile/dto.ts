@@ -616,7 +616,7 @@ export class DtoCompiler {
     }
     if (isNative) {
       const fn = `F${property(node.name)}`
-      if (candidates.length === 1) {
+      if (!('overloads' in entry)) {
         return { kind: 'native', fn: `${fn}.fn` }
       }
       // An empty focus has no type to select by, so the runtime takes the first declaration.

@@ -816,8 +816,9 @@ engine is in the output.
   class's. So a column of another class may read none of these, a `callerEnv`
   name or a var of its DTO included, and may not call `defineVariable()`, itself
   or in a column it calls. The checker refuses a call to a column that reads a
-  var only where the caller's env does not bind that name. Do not compare the caller's types with the column's to accept more
-  calls: that needs a proof for each name, through every column of the chain.
+  var only where the caller's env does not bind that name. Do not compare the
+  caller's types with the column's to accept more calls: that needs a proof for
+  each name, through every column of the chain.
   `columnsRun` reads the columns of one class only, because the called class
   must compile too, and it passes the same test for the columns it calls.
 - A name with more than one declaration, one of them a column, is refused, also

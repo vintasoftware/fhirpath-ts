@@ -201,14 +201,14 @@ carries no model type in plain JSON, and refuses an owned `env` value whose
 
 The engine runs a called column with the caller's `%context`, `%resource`,
 `%rootResource`, and env, and a compiled column is built for its own class. So a
-build compiles a call to a column only when the column gives every caller the
-same result. It refuses a call to:
+build refuses a call to:
 
 - a column of another DTO that reads `%context`, `%resource`, `%rootResource`, or
   a `callerEnv` name, or that calls `defineVariable()`, in its own expression or
   in a column it calls;
-- a column whose name another function of the engine has too, such as a `label`
-  on both `CodeableConcept` and `Coding`. Give each column a name of its own.
+- a name that a column shares with another function of the engine, such as a
+  `label` on both `CodeableConcept` and `Coding`. Give each column a name of its
+  own.
 
 A column may read its DTO's own `env`, and a class may call its own columns
 that read the context. A view's columns are not functions, so a view may give a
