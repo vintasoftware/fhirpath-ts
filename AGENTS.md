@@ -775,9 +775,9 @@ engine is in the output.
   throws `Unsupported`. Do not add a rule that guesses a type or falls back at
   run time: a wrong column would differ from the engine only in a production
   build.
-- Every compiled sub-expression is an array, and every built-in is a call to one
-  helper in `src/precompiled`: a function to the helper of its name, an operator
-  to the one `OPERATORS` names. The helper takes its arguments, and an
+- Every compiled sub-expression is an array, and every built-in but `ofType()` and
+  `defineVariable()` is a call to one helper in `src/precompiled`: a function to
+  the helper of its name, an operator to the one `OPERATORS` names. The helper takes its arguments, and an
   operator's right operand, as functions, and runs them where the engine does.
   So the order of evaluation and of errors is written once, in the helper. Do
   not emit a shorter form for a special case, or evaluate an argument in the

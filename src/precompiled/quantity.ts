@@ -6,24 +6,17 @@ import { FhirPathTypeError } from '../errors.ts'
 import { Decimal } from '../values/decimal.ts'
 import { coerceQuantity, convertQuantity, stringToQuantity } from '../values/quantity.ts'
 import type { QuantityValue } from '../values/typed-value.ts'
-import { type Items, singleton, SystemQuantity } from './helpers.ts'
+import { decimalOf, type Items, singleton, SystemQuantity } from './helpers.ts'
 
 function asQuantity(item: unknown): QuantityValue | undefined {
-  switch (typeof item) {
-    case 'string':
-      return stringToQuantity(item)
-    case 'boolean':
-      return { value: Decimal.fromString(item ? '1.0' : '0.0') as Decimal, unit: '1', calendar: false }
-    case 'number': {
-      const value = Decimal.fromNumber(item)
-      return value === undefined ? undefined : { value, unit: '1', calendar: false }
-    }
-    default:
-      if (item instanceof Decimal) {
-        return { value: item, unit: '1', calendar: false }
-      }
-      return item instanceof SystemQuantity ? item : coerceQuantity({ type: 'FHIR.Quantity', value: item })
+  if (typeof item === 'string') {
+    return stringToQuantity(item)
   }
+  const value = typeof item === 'boolean' ? Decimal.fromString(item ? '1.0' : '0.0') : decimalOf(item)
+  if (value !== undefined) {
+    return { value, unit: '1', calendar: false }
+  }
+  return item instanceof SystemQuantity ? item : coerceQuantity({ type: 'FHIR.Quantity', value: item })
 }
 
 export function toQuantity(items: Items, unit?: () => Items): Items {

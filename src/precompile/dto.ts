@@ -231,7 +231,6 @@ export class DtoCompiler {
     }
     const varNames = Object.keys(normalizeEnvKeys(definition.vars))
     const helpers = new Set<string>()
-    const constants = new Map<string, string>()
     const members = new Map<string, string>()
     const resources = new Set(possible([resourceType]))
     for (const analyzed of this.analyze(cls).values()) {
@@ -239,7 +238,6 @@ export class DtoCompiler {
       const position = expression.member.startsWith('vars.') ? varNames.indexOf(expression.member.slice(5)) : -1
       const code = this.compileMember(cls, definition, model, analyzed, {
         helpers,
-        constants,
         boundVars: expression.column === undefined ? position : varNames.length,
         varNames,
         possible,
@@ -276,7 +274,6 @@ export class DtoCompiler {
     const ownColumns = Object.keys(definition.columns).filter(
       name => base?.compiled?.members.get(name) !== members.get(name)
     )
-    const declarations = ['E = $.e', 'F = $.f', ...[...constants].map(([source, name]) => `${name} = ${source}`)]
     const parts = [
       `root: ${JSON.stringify(rootOf(definition.resource, subtypesOf(rootType), subtypesOf(resourceType)))}`,
       ...(ownVars.length > 0 ? [`vars: [\n${ownVars.join(',\n')}\n]`] : []),
@@ -284,7 +281,7 @@ export class DtoCompiler {
     ]
     return {
       compiled: {
-        code: `$ => {\nconst ${declarations.join(', ')};\nreturn {\n${parts.join(',\n')}\n};\n}`,
+        code: `$ => {\nconst E = $.e, F = $.f;\nreturn {\n${parts.join(',\n')}\n};\n}`,
         helpers: [...helpers].sort(),
         members,
         vars: varNames.length,
@@ -371,7 +368,6 @@ export class DtoCompiler {
     analyzed: Analyzed,
     shared: {
       helpers: Set<string>
-      constants: Map<string, string>
       boundVars: number
       varNames: string[]
       possible: Unit['possible']
@@ -396,14 +392,6 @@ export class DtoCompiler {
       local: prefix => `${prefix}${++locals}`,
       declare: name => {
         declared.push(name)
-      },
-      constant: source => {
-        let name = shared.constants.get(source)
-        if (name === undefined) {
-          name = `K${shared.constants.size + 1}`
-          shared.constants.set(source, name)
-        }
-        return name
       },
       external: (node, types) => this.external(definition, node, types, shared, unit),
       host: (node, call, input, args) => this.host(cls, definition, analyzed, unit, node, call, input, args),
@@ -476,7 +464,7 @@ export class DtoCompiler {
     }
     const constant = builtInConstant(name)
     if (constant !== undefined) {
-      return unit.constant(JSON.stringify([constant]))
+      return JSON.stringify([constant])
     }
     throw new Unsupported(`%${name}, which the class does not bind`, span)
   }

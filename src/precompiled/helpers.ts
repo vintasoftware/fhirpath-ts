@@ -75,9 +75,15 @@ export const nav = (items: Items, key: string, others?: readonly string[]): Item
 /** A decimal is never negative zero in the interpreter, which holds it as a `Decimal`. */
 export const unsigned = (value: unknown): unknown => (value === 0 ? 0 : value)
 
-/** `nav()` for an element that may be a decimal, read with the text `parseFhirJson()` kept, as the interpreter does. */
-export const decimals = (items: Items, key: string, others?: readonly string[]): Items =>
-  navigate(items, key, others, (holder, name) => unsigned(jsonValue(holder, name)))
+/**
+ * `nav()` for an element that may be a decimal. The interpreter reads the value
+ * under the key `decimal` with the text `parseFhirJson()` kept, and a value
+ * under any other key as it is. Only an element of one type repeats.
+ */
+export const decimals = (items: Items, key: string, others?: readonly string[], decimal = key): Items =>
+  navigate(items, key, others, (holder, name) =>
+    name === decimal || typeof name === 'number' ? unsigned(jsonValue(holder, name)) : property(holder, name)
+  )
 
 /** The items whose `resourceType` is `type`: `ofType()` on a resource-typed focus. */
 export const ofResourceType = (items: Items, type: string): Items =>
@@ -86,9 +92,11 @@ export const ofResourceType = (items: Items, type: string): Items =>
 /** `extension(url)` on complex values. */
 export function extension(items: Items, url: Read): Items {
   const wanted = string('extension', url(), 'url argument')
+  // Unlike navigation, the interpreter reads only an array here.
+  const extended = items.filter(item => Array.isArray((item as { extension?: unknown } | null)?.extension))
   return wanted === undefined
     ? []
-    : nav(items, 'extension').filter(candidate => (candidate as { url?: unknown }).url === wanted)
+    : nav(extended, 'extension').filter(candidate => (candidate as { url?: unknown }).url === wanted)
 }
 
 // Rows and native host functions
@@ -116,7 +124,7 @@ function plainItem(item: unknown): unknown {
 /** The items as a row holds them and a native host function receives them, in an array of their own. */
 export const plain = (items: Items): unknown[] => items.map(plainItem)
 
-function collection(value: unknown): Items {
+export function collection(value: unknown): unknown[] {
   if (isAbsent(value)) {
     return []
   }
@@ -207,7 +215,7 @@ export const not = (items: Items): Items => negated(truth(items))
 // Equality and order
 
 /** A number as the interpreter compares and prints it. */
-function decimalOf(value: unknown): Decimal | undefined {
+export function decimalOf(value: unknown): Decimal | undefined {
   return value instanceof Decimal ? value : typeof value === 'number' ? Decimal.fromNumber(value) : undefined
 }
 
@@ -290,16 +298,7 @@ export function firstOf(left: Items, right: Read): Items {
   return left.length > 0 ? left : other
 }
 
-export function combine(items: Items, other: Read, preserveOrder?: Read): Items {
-  const added = other()
-  // The order is always kept, so the argument is only checked.
-  const kept = preserveOrder === undefined ? undefined : singleton(preserveOrder())
-  if (kept !== undefined && typeof kept !== 'boolean') {
-    throw new FhirPathTypeError('combine() expects a Boolean argument')
-  }
-  return [...items, ...added]
-}
-
+export const combine = (items: Items, other: Read): Items => [...items, ...other()]
 export const first = (items: Items): Items => items.slice(0, 1)
 export const last = (items: Items): Items => items.slice(-1)
 export const tail = (items: Items): Items => items.slice(1)
@@ -455,7 +454,12 @@ export function join(items: Items, separator?: Read): Items {
 /** `toString()`. A number prints as a `Decimal` does, in plain digits. */
 export function toString(items: Items): Items {
   const value = singleton(items)
-  return value === undefined ? [] : [String(decimalOf(value) ?? value)]
+  if (value === undefined) {
+    return []
+  }
+  // Only a number with an exponent prints differently, so the others need no Decimal.
+  const text = String(value)
+  return [typeof value === 'number' && text.includes('e') ? String(Decimal.fromNumber(value)) : text]
 }
 
 // Variables

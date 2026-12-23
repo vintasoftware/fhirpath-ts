@@ -3,10 +3,12 @@
  * gives the interpreter's result on JSON input, without the interpreter.
  *
  * Every sub-expression compiles to an array of values, as
- * `src/precompiled/helpers.ts` holds them, and every function and operator to
- * one call of a helper there. A function argument compiles to a function,
- * which the helper calls when the interpreter would evaluate the argument, so
- * the helper alone decides what runs and in which order.
+ * `src/precompiled/helpers.ts` holds them, and every entry of `FUNCTIONS` and
+ * `OPERATORS` to one call of a helper there. A function argument compiles to a
+ * function, which the helper calls when the interpreter would evaluate the
+ * argument, so the helper alone decides what runs and in which order.
+ * `ofType()` and `defineVariable()` are the two functions with rules of their
+ * own: the types decide one, and the other binds a name in the compiled code.
  *
  * A JSON value does not say what the interpreter holds for it: a date is a
  * string there, and a Quantity an object. `FUNCTIONS` and `OPERATORS` say how
@@ -61,8 +63,6 @@ export interface Unit {
   local(prefix: string): string
   /** Declares a `let` in the compiled function. */
   declare(name: string): void
-  /** A constant shared by the class's columns. */
-  constant(source: string): string
 }
 
 /**
@@ -208,9 +208,9 @@ class Compiler {
       case 'null':
         return '[]'
       case 'boolean':
-        return this.unit.constant(`[${node.value}]`)
+        return `[${node.value}]`
       case 'string':
-        return this.unit.constant(`[${JSON.stringify(node.value)}]`)
+        return `[${JSON.stringify(node.value)}]`
       case 'number':
         return this.number(node)
       case 'unary':
@@ -273,11 +273,12 @@ class Compiler {
 
   private number(node: AstNode & { kind: 'number' }, sign = ''): string {
     const value = Number(node.text)
-    // A literal a double does not hold exactly as written would print and compare differently.
-    if (node.isLong === true || !Number.isFinite(value) || String(value) !== node.text) {
+    // The interpreter holds a Long, such as 3000000000, as a bigint. A literal
+    // a double does not hold as written would print and compare differently.
+    if (this.resultKinds(node).includes(undefined) || !Number.isFinite(value) || String(value) !== node.text) {
       throw new Unsupported(`the number literal ${node.text}, which a JSON number does not hold as written`, node.span)
     }
-    return this.unit.constant(`[${sign}${node.text}]`)
+    return `[${sign}${node.text}]`
   }
 
   private binary(node: AstNode & { kind: 'binary' }, focus: string, scope: Scope): string {
@@ -308,6 +309,9 @@ class Compiler {
       }
       const args = node.args.map(argument => lazy(this.compile(argument, scope.self, fork(scope))))
       return this.unit.host(node, this.state(node), focus, args)
+    }
+    if (node.name === 'combine' && node.args.length > 1) {
+      throw new Unsupported('combine() with preserveOrder, which never changes the result', node.span)
     }
     if (node.name === 'extension') {
       const primitive = input === undefined ? 'a value whose type is unknown' : this.primitive(input)
@@ -396,24 +400,20 @@ class Compiler {
       // Only some of the types derived from this one have the element.
       throw mixed()
     }
-    const keys = element.isChoice ? element.types.map(choice => choiceKey(node.name, choice)) : [node.name]
-    return this.navigate(focus, keys, node)
+    return this.navigate(focus, node.name, element.isChoice, element.types)
   }
 
   /**
-   * Reads each item's element from the first of the JSON `keys` it holds;
-   * `result` is the node whose value the read is. The interpreter reads a
-   * decimal with the text `parseFhirJson()` kept.
+   * Reads each item's element of these types. An item writes a choice element
+   * under the key of its type, and the interpreter reads a decimal, but no
+   * other number, with the text `parseFhirJson()` kept.
    */
-  private navigate(focus: string, keys: readonly string[], result: AstNode): string {
-    const kinds = this.resultKinds(result)
-    const [key, ...others] = keys.map(name => JSON.stringify(name))
-    return this.invoke(
-      kinds.includes('Decimal') || kinds.includes(undefined) ? 'decimals' : 'nav',
-      focus,
-      key as string,
-      ...(others.length > 0 ? [this.unit.constant(`[${others.join(', ')}]`)] : [])
-    )
+  private navigate(focus: string, name: string, isChoice: boolean, types: readonly string[]): string {
+    const keys = types.map(type => JSON.stringify(isChoice ? choiceKey(name, type) : name))
+    const [key, ...others] = keys as [string, ...string[]]
+    const decimal = keys[types.findIndex(type => kindOfType(type) === 'Decimal')]
+    const rest = others.length > 0 ? [`[${others.join(', ')}]`, ...(decimal === undefined ? [] : [decimal])] : []
+    return this.invoke(decimal === undefined ? 'nav' : 'decimals', focus, key, ...rest)
   }
 
   /**
@@ -491,10 +491,10 @@ class Compiler {
     if (element?.isChoice !== true) {
       return undefined
     }
-    const keys = element.types
-      .filter(choice => typeMatches(model, canonicalElementType(model, choice), parts, 'ofType'))
-      .map(choice => choiceKey(left.name, choice))
-    return keys.length === 0 ? nothing(focus) : this.navigate(focus, keys, call)
+    const matching = element.types.filter(choice =>
+      typeMatches(model, canonicalElementType(model, choice), parts, 'ofType')
+    )
+    return matching.length === 0 ? nothing(focus) : this.navigate(focus, left.name, true, matching)
   }
 }
 

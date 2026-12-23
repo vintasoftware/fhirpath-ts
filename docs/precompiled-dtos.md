@@ -172,6 +172,8 @@ The compiler refuses:
   `signature.result`, and a `callerEnv` name without a type, give one;
 - arithmetic on numbers, and a decimal where FHIRPath takes an Integer, such as
   the count of `take()` or an index;
+- `combine()` with `preserveOrder`: the engine always keeps the order, so leave
+  the argument out;
 - `is`, `as`, regular expression functions, and any other function not listed
   above.
 
@@ -267,9 +269,10 @@ types. These cases differ:
   unknown element. The engine reports those only under `strict: true`.
 - A typed `env` value, such as an `evaluateTyped()` result, is refused with
   a `FhirPathTypeError` that names the variable. Pass JSON.
-- A value whose JSON type does not match its element's type, such as the text
-  `"2"` in an integer element, is read as it is. The engine types it from the
-  model first, so its result for such data can differ.
+- A value that does not match its element's type, such as the text `"2"` in an
+  integer element, or the type `callerEnv` declares, such as `1.5` for an
+  Integer, is read as it is. The engine types it first, so its result for such
+  data can differ, or it can throw.
 - A number that an array holds directly is read as the JavaScript number,
   where the array is an `env` value or what a native host function returns.
   The engine reads the text that `parseFhirJson()` kept for it. A number in an
@@ -277,8 +280,6 @@ types. These cases differ:
 - A decimal too large for a JavaScript number, such as `1e999`, parses to
   `Infinity`. The engine gives that value no type: its `toString()` is empty
   and it equals nothing. A compiled column reads it as the number.
-- An integer written `-0`, which FHIR does not allow, reads as `0` in a choice
-  element that may also hold a decimal, such as an extension's `value`.
 - An element that has only its `_name` sibling, with no value, is absent. The
   engine reads it as a valueless primitive that carries extensions.
 - A view on an abstract type such as `Resource` projects a subject whose
@@ -316,13 +317,13 @@ import {
 } from 'virtual:fhirpath-ts/precompiled'
 
 $fp_defineCompiled(PatientRow, $ => {
-  const E = $.e, F = $.f, K1 = ['official']
+  const E = $.e, F = $.f
   return {
     root: { resource: true, only: [] },
     columns: {
       family: (a, c) =>
         $fp_nav(
-          $fp_first($fp_where($fp_nav(a, 'name'), (x1, i2) => $fp_equal($fp_nav(x1, 'use'), () => K1))),
+          $fp_first($fp_where($fp_nav(a, 'name'), (x1, i2) => $fp_equal($fp_nav(x1, 'use'), () => ['official']))),
           'family'
         ),
     },
@@ -332,7 +333,7 @@ $fp_defineCompiled(PatientRow, $ => {
 
 `a` is the subject as a collection, and `c` holds the row's variables. `E` and
 `F` are the engine's `env` values and functions, read when the class first
-projects. Every value is an array, and each function and operator is a call to
-one helper, which runs its arguments when the engine would. A bundler drops the
+projects. Every value is an array, and a function or an operator is a call to a
+helper, which runs its arguments when the engine would. A bundler drops the
 helpers no column imports. A class with a `base` holds only the columns that
 differ from the base's.

@@ -12,7 +12,7 @@ import { builtInConstant } from '../engine/built-in-constants.ts'
 import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
 import { isTypedValue } from '../fhir/element-origin.ts'
 import { copyEnv } from '../values/json-numbers.ts'
-import { type Items, plain, unsigned } from './helpers.ts'
+import { collection, type Items, plain, unsigned } from './helpers.ts'
 
 /** What a compiled column reads besides its focus. */
 export interface CompiledContext {
@@ -104,13 +104,6 @@ function bareKeys(record: Record<string, unknown> | undefined): Record<string, u
   return out
 }
 
-function asCollection(value: unknown): unknown[] {
-  if (value === undefined || value === null) {
-    return []
-  }
-  return Array.isArray(value) ? value.flatMap(asCollection) : [value]
-}
-
 /**
  * Environment variables a precompiled projection cannot replace per call,
  * besides the built-in constants: the columns were compiled for the projected
@@ -131,7 +124,7 @@ function collections(env: Record<string, unknown>, callerEnv?: readonly string[]
     if (callerEnv?.includes(bare) === false && (RESERVED_CALL_ENV.has(bare) || builtInConstant(bare) !== undefined)) {
       throw new FhirPathTypeError(`The env value %${bare} cannot be overridden on a precompiled class`)
     }
-    const items = asCollection(value)
+    const items = collection(value)
     if (items.some(isTypedValue)) {
       throw new FhirPathTypeError(
         `The env value %${bare} holds a typed value, which a precompiled class does not read; pass JSON`
@@ -513,7 +506,7 @@ function projectRow(
   at: RowPosition,
   reading: Reading
 ): object {
-  const items = asCollection(subject)
+  const items = collection(subject)
   // The engine types the subject of a decimal DTO as a decimal, which is never negative zero.
   const root = plan.cls.fhirType === 'decimal' ? items.map(unsigned) : items
   const context: CompiledContext = { r: root, v: [], e: env, i: at.index, t: at.total }

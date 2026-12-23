@@ -129,14 +129,14 @@ const MEASURED = `{
 /**
  * Numbers at the edges of a double: negative zero, underflow, exponents, and
  * more digits than it holds. The interpreter holds a decimal as a `Decimal`,
- * which has no negative zero.
+ * which has no negative zero, and an integer as the number.
  */
 const EXTREME = `{
   "resourceType": "Observation",
   "id": "extreme",
   "status": "final",
   "code": { "text": "Edges" },
-  "extension": [{ "url": "${SCORE_URL}", "valueDecimal": -0.0 }, { "url": "${SCORE_URL}", "valueInteger": 0 }],
+  "extension": [{ "url": "${SCORE_URL}", "valueDecimal": -0.0 }, { "url": "${SCORE_URL}", "valueInteger": -0 }],
   "valueQuantity": { "value": -0.0 },
   "referenceRange": [{ "low": { "value": -0 }, "high": { "value": 1e-400 } }],
   "component": [
@@ -145,7 +145,7 @@ const EXTREME = `{
     { "code": { "text": "underflow" }, "valueQuantity": { "value": 1e-400 } },
     { "code": { "text": "long" }, "valueQuantity": { "value": 12345678901234567890.123456789 } },
     { "code": { "text": "long, last digit" }, "valueQuantity": { "value": 12345678901234567890.123456788 } },
-    { "code": { "text": "integer" }, "valueInteger": 0 },
+    { "code": { "text": "integer" }, "valueInteger": -0 },
     { "code": { "text": "string" }, "valueString": "0" },
     { "code": { "text": "sampled" }, "valueSampledData": { "origin": { "value": 1E+2 }, "period": 1e2, "dimensions": 1 } }
   ]
@@ -576,10 +576,6 @@ const PATIENT_EXPRESSIONS = [
   '{} = 1',
   "{} in ('a' | 'b')",
   'name.given contains {}',
-  // combine() with its preserveOrder argument, which must be a Boolean
-  'name.given.combine(name.family, true)',
-  'name.given.combine(name.family, {})',
-  'name.given.combine(name.family, name.exists().combine(true))',
   // Values of several types that are all compared by their JSON
   "mixed() = 'a'",
   "mixed() | 'a' | 1",
@@ -678,18 +674,18 @@ describe('precompiled columns give the engine result', () => {
     })
   })
 
-  // FHIR writes an integer zero without a sign, so this is not valid data.
-  it('an integer -0 reads as 0 where the element may hold a decimal', () => {
+  it('the text of an integer is not kept beside a decimal of the same choice', () => {
     const { engine, precompiled } = both(lib => {
-      class Row extends lib.r4.defineView('Observation') {
-        any = this.column('extension.value', { collection: true })
-        integer = this.column('extension.value.ofType(integer)')
+      class Row extends lib.r4.defineView('ValueSet') {
+        value = this.column('expansion.parameter.value.select(toString())', { collection: true })
       }
       return { Row }
     })
-    const input = { resourceType: 'Observation', extension: [{ url: SCORE_URL, valueInteger: -0 }] }
-    expect(outcome(engine.Row, input)).toEqual({ any: [-0], integer: -0 })
-    expect(outcome(precompiled.Row, input)).toEqual({ any: [0], integer: -0 })
+    const input = parseFhirJson(
+      '{ "resourceType": "ValueSet", "expansion": { "parameter": [{ "valueInteger": 5.0 }, { "valueDecimal": 5.0 }] } }'
+    )
+    expect(outcome(engine.Row, input)).toEqual({ value: ['5', '5.0'] })
+    expect(outcome(precompiled.Row, input)).toEqual(outcome(engine.Row, input))
   })
 
   it.each(['quality.roc.precision', 'quality.roc.precision.select(toString())', 'quality.roc.precision.distinct()'])(
@@ -1012,6 +1008,8 @@ describe('expressions the compiler refuses', () => {
     ['-telecom.rank.first()', /unary '-'/],
     ['12345678901234567890', /number literal/],
     ['1.50', /number literal/],
+    ['3000000000', /number literal/],
+    ['name.given.combine(name.family, true)', /combine\(\) with preserveOrder/],
     ["1 'kg'", /quantity literal/],
     ['gender.extension', /'extension' read from a primitive$/],
     ['birthDate.value', /'value' read from a primitive$/],
@@ -1328,6 +1326,47 @@ function measures(lib: Lib) {
   }
   return { DecimalDto, QuantityDto, ElementDto, StringDto, MeasureRow, RangeRow }
 }
+
+describe('a subclass that redeclares columns of its base', () => {
+  // A class holds only the columns whose code differs from its base's, so the code must say all that differs.
+  it('gives its own where only a literal or an element differs', () => {
+    const { engine, precompiled, code } = both(lib => {
+      class Base extends lib.r4.defineView('Patient') {
+        kept = this.column("name.where(use = 'official').family")
+        text = this.column("telecom.where(system = 'phone').value")
+        number = this.column('name[0].family')
+        test = this.criteria("telecom.exists(system = 'phone')")
+        constant = this.column('%loinc')
+        choice = this.column('deceased.exists()')
+      }
+      class Row extends lib.r4.defineView('Patient', { base: Base }) {
+        override text = this.column("telecom.where(system = 'fax').value")
+        override number = this.column('name[1].family')
+        override test = this.criteria("telecom.exists(system = 'fax')")
+        override constant = this.column('%sct')
+        override choice = this.column('multipleBirth.exists()')
+      }
+      return { Base, Row }
+    })
+    const input = {
+      resourceType: 'Patient',
+      name: [{ use: 'official', family: 'Shaw' }, { family: 'Song' }],
+      telecom: [{ system: 'phone', value: '555-0100' }],
+      deceasedBoolean: false,
+    }
+    expect(outcome(engine.Row, input)).toEqual({
+      kept: 'Shaw',
+      text: undefined,
+      number: 'Song',
+      test: false,
+      constant: 'http://snomed.info/sct',
+      choice: false,
+    })
+    expect(outcome(precompiled.Row, input)).toEqual(outcome(engine.Row, input))
+    expect(outcome(precompiled.Base, input)).toEqual(outcome(engine.Base, input))
+    expect(code.Row).not.toContain('kept')
+  })
+})
 
 describe('precompiled classes hand a decimal on as the engine does', () => {
   const { engine, precompiled } = both(measures)

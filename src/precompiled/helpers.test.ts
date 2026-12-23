@@ -31,7 +31,10 @@ describe('precompiled helpers', () => {
       helpers.ofResourceType([null, 'text', { resourceType: 'Patient' }, { resourceType: 'Group' }], 'Patient')
     ).toEqual([{ resourceType: 'Patient' }])
     expect(
-      helpers.extension([null, { extension: 'text' }, { extension: [null, { url: 'u' }, { url: 'v' }] }], of('u'))
+      helpers.extension(
+        [null, { extension: 'text' }, { extension: { url: 'u' } }, { extension: [null, { url: 'u' }, { url: 'v' }] }],
+        of('u')
+      )
     ).toEqual([{ url: 'u' }])
   })
 
@@ -96,9 +99,6 @@ describe('precompiled helpers', () => {
     )
     expect(() => helpers.extension([{}], of(1))).toThrow(
       new FhirPathTypeError('extension() expects a String url argument')
-    )
-    expect(() => helpers.combine(['a'], of('b'), of('yes'))).toThrow(
-      new FhirPathTypeError('combine() expects a Boolean argument')
     )
     expect(() => helpers.iif([1, 2], of(true), of())).toThrow(
       new FhirPathRuntimeError('iif() expects a collection with at most one item as input')
