@@ -1419,29 +1419,32 @@ export function orderedVars(
   return ordered
 }
 
-/** The `%name`s an expression reads, itself or in a function it calls. A called DTO column sees no variable. */
+/**
+ * The `%name`s an expression needs from the variables, itself or in a function
+ * it calls. A function's own `env` gives its body a value for a name, which a var
+ * bound first would hide. A called DTO column sees no variable.
+ */
 function variablesRead(
   expression: AnyExpression,
   functions: Record<string, CustomFunction>,
   compile: Compiler
 ): Set<string> {
   const read = new Set<string>()
-  const called = new Set<string>()
-  const visit = (node: AstNode): void => {
-    childNodes(node).forEach(visit)
-    if (node.kind === 'external') {
+  const visit = (node: AstNode, running: readonly string[], local: readonly string[]): void => {
+    childNodes(node).forEach(child => visit(child, running, local))
+    if (node.kind === 'external' && !local.includes(node.name)) {
       read.add(node.name)
-    } else if (node.kind === 'call' && Object.hasOwn(functions, node.name) && !called.has(node.name)) {
-      called.add(node.name)
+    } else if (node.kind === 'call' && Object.hasOwn(functions, node.name) && !running.includes(node.name)) {
       const declared = functions[node.name] as CustomFunction
       for (const fn of 'overloads' in declared ? declared.overloads : [declared]) {
         if (fn.expression !== undefined && !(COLUMN_FUNCTIONS in fn)) {
-          visit(compile(fn.expression).ast)
+          const names = Object.keys(normalizeEnvKeys(fn.env))
+          visit(compile(fn.expression).ast, [...running, node.name], [...local, ...names])
         }
       }
     }
   }
-  visit(compile(expression).ast)
+  visit(compile(expression).ast, [], [])
   return read
 }
 

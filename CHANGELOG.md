@@ -257,8 +257,8 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   valid column could be reported. `analyzeDto()` and the CLI import pass check
   these names.
 - A DTO var that has the name of an engine var can read an earlier var of the
-  DTO, and any DTO var can read a var the projecting call passes. Every row threw `Undefined environment variable`, though `analyzeDto()`
-  accepted the class.
+  DTO. Every row threw `Undefined environment variable`, though `analyzeDto()`
+  accepted the class. A DTO var can also read a var the projecting call passes.
 - `toQuantity()` and `convertsToQuantity()` convert between calendar
   year/month units and day/time calendar words using the FHIRPath 3.0.0
   conversion table (`1 year = 365 days`, `1 month = 30 days`):

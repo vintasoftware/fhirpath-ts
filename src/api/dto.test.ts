@@ -2300,6 +2300,23 @@ describe('analyzeDto', () => {
     expect({ ...row }).toEqual({ value: 'c' })
   })
 
+  it.each([
+    { hidden: "a call's var", engine: {}, own: { title: 'label()' }, call: { fallback: "'call'" } },
+    { hidden: 'an engine var', engine: { title: "'e'", fallback: '%title' }, own: { title: 'label()' }, call: {} },
+  ])("keeps a function's own env value when $hidden has the name", ({ engine: vars, own, call }) => {
+    const engine = new FhirPathEngine({
+      model: r4Model,
+      vars: vars as Record<string, string>,
+      functions: { label: { expression: '%fallback', env: { fallback: 'own env' } } },
+    })
+    class Row extends engine.defineView('Patient', { vars: own }) {
+      title = this.column('%title')
+    }
+    expect({ ...Row.from({ resourceType: 'Patient' }, { vars: call as Record<string, string> }) }).toEqual({
+      title: 'own env',
+    })
+  })
+
   it('does not bind a later DTO var early for one that has the name of an engine var', () => {
     const engine = new FhirPathEngine({ model: r4Model, vars: { b: "'e'" } })
     class Row extends engine.defineView('Patient', { vars: { b: '%later', later: "'d'" } }) {
