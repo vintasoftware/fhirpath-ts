@@ -29,20 +29,11 @@ import {
   SYSTEM_BOOLEAN,
   SYSTEM_DECIMAL,
   SYSTEM_INTEGER,
-  SYSTEM_QUANTITY,
   SYSTEM_STRING,
   systemTypeOfName,
   typeLocalName,
 } from '../values/typed-value.ts'
-import {
-  compileCriteria,
-  compileExpression,
-  type HostCall,
-  mayBeDecimal,
-  type Unit,
-  Unsupported,
-  type Value,
-} from './expression.ts'
+import { compileExpression, type Unit, Unsupported } from './expression.ts'
 
 /** The local name a compiled module binds each runtime helper to. */
 export const HELPER_PREFIX = '$fp_'
@@ -64,14 +55,6 @@ export interface CompiledClass {
   helpers: string[]
   /** The code of every var and column the class has, inherited ones included, by member name. */
   members: ReadonlyMap<string, string>
-  /**
-   * The columns whose values may hold a kept decimal (see `decimals` in
-   * `src/precompiled/helpers.ts`), inherited ones included. A row holds such a
-   * column's numbers; a call to it gets the values as it read them.
-   */
-  kept: ReadonlySet<string>
-  /** The columns whose values may hold a `System.Quantity` from `toQuantity()`, unwrapped in rows. */
-  quantities: ReadonlySet<string>
   /** How many vars the class has, its base's included. */
   vars: number
   /** The classes that must be compiled too for this one to run: its base and the DTOs its columns call. */
@@ -248,38 +231,22 @@ export class DtoCompiler {
     }
     const varNames = Object.keys(normalizeEnvKeys(definition.vars))
     const helpers = new Set<string>()
-    const constants = new Map<string, string>()
     const members = new Map<string, string>()
-    const kept = new Set<string>()
-    const quantities = new Set<string>()
-    const keptVars: boolean[] = []
     const resources = new Set(possible([resourceType]))
     for (const analyzed of this.analyze(cls).values()) {
       const { expression } = analyzed
       const position = expression.member.startsWith('vars.') ? varNames.indexOf(expression.member.slice(5)) : -1
-      const { code, refusal, carried } = this.compileMember(cls, definition, model, analyzed, {
+      const code = this.compileMember(cls, definition, model, analyzed, {
         helpers,
-        constants,
         boundVars: expression.column === undefined ? position : varNames.length,
         varNames,
-        keptVars,
         possible,
         resources,
       })
-      if (code === undefined) {
-        unsupported.push({ dto: cls.name, member: expression.member, expression: expression.expression, ...refusal })
-      } else {
+      if (typeof code === 'string') {
         members.set(expression.member, code)
-      }
-      if (expression.column === undefined) {
-        keptVars[position] = carried
-      } else if (!('test' in expression.column)) {
-        if (carried) {
-          kept.add(expression.member)
-        }
-        if (analyzed.result.types?.includes(SYSTEM_QUANTITY) === true) {
-          quantities.add(expression.member)
-        }
+      } else {
+        unsupported.push({ dto: cls.name, member: expression.member, expression: expression.expression, ...code })
       }
     }
     for (const name of varNames) {
@@ -307,41 +274,16 @@ export class DtoCompiler {
     const ownColumns = Object.keys(definition.columns).filter(
       name => base?.compiled?.members.get(name) !== members.get(name)
     )
-    // A row holds plain JS values: numbers for kept decimals, `{ value, unit }` for System.Quantity.
-    const ownRowNames = [...new Set([...kept, ...quantities])].filter(
-      name =>
-        ownColumns.includes(name) ||
-        base?.compiled?.kept.has(name) !== kept.has(name) ||
-        base?.compiled?.quantities.has(name) !== quantities.has(name)
-    )
-    const rowUnwrap = (name: string): string => {
-      let expr = `$.s()${property(name)}(a, c)`
-      if (quantities.has(name)) {
-        helpers.add('plainQuantity')
-        expr = `${HELPER_PREFIX}plainQuantity(${expr})`
-      }
-      if (kept.has(name)) {
-        helpers.add('numbers')
-        expr = `${HELPER_PREFIX}numbers(${expr})`
-      }
-      return `(a, c) => ${expr}`
-    }
-    const declarations = ['E = $.e', 'F = $.f', ...[...constants].map(([source, name]) => `${name} = ${source}`)]
     const parts = [
       `root: ${JSON.stringify(rootOf(definition.resource, subtypesOf(rootType), subtypesOf(resourceType)))}`,
       ...(ownVars.length > 0 ? [`vars: [\n${ownVars.join(',\n')}\n]`] : []),
       `columns: {\n${ownColumns.map(name => `${JSON.stringify(name)}: ${members.get(name)}`).join(',\n')}\n}`,
-      ...(ownRowNames.length > 0
-        ? [`rows: {\n${ownRowNames.map(name => `${JSON.stringify(name)}: ${rowUnwrap(name)}`).join(',\n')}\n}`]
-        : []),
     ]
     return {
       compiled: {
-        code: `$ => {\nconst ${declarations.join(', ')};\nreturn {\n${parts.join(',\n')}\n};\n}`,
+        code: `$ => {\nconst E = $.e, F = $.f;\nreturn {\n${parts.join(',\n')}\n};\n}`,
         helpers: [...helpers].sort(),
         members,
-        kept,
-        quantities,
         vars: varNames.length,
         needs: [...(definition.base === undefined ? [] : [definition.base]), ...(this.called.get(cls) ?? [])],
       },
@@ -426,29 +368,19 @@ export class DtoCompiler {
     analyzed: Analyzed,
     shared: {
       helpers: Set<string>
-      constants: Map<string, string>
       boundVars: number
       varNames: string[]
-      /** By var position: whether the var may hold a kept decimal. */
-      keptVars: readonly boolean[]
       possible: Unit['possible']
       /** The model's resource types. */
       resources: ReadonlySet<string>
     }
-  ): {
-    code?: string
-    refusal: Refusal
-    /** Whether the member's values may hold a kept decimal. */
-    carried: boolean
-  } {
+  ): string | Refusal {
     if (analyzed.ast === undefined) {
-      return { refusal: analyzed.refusal, carried: false }
+      return analyzed.refusal
     }
-    const { ast, states, expression, result } = analyzed
+    const { ast, states, expression } = analyzed
     const declared: string[] = []
     let locals = 0
-    // A column called on decimals gets them as its caller read them.
-    let carried = mayBeDecimal(shared.possible, states.get(ast)?.input.types)
     const unit: Unit = {
       model,
       possible: shared.possible,
@@ -461,36 +393,22 @@ export class DtoCompiler {
       declare: name => {
         declared.push(name)
       },
-      constant: source => {
-        let name = shared.constants.get(source)
-        if (name === undefined) {
-          name = `K${shared.constants.size + 1}`
-          shared.constants.set(source, name)
-        }
-        return name
-      },
       external: (node, types) => this.external(definition, node, types, shared, unit),
-      host: (node, call) => this.host(cls, definition, model, node, call, shared.possible, analyzed),
-      carried: () => carried,
-      carry: () => {
-        carried = true
-      },
+      host: (node, call, input, args) => this.host(cls, definition, analyzed, unit, node, call, input, args),
     }
     try {
       const column = expression.column
-      const body =
-        column !== undefined && 'test' in column ? compileCriteria(ast, unit, 'a') : compileExpression(ast, unit, 'a')
-      const code =
-        declared.length === 0 ? `(a, c) => ${body}` : `(a, c) => {\nlet ${declared.join(', ')};\nreturn ${body};\n}`
-      const kept = carried && mayBeDecimal(shared.possible, result.types)
-      return { code, refusal: { reason: '', span: undefined }, carried: kept }
+      const value = compileExpression(ast, unit, 'a')
+      const body = column !== undefined && 'test' in column ? `${unit.helper('criteria')}(${value})` : value
+      return declared.length === 0
+        ? `(a, c) => ${body}`
+        : `(a, c) => {\nlet ${declared.join(', ')};\nreturn ${body};\n}`
     } catch (error) {
       /* v8 ignore next 3 -- the compiler throws nothing else */
       if (!(error instanceof Unsupported)) {
         throw error
       }
-      const reason = `the compiler does not translate ${error.message}`
-      return { refusal: { reason, span: error.span }, carried: false }
+      return { reason: `the compiler does not translate ${error.message}`, span: error.span }
     }
   }
 
@@ -502,24 +420,20 @@ export class DtoCompiler {
     shared: {
       boundVars: number
       varNames: string[]
-      keptVars: readonly boolean[]
       possible: Unit['possible']
       resources: ReadonlySet<string>
     },
     unit: Unit
-  ): Value {
+  ): string {
     const position = shared.varNames.indexOf(name)
     if (position !== -1 && position < shared.boundVars) {
-      if (shared.keptVars[position] === true) {
-        unit.carry()
-      }
-      return { items: `c.v[${position}]` }
+      return `c.v[${position}]`
     }
     if (name === 'rowIndex') {
-      return { one: 'c.i' }
+      return '[c.i]'
     }
     if (name === 'rowTotal') {
-      return { one: 'c.t' }
+      return '[c.t]'
     }
     // The checker types an env name from its declaration when it has one, and
     // the engine types the value itself (`toTypedValue`), so a declaration
@@ -535,7 +449,7 @@ export class DtoCompiler {
           )
         }
       }
-      return { items: `E${property(name)}` }
+      return `E${property(name)}`
     }
     const isCallerEnv = definition.callerEnvNames.includes(name)
     if (isCallerEnv) {
@@ -546,26 +460,29 @@ export class DtoCompiler {
       }
     }
     if (isCallerEnv || CALL_CONTEXT_NAMES.has(name)) {
-      return { items: `${unit.helper('callerEnv')}(c, ${JSON.stringify(name)})` }
+      return `${unit.helper('callerEnv')}(c, ${JSON.stringify(name)})`
     }
     const constant = builtInConstant(name)
     if (constant !== undefined) {
-      return { one: JSON.stringify(constant) }
+      return JSON.stringify([constant])
     }
     throw new Unsupported(`%${name}, which the class does not bind`, span)
   }
 
-  /** The declaration a host call runs, chosen from the focus types as the runtime chooses from the focus. */
+  /** A call to a host function or a column. Its declaration is chosen from the focus types, as the runtime chooses from the focus. */
   private host(
     cls: DtoClass,
     definition: DtoDefinition,
-    model: ModelProvider,
+    /** The member the call is in. */
+    current: Analyzed,
+    unit: Unit,
     node: AstNode & { kind: 'call' },
     states: NodeStates,
-    possible: Unit['possible'],
-    /** The member the call is in. */
-    current: Analyzed
-  ): HostCall {
+    /** The compiled focus and arguments. */
+    input: string,
+    args: readonly string[]
+  ): string {
+    const { model, possible } = unit
     const focus = states.input.types
     const table = columnFunctionTable(cls, this.parseCache)
     const entry: CustomFunction | undefined = table[node.name]
@@ -615,12 +532,7 @@ export class DtoCompiler {
       }
     }
     if (isNative) {
-      const fn = `F${property(node.name)}`
-      if (!('overloads' in entry)) {
-        return { kind: 'native', fn: `${fn}.fn` }
-      }
-      // An empty focus has no type to select by, so the runtime takes the first declaration.
-      return { kind: 'native', fn: `${fn}.overloads[${chosen}].fn`, onEmpty: `${fn}.overloads[0].fn` }
+      return `${unit.helper('native')}(${[`F${property(node.name)}`, chosen, input, ...args].join(', ')})`
     }
     const origin = columnOrigin(declaration)
     if (origin === undefined) {
@@ -645,7 +557,7 @@ export class DtoCompiler {
           node.span
         )
       }
-      return { kind: 'column', fn: `$.s()${property(origin.column)}` }
+      return `$.s()${property(origin.column)}(${input}, c)`
     }
     const registered = definition.engine.dtos.indexOf(origin.dto)
     /* v8 ignore next 3 -- the table holds the class's own columns and those of its engine's registered DTOs */
@@ -673,7 +585,7 @@ export class DtoCompiler {
     }
     const needs = this.called.get(cls) ?? new Set()
     this.called.set(cls, needs.add(origin.dto))
-    return { kind: 'column', fn: `$.d(${registered})${property(origin.column)}` }
+    return `$.d(${registered})${property(origin.column)}(${input}, c)`
   }
 
   /** The columns of a class that a call to one of them runs: that column, and those it calls. */

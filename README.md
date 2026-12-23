@@ -111,7 +111,7 @@ and [DTO discovery](docs/static-checking.md#dto-discovery).
 
 For a browser bundle, the `fhirpath-ts/vite` plugin compiles DTO and view
 columns to JavaScript at build time. The bundle then carries a runtime of about
-3 KiB compressed (plus ~4–5 KiB if a column uses UCUM `toQuantity()`) and leaves
+5 KiB compressed (plus ~2 KiB if a column uses UCUM `toQuantity()`) and leaves
 out the engine and the R4 model, about 84 KiB, while projecting rows several
 times faster:
 

@@ -13,7 +13,7 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - `fhirpath-ts/vite` exports `precompileDtos()`, a build plugin that compiles
   DTO and view columns to JavaScript. Matched modules (defaulting to
   `'**/*.dto.ts'`, like `fhirpath-check`) are redirected to an internal runtime
-  of about 3 KiB compressed (plus ~4–5 KiB when a column calls `toQuantity()`),
+  of about 5 KiB compressed (plus ~2 KiB when a column calls `toQuantity()`),
   leaving out the parser, the evaluator, and the R4 model (about 84 KiB). A
   column the compiler does not translate fails the build;
   `onUnsupported: 'interpret'` keeps the engine. A call to another DTO's column
@@ -21,7 +21,11 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   `%context`, `%resource`, `%rootResource`, `callerEnv` name, or var, calls no
   `defineVariable()`, and shares its name with no other function. An element is
   read from a value of one type: write `value.ofType(Quantity).unit`, not
-  `value.unit`, on an Observation. A build does
+  `value.unit`, on an Observation. An index may be any Integer expression, as in
+  `name[telecom.count()]`, and a native function may take the Quantity that
+  `toQuantity()` builds. A union of dates or Quantities compiles only where
+  `first()` reads it. A string function or a comparison needs a value of known
+  type, so declare the type of a `callerEnv` name it reads. A build does
   not override a built-in name: it refuses a class whose `env` or `callerEnv`
   binds a constant such as `loinc`, and an `env` with `rowIndex` or `rowTotal`;
   set a constant in the engine's `env` instead. The
