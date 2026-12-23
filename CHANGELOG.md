@@ -228,6 +228,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ### Fixed
 
+- `analyzeDto()` and `analyzeEngineDtos()` check a column with the engine's
+  function when their `functions` option declares one of the same name. That is
+  the function the column runs with; the option used to replace it.
 - `toQuantity()` and `convertsToQuantity()` convert between calendar
   year/month units and day/time calendar words using the FHIRPath 3.0.0
   conversion table (`1 year = 365 days`, `1 month = 30 days`):

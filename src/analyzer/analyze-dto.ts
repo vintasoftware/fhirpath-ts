@@ -78,8 +78,9 @@ function definingContext(dto: DtoClass, definition: DtoDefinition): AnalyzedCont
  * The analyzer context for a DTO: what its engine supplies, with the caller's
  * own options layered on top *per name* — one function or variable a host
  * declares must not displace the engine's whole table, or a valid column call
- * would be reported as unresolved. `model` and `inputType` are single values, so
- * there the caller simply wins.
+ * would be reported as unresolved. The engine's function wins over the caller's
+ * of the same name, as in a column body at runtime (`dtoCallOptions`). `model`
+ * and `inputType` are single values, so there the caller simply wins.
  */
 function contextOf(engine: AnalyzedContext, options: AnalyzeOptions): AnalyzeOptions {
   const { model, functions, env, envTypes, vars, varTypes } = engine.defaults
@@ -89,7 +90,7 @@ function contextOf(engine: AnalyzedContext, options: AnalyzeOptions): AnalyzeOpt
   return {
     ...(model !== undefined && { model }),
     ...caller,
-    functions: { ...functions, ...caller.functions },
+    functions: { ...caller.functions, ...functions },
     variables: {
       ...analyzerEnvironmentVariables(env, envTypes, activeModel),
       ...varDeclarations(analyzerVariables(vars, varTypes)),
