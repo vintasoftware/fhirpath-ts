@@ -58,6 +58,29 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   value. A literal expression infers `Extension[]`, or the type of the path
   after the call, where it inferred `unknown[]`. The number of items a URL
   selects stays unknown to the checker.
+- **Breaking:** a call to a registered DTO column has the type of the column's
+  expression, in the analyzer and in TypeScript. The column's `type` or `enum`
+  is a claim about the row's value: `analyzeDto()` still checks it against the
+  expression, and it types a call only when the checker cannot infer the
+  expression. It then stands for its value kind, so `type: 'string'` may be any
+  string type. Results do not change, but strict evaluation runs the analyzer, so
+  it now throws on the new errors below. With
+  `sex = this.column('gender', { enum: [...] })`, `sex()` is a `code`:
+  `sex().ofType(code)` returns the value and passes, and
+  `sex().ofType(System.String)`, always empty, is now reported. The checkers may
+  report new errors on a call to a column with a `type` or `enum`: a call
+  returns every value of the expression, so `given().upper()` over
+  `this.column('name.given', { type: 'string' })` is a
+  `singleton-required` error, and a call to a column with
+  `type: 'Medication'` on `contained` is a `Resource`, which needs `ofType()`
+  before an element of Medication. TypeScript infers `FhirResource[]` for that
+  call where it inferred `Medication[]`, and the DTO field's type is the claimed
+  type marked with `ClaimedColumn`, which still assigns to it. A subclass that
+  redeclares such a column over an expression of another type needs the field's
+  type written out, or TypeScript reports TS2416. The source pass of
+  `fhirpath-check` and the ESLint rule no longer read a `type` or `enum` at a
+  call, whose result is unknown to them. Environment declarations (`envTypes`,
+  `callerEnv`) are not applied to values ([#173](https://github.com/vintasoftware/fhirpath-ts/issues/173)).
 - **Breaking:** `defineDto()` and `defineView()` refuse a `vars` name that is
   an environment value of every row: a name of the DTO's `env` or
   `callerEnv`, a name the engine's `env` binds, `%rowIndex`, `%rowTotal`, or a
@@ -315,6 +338,15 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   function that returns a class extending a DTO or view base. It reports TS4094,
   which a `ViewBaseClass` return type fixes
   ([example](docs/api.md#inheritance-and-shared-columns)).
+
+- The checkers no longer warn `always-empty` for `ofType()` in a DTO column body
+  on a type the engine runs the column on. A column of an `integer` DTO also runs
+  on a decimal, and one of a `string` DTO on a `uri` or a computed string, so
+  `$this.ofType(decimal)` and `$this.ofType(uri)` pass there
+  ([#171](https://github.com/vintasoftware/fhirpath-ts/issues/171)). A column body
+  is analyzed as any type of its root's value kind, and a call to the column
+  from the type it is called on. A message about such a root reads
+  `FHIR.string or another String type`.
 
 ## 0.7.0 - 2026-12-18
 

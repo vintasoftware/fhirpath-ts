@@ -34,11 +34,13 @@ import { integerLiteral } from '../values/numeric.ts'
 import {
   canonicalFocusType,
   commonItemKind,
+  describeTypes,
   isTypeIdentifier,
   resolveByInput,
   resolveSystemTypeName,
   rootTypeMatches,
   SYSTEM_TYPE_LOCAL_NAMES,
+  typesOfSameKind,
   unsatisfiedInput,
   type ValueKind,
   valueKindOfTypeName,
@@ -333,7 +335,9 @@ export function analyzeSite(
       : site.inputType
   const merged: AnalyzeOptions = {
     ...options,
-    ...(inputType !== undefined && { inputType }),
+    ...(inputType !== undefined && {
+      inputType: site.dto === true ? columnInputTypes(options?.model, inputType) : inputType,
+    }),
     functions: declared,
     // A site does not say whether it is in a DTO or a view. The types a DTO
     // gives `%resource` include the root, which is all a view gives it.
@@ -387,6 +391,23 @@ export function analyzeSite(
     }
     return diagnostic.name !== undefined && nearestName(diagnostic.name, columns) !== undefined
   })
+}
+
+/** `type` and the other types of its value kind that the model has, by canonical name. */
+function sameKindTypes(model: ModelProvider | undefined, type: string): string[] {
+  return model === undefined
+    ? [type]
+    : typesOfSameKind(type).flatMap(name => (name === type ? [type] : (canonicalFocusType(model, name) ?? [])))
+}
+
+/**
+ * The types a DTO column's body runs on, for a class rooted at `root`. A call
+ * may run it on another type of the root's value kind, such as an `integer`
+ * column on a decimal. A projection gives its subject the root's own type.
+ */
+export function columnInputTypes(model: ModelProvider | undefined, root: string): string | string[] {
+  const types = [...new Set(sameKindTypes(model, model?.resolveType(root) ?? root))]
+  return types.length === 1 ? root : types
 }
 
 /** The resource a canonical type's path starts with: `FHIR.Observation` for `FHIR.Observation.component`. */
@@ -580,6 +601,10 @@ class Analyzer {
   private readonly activeExpressionFunctions = new Set<ResolvedDeclaration>()
   /** Inside a called DTO column's body, where the row's DTO vars are not bound. */
   private inColumnBody = false
+  /** Inside a body the call may never run. A call there that fits several declarations stays unknown, or each would walk all the others. */
+  private inPossibleBody = false
+  /** Walking a called body for its type alone, after it was reported on its declared input. */
+  private typingBody = false
   /** The reports, at a call, of a DTO var a called column reads, so a call to that call keeps the var message. */
   private readonly dtoVarReads = new WeakSet<AnalyzerDiagnostic>()
   /** Whether the column body being walked has read `%context`, `%resource`, or `%rootResource`, which its caller sets. */
@@ -587,7 +612,7 @@ class Analyzer {
   /** Inside repeatedItems()'s exploratory walks, which read an unknown element as empty, as the runtime does. */
   private exploringRepeat = 0
   private readonly reportUnchecked: boolean
-  /** Told each node's focus and result as the walk leaves it. */
+  /** Told the focus and result of each of the expression's own nodes as the walk leaves it. */
   private readonly observe: NodeObserver | undefined
   /** The root focus, one object so a walk can tell it is analyzing the focus itself. */
   private readonly rootFocus: StaticState
@@ -673,7 +698,10 @@ class Analyzer {
 
   walk(node: AstNode, input: StaticState, scope: VariableScope): StaticState {
     const result = this.walkNode(node, input, scope)
-    this.observe?.(node, input, result)
+    // A called body's nodes belong to the body, whose names its own class resolves.
+    if (this.activeExpressionFunctions.size === 0) {
+      this.observe?.(node, input, result)
+    }
     return result
   }
 
@@ -902,7 +930,7 @@ class Analyzer {
         // The data may hold such a subtype, as a Bundle entry holds a Patient, so this error depends on the data.
         this.report(
           'subtype-element',
-          `Element '${node.name}' is not defined on ${input.types.join(' | ')}, only on subtypes such as ${subtypes.slice(0, 3).join(', ')}; select one with ofType()`,
+          `Element '${node.name}' is not defined on ${describeTypes(input.types)}, only on subtypes such as ${subtypes.slice(0, 3).join(', ')}; select one with ofType()`,
           node.span,
           'error',
           node.name
@@ -913,7 +941,7 @@ class Analyzer {
           : didYouMean(node.name, this.elementNames(input.types))
         this.report(
           'unknown-element',
-          `Element '${node.name}' is not defined on ${input.types.join(' | ')}${hint}`,
+          `Element '${node.name}' is not defined on ${describeTypes(input.types)}${hint}`,
           node.span,
           'error',
           node.name
@@ -1131,34 +1159,65 @@ class Analyzer {
     node: AstNode & { kind: 'call' },
     declaration: ResolvedDeclaration | undefined,
     input: StaticState,
-    scope: VariableScope
+    scope: VariableScope,
+    chosen = true
   ): StaticState | undefined {
     if (declaration?.expression === undefined) {
-      // The focus does not choose one declaration: walk each body for its
-      // types, and report nothing from a body the call may never run.
-      for (const possible of declaration?.possibleBodies ?? []) {
-        if (possible.expression !== undefined) {
-          this.walkExpressionFunction(node, possible, this.expressionBodyInput(possible, input), scope, false)
-        }
+      // The focus does not choose one declaration: the call yields what any of
+      // them does, and reports nothing from a body it may never run.
+      const possible = this.inPossibleBody ? undefined : declaration?.possibleBodies
+      return possible === undefined
+        ? undefined
+        : unionStates(
+            possible.map(candidate => {
+              const declared = this.toSignature(candidate.signature)?.result
+              return (
+                this.expressionFunctionResult(node, candidate, input, scope, false) ??
+                (declared === undefined ? UNKNOWN : applyResultRule(declared, input, []))
+              )
+            })
+          )
+    }
+    if (this.runtime && !this.typingBody && declaration.signature?.input?.types !== undefined) {
+      // Strict evaluation reports a body on its declared input, as `analyzeDto`
+      // does for a column: a branch may be for another type the body accepts.
+      // The focus only types the call.
+      const declared = this.expressionBodyInput(declaration, { ...input, types: undefined })
+      this.walkExpressionFunction(node, declaration, declared, scope, chosen)
+      const reported = this.diagnostics.length
+      this.typingBody = true
+      try {
+        return this.expressionFunctionResult(node, declaration, input, scope, chosen)
+      } finally {
+        this.typingBody = false
+        this.diagnostics.length = reported
       }
-      return undefined
     }
     const bodyInput = this.expressionBodyInput(declaration, input)
     if (declaration.criteria === true) {
-      this.walkExpressionFunction(node, declaration, bodyInput, scope, true)
+      this.walkExpressionFunction(node, declaration, bodyInput, scope, chosen)
       return singleState(['System.Boolean'])
     }
     if (declaration.signature?.result === undefined) {
-      return this.walkExpressionFunction(node, declaration, bodyInput, scope, true)
+      return this.walkExpressionFunction(node, declaration, bodyInput, scope, chosen)
     }
-    // A called DTO column's body is walked for the variables it reads, whatever result it declares.
-    if (this.runtime || declaration.ownVariables === true) {
-      this.walkExpressionFunction(node, declaration, bodyInput, scope, true)
+    // A DTO column yields what its body yields. Its `type` or `enum` is a claim
+    // about the row's value, which types the call only where the body does not.
+    if (declaration.ownVariables === true) {
+      const yielded = this.walkExpressionFunction(node, declaration, bodyInput, scope, chosen)
+      return yielded.types === undefined ? undefined : yielded
+    }
+    if (this.runtime) {
+      this.walkExpressionFunction(node, declaration, bodyInput, scope, chosen)
     }
     return undefined
   }
 
-  /** A declared input type is the contract an expression body must satisfy. */
+  /**
+   * The types an expression body runs on: the focus types dispatch admits
+   * (`unsatisfiedInput`), or what the declared input type may hold when the
+   * focus is unknown.
+   */
   private expressionBodyInput(declaration: ResolvedDeclaration, callInput: StaticState): StaticState {
     const declared = declaration.signature?.input?.types
     if (declared === undefined) {
@@ -1172,8 +1231,18 @@ class Analyzer {
     if (types.length === 0) {
       return callInput
     }
+    const focus = callInput.types
+    const running =
+      focus === undefined
+        ? types.flatMap(type => sameKindTypes(this.model, type))
+        : // An admitted type runs as it is, and a supertype of the root may also hold the root's values.
+          focus.flatMap(type =>
+            unsatisfiedInput(this.model, types, [type]) === undefined
+              ? [type, ...types.filter(declared => this.model?.isSubtypeOf(declared, type) === true)]
+              : []
+          )
     return {
-      types: [...new Set(types)],
+      types: [...new Set(running.length > 0 || focus?.length === 0 ? running : types)],
       single: callInput.single,
       ordered: callInput.ordered,
       ...(callInput.targets !== undefined && { targets: callInput.targets }),
@@ -1217,9 +1286,9 @@ class Analyzer {
       }
     }
     const diagnosticCount = this.diagnostics.length
-    const inColumnBody = this.inColumnBody
+    const { inColumnBody, inPossibleBody, readsCallContext } = this
     this.inColumnBody = inColumnBody || ownVariables
-    const readsCallContext = this.readsCallContext
+    this.inPossibleBody = inPossibleBody || !reportsUnbound
     this.readsCallContext = false
     let result = UNKNOWN
     this.activeExpressionFunctions.add(declaration)
@@ -1240,7 +1309,7 @@ class Analyzer {
           if (result.types?.length === 0 && declaration.criteria !== true && this.readsCallContext) {
             this.reportEmptyColumn(node, dropped)
           }
-        } else if (!ownVariables && inColumnBody) {
+        } else if (reportsUnbound && !ownVariables && inColumnBody) {
           // A function a column body calls runs with the column's variables, so the column reports its reads.
           this.diagnostics.push(
             ...dropped.filter(({ code }) => code === 'unknown-variable' || code === 'unknown-element')
@@ -1250,6 +1319,7 @@ class Analyzer {
       this.frames.pop()
       this.activeExpressionFunctions.delete(declaration)
       this.inColumnBody = inColumnBody
+      this.inPossibleBody = inPossibleBody
       this.readsCallContext ||= readsCallContext
     }
   }
@@ -1343,13 +1413,13 @@ class Analyzer {
   }
 
   /**
-   * Selects a host declaration from the focus. One match keeps its full
-   * signature. Several matches are merged conservatively. No match merges their
+   * Selects a host declaration from the focus. An empty focus runs the first
+   * one, as `resolveByInput` does. One match keeps its full signature. Several matches are merged conservatively. No match merges their
    * input types so `checkCallInput` can report one error.
    */
   private declarationFor(name: string, input: StaticState): ResolvedDeclaration | undefined {
     const candidates = this.customFunctions.get(name)
-    if (candidates === undefined || candidates.length <= 1) {
+    if (candidates === undefined || candidates.length <= 1 || input.types?.length === 0) {
       return candidates?.[0]
     }
     if (this.runtime && (input.exactTypes !== undefined || this.model === undefined)) {
@@ -1369,8 +1439,7 @@ class Analyzer {
       return fitting[0]
     }
     const possible = fitting.length === 0 ? candidates : fitting
-    const merged = mergedDeclaration(possible)
-    return this.runtime ? { ...merged, possibleBodies: possible } : merged
+    return { ...mergedDeclaration(possible), possibleBodies: possible }
   }
 
   /** Without a signature the arguments still walk (for their own diagnostics), each in a scope fork. */
@@ -1408,7 +1477,7 @@ class Analyzer {
     if (unsatisfied !== undefined) {
       this.report(
         'input-type',
-        `${node.name}() expects ${unsatisfied.wanted.join(' | ')} as input, found ${unsatisfied.found.join(' | ')}`,
+        `${node.name}() expects ${unsatisfied.wanted.join(' | ')} as input, found ${describeTypes(unsatisfied.found)}`,
         node.span
       )
     }
@@ -1604,7 +1673,7 @@ class Analyzer {
     if (kind === 'Boolean' || kind === 'Complex') {
       this.report(
         'operand-type',
-        `${node.name}() expects Integer, Long, Decimal, Quantity, Date, DateTime, Time, or String items, found ${input.types?.join(' | ')}`,
+        `${node.name}() expects Integer, Long, Decimal, Quantity, Date, DateTime, Time, or String items, found ${describeTypes(input.types ?? [])}`,
         node.span
       )
     }
@@ -1622,7 +1691,7 @@ class Analyzer {
     if (!input.types.some(type => this.mayConvertToString(type))) {
       this.report(
         'operand-type',
-        `toString() converts primitive values and quantities, found ${input.types.join(' | ')}`,
+        `toString() converts primitive values and quantities, found ${describeTypes(input.types)}`,
         node.span
       )
     }
@@ -1736,7 +1805,7 @@ class Analyzer {
     if (survivors.length === 0 && input.types.length > 0) {
       this.report(
         'always-empty',
-        `No candidate type (${input.types.join(' | ')}) can be a ${target}, so this is always empty`,
+        `No candidate type (${describeTypes(input.types)}) can be a ${target}, so this is always empty`,
         span,
         'warning'
       )
@@ -2000,7 +2069,7 @@ class Analyzer {
       ) {
         this.report(
           'operand-type',
-          `Element '${element.name}' of ${type} expects ${info.types.join(' | ')}, found ${value.types.join(' | ')}`,
+          `Element '${element.name}' of ${type} expects ${info.types.join(' | ')}, found ${describeTypes(value.types)}`,
           element.value.span
         )
         continue
@@ -2083,7 +2152,11 @@ class Analyzer {
     }
     const compatible = actual === kind || (kind === 'Numeric' && actual === 'Quantity')
     if (!compatible) {
-      this.report('operand-type', `${message}, found ${state.types?.join(' | ') ?? 'unknown'}`, span)
+      this.report(
+        'operand-type',
+        `${message}, found ${state.types === undefined ? 'unknown' : describeTypes(state.types)}`,
+        span
+      )
     }
   }
 
@@ -2174,7 +2247,7 @@ interface ResolvedDeclaration {
   /** A DTO column's class vars, which a call does not bind, and `callerEnv` names, which its caller supplies. */
   columnNames?: ColumnNames
   variables?: Readonly<Record<string, AnalyzerVariableState>>
-  /** Expression declarations runtime dispatch may select when static focus is not exact. */
+  /** The declarations runtime dispatch may select, when the static focus does not choose one. */
   possibleBodies?: readonly ResolvedDeclaration[]
 }
 
@@ -2210,22 +2283,18 @@ function resolvedDeclaration(
 
 /**
  * What several declarations of one name say together, for a call none of them
- * answers alone. Everything here widens: the arities span all of them, the
- * input is every type any of them accepts, and the result is the union of
- * theirs — unknown as soon as one declaration leaves it unknown. Arguments are
- * dropped, since checking them against the wrong declaration would report valid
- * code.
+ * answers alone. Everything here widens: the arities span all of them, and the
+ * input is every type any of them accepts. `expressionFunctionResult` unions
+ * what they yield. Arguments are dropped, since checking them against the wrong
+ * declaration would report valid code.
  */
 function mergedDeclaration(candidates: readonly ResolvedDeclaration[]): ResolvedDeclaration {
   const maxArity = Math.max(...candidates.map(candidate => candidate.maxArity ?? Number.POSITIVE_INFINITY))
   const input = mergedInput(candidates)
-  const result = mergedResult(candidates)
   return {
     minArity: Math.min(...candidates.map(candidate => candidate.minArity ?? 0)),
     ...(Number.isFinite(maxArity) && { maxArity }),
-    ...((input !== undefined || result !== undefined) && {
-      signature: { ...(input !== undefined && { input }), ...(result !== undefined && { result }) },
-    }),
+    ...(input !== undefined && { signature: { input } }),
   }
 }
 
@@ -2245,27 +2314,6 @@ function mergedInput(candidates: readonly ResolvedDeclaration[]): InputSpec | un
     return undefined
   }
   return { ...(types !== undefined && { types }), ...(ordered && { ordered: true }) }
-}
-
-/** The union of the declarations' results, unknown as soon as one of them is. */
-function mergedResult(
-  candidates: readonly ResolvedDeclaration[]
-): { types?: string[]; single?: boolean; ordered?: boolean } | undefined {
-  const union = unionStates(
-    candidates.map(candidate => ({
-      types: candidate.signature?.result?.types === undefined ? undefined : [...candidate.signature.result.types],
-      single: candidate.signature?.result?.single,
-      ordered: singletonOrder(candidate.signature?.result?.single, candidate.signature?.result?.ordered),
-    }))
-  )
-  if (union.types === undefined && union.single === undefined && union.ordered === undefined) {
-    return undefined
-  }
-  return {
-    ...(union.types !== undefined && { types: union.types }),
-    ...(union.single !== undefined && { single: union.single }),
-    ...(union.ordered !== undefined && { ordered: union.ordered }),
-  }
 }
 
 /**

@@ -825,7 +825,7 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
               }
               functions[field] = declaredColumnOverloads(
                 functions[field],
-                columnFunctionDeclaration<TS.Node>(declares, args[1], tsAst, columnClass?.root)
+                columnFunctionDeclaration(declares, columnClass?.root)
               )
             }
             for (const candidate of callExpressionCandidates<TS.Node>(

@@ -288,6 +288,10 @@ information to prove an error.
   another package's import rules the call out. A class extending an imported
   base class is read as a DTO only when TypeScript type information proves it;
   otherwise the CLI reports its columns as skipped and ESLint leaves them alone.
+- The result of a call to a DTO column is unknown, because the source pass does
+  not infer the called column's expression, and the column's `type` or `enum`
+  describes the row's value, not the call's. A call to a `criteria()` column is
+  a Boolean. The loaded check types the call from the expression.
 - A DTO needs a statically known `fhirType` for element and type checks. A
   string literal in its `defineDto('Type')` or `defineView('Type')` call provides
   that type, directly or through a base class. A class built by a function

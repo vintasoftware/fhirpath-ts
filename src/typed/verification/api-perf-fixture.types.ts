@@ -64,6 +64,8 @@ class IdentifiedObservation extends registered.defineDto('Observation') {
   lastUpdated = this.column('meta.lastUpdated', { required: true })
 
   status = this.column('status')
+
+  medications = this.column('contained', { type: 'Medication', collection: true })
 }
 
 class KeyedObservation extends registered.defineView('Observation', { base: IdentifiedObservation }) {

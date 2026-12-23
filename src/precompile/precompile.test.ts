@@ -2121,7 +2121,10 @@ describe('classes the compiler refuses', () => {
         asDecimal = this.column('multipleBirth.ofType(integer)', { type: 'decimal' })
         meds = this.column('contained', { type: 'Medication', collection: true })
       }
-      class Row extends fp.register(PatientDto).defineView('Patient', {
+      class ResourceDto extends fp.defineDto('Resource') {
+        self = this.column('%resource', { type: 'Resource' })
+      }
+      class Row extends fp.register(PatientDto, ResourceDto).defineView('Patient', {
         callerEnv: { clinic: { type: 'string' }, limit: { type: 'decimal' } },
       }) {
         shout = this.column('shout().ofType(System.String)', { collection: true })
@@ -2129,12 +2132,14 @@ describe('classes the compiler refuses', () => {
         code = this.column('enumGender().ofType(code)', { collection: true })
         notDecimal = this.column('asDecimal().ofType(decimal)', { collection: true })
         medIds = this.column('meds().ofType(Medication).id', { collection: true })
+        notMeds = this.column('meds().ofType(Patient).id', { collection: true })
+        self = this.column('self().id', { collection: true })
         clinic = this.column('%clinic')
         notCode = this.column('%clinic.ofType(code)', { collection: true })
         over = this.criteria('multipleBirth.ofType(integer) > %limit')
         born = this.column('birthDate.toString()')
       }
-      return { PatientDto, Row }
+      return { PatientDto, ResourceDto, Row }
     })
     expect(outcome(pair.precompiled.PatientDto, amy, { env: { clinic: 'North' } })).toMatchObject({ early: ['North'] })
     expect(outcome(pair.precompiled.PatientDto, amy, { env: { clinic: 'North' } })).toEqual(
@@ -2156,6 +2161,78 @@ describe('classes the compiler refuses', () => {
       code: ['female'],
       born: amy.birthDate,
     })
+  })
+
+  it('compiles a call typed from its focus when the first same-named column yields nothing on an empty one', () => {
+    const pair = both(lib => {
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model })
+      class CodingDto extends fp.defineDto('Coding') {
+        clean = this.column('$this.display')
+      }
+      const coded = fp.register(CodingDto)
+      class ConceptDto extends coded.defineDto('CodeableConcept') {
+        path = this.column('text')
+        self = this.column('$this.text')
+        called = this.column('(text | coding.clean()).first()')
+        extended = this.column("extension('u').value.ofType(string)")
+      }
+      class TextDto extends fp.defineDto('string') {
+        path = this.column('$this')
+        self = this.column('$this')
+        called = this.column('$this')
+        extended = this.column('$this')
+      }
+      class Row extends coded.register(ConceptDto, TextDto).defineView('Patient') {
+        path = this.column('gender.path()')
+        self = this.column('gender.self()')
+        called = this.column('gender.called()')
+        extended = this.column('gender.extended()')
+        code = this.column('gender.path().ofType(code)', { collection: true })
+      }
+      return { CodingDto, ConceptDto, TextDto, Row }
+    })
+    expect(outcome(pair.precompiled.Row, amy)).toEqual({
+      path: 'female',
+      self: 'female',
+      called: 'female',
+      extended: 'female',
+      code: ['female'],
+    })
+    for (const input of [amy, sparse]) {
+      expect(outcome(pair.precompiled.Row, input)).toEqual(outcome(pair.engine.Row, input))
+    }
+  })
+
+  it('compiles a label that falls back to a function calling another class’s label', () => {
+    const pair = both(lib => {
+      const r4 = new lib.FhirPathEngine({ model: lib.r4Model })
+      class PatientDto extends r4.defineDto('Patient') {
+        label = this.column('name.first().family')
+      }
+      const labelled = r4.register(PatientDto)
+      class AnyDto extends labelled.defineDto('Resource') {
+        title = this.column('(ofType(Patient).label() | id).first()')
+      }
+      const titled = labelled.register(AnyDto)
+      class OrganizationDto extends titled.defineDto('Organization') {
+        label = this.column('(name | title()).first()')
+      }
+      class Row extends titled.register(OrganizationDto).defineView('Patient') {
+        clinic = this.column('contained.ofType(Organization).first().label()')
+      }
+      return { PatientDto, AnyDto, OrganizationDto, Row }
+    })
+    const holding = (organization: object) => ({
+      resourceType: 'Patient',
+      contained: [{ resourceType: 'Organization', id: 'o', ...organization }],
+    })
+    for (const [input, clinic] of [
+      [holding({ name: 'Clinic' }), 'Clinic'],
+      [holding({}), 'o'],
+    ] as const) {
+      expect(outcome(pair.precompiled.Row, input)).toEqual({ clinic })
+      expect(outcome(pair.engine.Row, input)).toEqual({ clinic })
+    }
   })
 
   it('compiles toQuantity() and convertsToQuantity() on FHIR Quantities and primitives', () => {
@@ -2213,7 +2290,7 @@ describe('classes the compiler refuses', () => {
       'typed().ofType(System.String)',
       questionnaire,
       { value: ['x'] },
-      /'typed\(\)', a column declared as FHIR\.string whose expression yields a value of unknown type/,
+      /'typed\(\)', a column declared as FHIR\.string or another String type whose expression yields a value of unknown type/,
     ],
   ])(
     'a call to a column whose real body type causes a refusal: %s as %o',
