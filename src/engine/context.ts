@@ -235,12 +235,23 @@ class Overlay<Value> implements NameTable<Value> {
   }
 }
 
-/** `over`'s entries over `under`'s; `under` itself when `over` adds nothing or already lies on top. */
-export function overlaid<Value>(under: NameTable<Value>, over: NameTable<Value>): NameTable<Value> {
-  if (over === EMPTY_TABLE || under === over || (under instanceof Overlay && under.over === over)) {
+/** `over`'s entries over `under`'s; `under` itself when `over` is absent, adds nothing, or already lies on top. */
+export function overlaid<Value>(under: NameTable<Value>, over: NameTable<Value> | undefined): NameTable<Value> {
+  if (
+    over === undefined ||
+    over === EMPTY_TABLE ||
+    under === over ||
+    (under instanceof Overlay && under.over === over)
+  ) {
     return under
   }
   return new Overlay(over, under)
+}
+
+/** A record's entries as a table, read in place. */
+export function recordTable<Value>(record: Readonly<Record<string, Value>>): NameTable<Value> {
+  const has = (name: string) => Object.hasOwn(record, name)
+  return { has, get: name => (has(name) ? record[name] : undefined) }
 }
 
 /** The table with no entries, which `overlaid` skips. */
@@ -447,10 +458,7 @@ function ignoreTrace(): void {}
 export function contextOver(settings: ContextSettings): EvaluationContext {
   const resources = contextResources(settings.root)
   const seeded = new SeededEnv(settings.root, resources.owner)
-  let env = overlaid(seeded, settings.tables.env())
-  if (settings.extraEnv !== undefined) {
-    env = overlaid(env, settings.extraEnv)
-  }
+  const env = overlaid(overlaid(seeded, settings.tables.env()), settings.extraEnv)
   if (settings.async?.terminology !== undefined) {
     if (env.has('terminologies'))
       throw new FhirPathTypeError('Cannot override %terminologies when a terminology provider is configured')
@@ -583,11 +591,10 @@ export function bodyContext(
   input: TypedValue[],
   host: HostExpressionFunction
 ): EvaluationContext {
-  const { env, functions } = host
   return {
     ...context,
-    env: env === undefined ? context.env : overlaid(context.env, env),
-    functions: functions === undefined ? context.functions : overlaid(context.functions, functions),
+    env: overlaid(context.env, host.env),
+    functions: overlaid(context.functions, host.functions),
     frame: { parent: context.frame, thisValue: input, index: undefined, total: undefined },
     variables: host.ownVariables === true ? new VariableScope() : new VariableScope(context.variables),
   }
