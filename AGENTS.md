@@ -113,10 +113,8 @@ be an ActivityDefinition's CodeableConcept. The analyzer reads all of them
 (`typesHolding`), and the type layer gives up (`SubtypeOnlyElement`), because
 listing subtypes would cost instantiations. Such a type may not be in the data,
 so an element is a collection only when every input type that has it repeats it;
-when only some do, its cardinality is unknown. The compiler reads the element
-under the JSON keys of every type the focus may hold, because each value uses a
-key of its own type, and refuses it when a key is another element of one of
-those types (`storesOther`).
+when only some do, its cardinality is unknown. The precompiler refuses an
+element of such a mix ([Precompiled DTOs](#precompiled-dtos)).
 
 Normalize host declaration names through `src/typed/context-maps.ts`. Per-call
 declarations override engine defaults, matching runtime option merging.
@@ -777,10 +775,12 @@ engine is in the output.
   throws `Unsupported`. Do not add a rule that guesses a type or falls back at
   run time: a wrong column would differ from the engine only in a production
   build.
-- `choiceOfType` reads a choice element only when every focus type has it. Do not
-  widen this: another type may stand for resources that only the data names,
-  store another element under the same JSON key, or have elements the model does
-  not give, and each wider rule returned rows the engine does not.
+- An element is read only from a focus that one static type covers, itself and
+  its subtypes (`identifier` in `src/precompile/expression.ts`; `choiceOfType`
+  takes a single type). They write the element under the same JSON keys. Do not read one from a mix of types: a type
+  may stand for resources that only the data names, store another element under
+  the same key, or have elements the model does not give, and rules that
+  compared the keys of each type returned rows the engine does not.
 - `%context`, `%resource`, and `%rootResource` read the projecting call's `env`
   first, which the runtime accepts only for a class that declares the name in
   `callerEnv`, because the build checked that class against the declared type.
