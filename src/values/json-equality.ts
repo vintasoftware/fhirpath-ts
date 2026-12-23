@@ -9,6 +9,14 @@
  * on `family` are different names. A sibling that is absent, `null`, or empty
  * has no children, and equals any other that has none.
  *
+ * A value built by host code can hold what JSON cannot: a property whose value
+ * is `undefined`, or an array with a hole. An object's child elements sit under
+ * the element keys `Object.keys` lists, less each one that holds `undefined`,
+ * which `JSON.stringify` leaves out. A property that holds `null` is a child,
+ * since JSON holds it, although navigation reads nothing from either. A hole
+ * in an array is an `undefined` item. Two values then compare alike whichever
+ * side each is on.
+ *
  * The evaluator and the precompiled DTO runtime both compare complex values
  * with this, so a compiled column and the engine cannot disagree on one.
  */
@@ -26,25 +34,69 @@ export function jsonEquals(a: unknown, b: unknown): boolean {
     return true
   }
   if (Array.isArray(a) || Array.isArray(b)) {
-    return (
-      Array.isArray(a) &&
-      Array.isArray(b) &&
-      a.length === b.length &&
-      a.every((item, index) => jsonEquals(item, b[index]))
-    )
+    return Array.isArray(a) && Array.isArray(b) && sameItems(a, b, index => jsonEquals(a[index], b[index]))
   }
   if (typeof a === 'object' && a !== null && typeof b === 'object' && b !== null) {
-    const keysA = Object.keys(a)
-    const keysB = Object.keys(b)
-    const elementsA = keysA.filter(isElementKey)
-    const elementsB = keysB.filter(isElementKey)
+    const left = a as Record<string, unknown>
+    const right = b as Record<string, unknown>
     return (
-      elementsA.length === elementsB.length &&
-      elementsA.every(key => jsonEquals((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) &&
-      sameSidecars(a as Record<string, unknown>, b as Record<string, unknown>, jsonEquals)
+      sameChildren(left, right, isElementKey, key => jsonEquals(left[key], right[key])) &&
+      sameSidecars(left, right, jsonEquals)
     )
   }
   return false
+}
+
+/**
+ * Whether two arrays have one length and the same item at every index, judged
+ * by `same`. The loop visits a hole, which `every` would skip.
+ */
+export function sameItems(a: readonly unknown[], b: readonly unknown[], same: (index: number) => boolean): boolean {
+  if (a.length !== b.length) {
+    return false
+  }
+  for (let index = 0; index < a.length; index++) {
+    if (!same(index)) {
+      return false
+    }
+  }
+  return true
+}
+
+/**
+ * Whether two objects hold child elements under the same keys, among the keys
+ * `isChild` accepts, with the pair under each key judged by `same`. A property
+ * that holds `undefined` is no child.
+ */
+export function sameChildren(
+  a: Record<string, unknown>,
+  b: Record<string, unknown>,
+  isChild: (key: string) => boolean,
+  same: (key: string) => boolean
+): boolean {
+  const keysA = Object.keys(a)
+  const keysB = Object.keys(b)
+  // Counts the children of `a`, each one a child of `b`, less the children of `b`: at zero the keys are the same.
+  let unpaired = 0
+  for (let index = 0; index < keysA.length; index++) {
+    const key = keysA[index] as string
+    if (isChild(key) && a[key] !== undefined) {
+      // `b` holds a child under `key` only when `key` is one of `keysB`: a property `b` inherits, or one
+      // that is not enumerable, is no child of it. Two values from one writer list their keys in one
+      // order, so the same index usually answers.
+      const held = b[key] !== undefined && (keysB[index] === key || Object.prototype.propertyIsEnumerable.call(b, key))
+      if (!held || !same(key)) {
+        return false
+      }
+      unpaired++
+    }
+  }
+  for (const key of keysB) {
+    if (isChild(key) && b[key] !== undefined) {
+      unpaired--
+    }
+  }
+  return unpaired === 0
 }
 
 /**
@@ -98,9 +150,10 @@ function isPlainObject(value: object): boolean {
 
 /**
  * Canonical string key for `jsonEquals`: when both `a` and `b` produce a key,
- * their keys match if and only if `jsonEquals(a, b)` is true. Returns undefined
- * for non-JSON values (`NaN`, `undefined`, non-plain objects, sparse arrays,
- * cycles) so callers can fall back to `jsonEquals`.
+ * their keys match if and only if `jsonEquals(a, b)` is true. A property that
+ * holds `undefined` is no child here either. Returns undefined for the other
+ * values JSON cannot hold (`NaN`, an `undefined` array item, non-plain objects,
+ * sparse arrays, cycles) so callers can fall back to `jsonEquals`.
  */
 export function jsonEqualityKey(value: unknown): string | undefined {
   return encodeJsonKey(value, new Set())
@@ -156,8 +209,7 @@ function encodeJsonKey(value: unknown, seen: Set<object>): string | undefined {
     const child = record[key]
     if (isElementKey(key)) {
       if (child === undefined) {
-        seen.delete(object)
-        return undefined
+        continue
       }
       const encoded = encodeJsonKey(child, seen)
       if (encoded === undefined) {

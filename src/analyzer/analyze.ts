@@ -5,6 +5,7 @@ import {
   COLUMN_FUNCTIONS,
   COLUMN_NAMES,
   type ColumnNames,
+  EMPTY_TABLE,
   type NameTable,
   normalizeEnvKeys,
   overlaid,
@@ -603,12 +604,14 @@ class Analyzer {
    */
   private functions: NameTable<DeclaredFunction>
   private readonly declaredVariables: ReadonlyMap<string, AnalyzerVariableState>
-  /** The variables of each called body's own env, typed once because an env may hold a large table. */
-  private readonly bodyVariables = new Map<Declaration, Readonly<Record<string, AnalyzerVariableState>>>()
+  /** Each called body's own env, typed once because an env may hold a large table. */
+  private readonly ownEnvs = new Map<Declaration, NameTable<AnalyzerVariableState>>()
   /** The function bodies being walked, as the evaluator's set of the same name holds them. */
   private readonly activeExpressionFunctions = new Set<Declaration>()
   /** Inside a called DTO column's body, where the row's DTO vars are not bound. */
   private inColumnBody = false
+  /** The env the function bodies being walked lay over the host's, by bare name. */
+  private bodyEnv: NameTable<AnalyzerVariableState> = EMPTY_TABLE
   /** Inside a body the call may never run. A call there that fits several declarations stays unknown, or each would walk all the others. */
   private inPossibleBody = false
   /** Walking a called body for its type alone, after it was reported on its declared input. */
@@ -783,8 +786,8 @@ class Analyzer {
     if (defined !== undefined) {
       return defined
     }
-    const declared = this.declaredVariables.get(node.name)
-    if (declared !== undefined && !(this.inColumnBody && VAR_DECLARATION in declared)) {
+    const declared = this.declaredVariable(node.name)
+    if (declared !== undefined) {
       return this.declaredVariableState(declared, node.name)
     }
     switch (node.name) {
@@ -805,6 +808,16 @@ class Analyzer {
       this.report('unknown-variable', `Undefined environment variable %${node.name}`, node.span, 'error', node.name)
     }
     return UNKNOWN
+  }
+
+  /**
+   * The declaration `%name` reads where no defineVariable() binds it: the env
+   * of the function bodies around it, then the host's. A called DTO column's
+   * body reads no var declaration.
+   */
+  private declaredVariable(name: string): AnalyzerVariableState | undefined {
+    const declared = this.bodyEnv.get(name) ?? this.declaredVariables.get(name)
+    return declared !== undefined && this.inColumnBody && VAR_DECLARATION in declared ? undefined : declared
   }
 
   private walkSpecial(node: AstNode & { kind: 'special' }): StaticState {
@@ -1278,17 +1291,14 @@ class Analyzer {
     // bindings cannot shadow its own env or supply names it does not bind.
     const functionScope: VariableScope = ownVariables ? { vars: new Map(), hasDynamic: false } : forkScope(callerScope)
     const typed = this.runtime ? runtimeAnalyzerEnvironmentVariables : analyzerEnvironmentVariables
-    const variables = this.bodyVariables.get(declaration) ?? typed(declaration.env, declaration.envTypes, this.model)
-    this.bodyVariables.set(declaration, variables)
-    for (const [bare, variable] of Object.entries(variables)) {
-      // defineVariable() values have priority over environment overlays at runtime.
-      if (!functionScope.vars.has(bare)) {
-        functionScope.vars.set(bare, this.declaredVariableState(variable, bare))
-      }
-    }
+    const ownEnv =
+      this.ownEnvs.get(declaration) ?? new Map(Object.entries(typed(declaration.env, declaration.envTypes, this.model)))
+    this.ownEnvs.set(declaration, ownEnv)
     const diagnosticCount = this.diagnostics.length
-    const { functions: callerFunctions, inColumnBody, inPossibleBody, readsCallContext } = this
+    const { functions: callerFunctions, bodyEnv: callerEnv, inColumnBody, inPossibleBody, readsCallContext } = this
+    // Both lie over the caller's, which a function the body calls reads too (`bodyContext`).
     this.functions = overlaid(callerFunctions, ownFunctions)
+    this.bodyEnv = overlaid(callerEnv, ownEnv)
     this.inColumnBody = inColumnBody || ownVariables
     this.inPossibleBody = inPossibleBody || !reportsUnbound
     this.readsCallContext = false
@@ -1301,6 +1311,7 @@ class Analyzer {
     } finally {
       // The reports below are about the call, whose name the caller's table resolves.
       this.functions = callerFunctions
+      this.bodyEnv = callerEnv
       if (this.runtime) {
         for (const diagnostic of this.diagnostics.slice(diagnosticCount)) {
           diagnostic.message = `Custom function '${name}': ${diagnostic.message}`
@@ -1772,7 +1783,7 @@ class Analyzer {
       return
     }
     const name = nameNode.value
-    if (RESERVED_VARIABLE_NAMES.has(name) || this.declaredVariables.has(name)) {
+    if (RESERVED_VARIABLE_NAMES.has(name) || this.declaredVariable(name) !== undefined) {
       this.report('variable-override', `Cannot override the environment variable %${name}`, nameNode.span)
       return
     }

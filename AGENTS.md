@@ -350,6 +350,17 @@ caller's `vars` or `defineVariable()` would otherwise hide the DTO's own env
 value that the column's type was inferred from, and give one declaration two
 answers. Engine-level expression functions keep seeing the caller's variables.
 
+The `env` a function body lays over its caller's (`bodyContext`) is an
+environment, not a variable. The analyzer lays it in `bodyEnv` with the same
+`overlaid`, apart from the defineVariable() scope, so a column called from that
+body still reads it while its own scope starts empty.
+
+`src/api/dto-called-column-names.test.ts` holds these rules as a table: each
+kind of name against each way a column runs, compared with the runtime, strict
+evaluation, `analyzeDto`, `analyzeExpression`, and the CLI's source pass. When
+a binding rule changes, add a kind or a route there. A skipped cell names the
+question the documentation leaves open.
+
 A called body also takes `%context`, `%resource`, and `%rootResource` from its
 caller. An element that the caller's value lacks reads as empty in the body
 (`resourceType` does not, because the engine reads it from JSON), and the call
@@ -442,6 +453,34 @@ free of backtracking over whitespace (the `\k<space>` step): indented JSON
 puts runs of spaces after every delimiter. The property test in
 `src/api/parse-fhir-json.test.ts` checks this, and fails when any branch of the
 pattern is removed; keep that true when changing the pattern.
+
+## Equality of complex values
+
+`src/values/json-equality.ts` holds the walk that `=` (`jsonEquals`) and `~`
+(`deepEquivalent` in `src/engine/operators/equality.ts`) make over a complex
+value: `sameChildren` for an object's child elements, `sameItems` for an
+array, `sameSidecars` for the `_field` siblings. Keep both operators on those
+functions, so they cannot disagree on which properties are children.
+`jsonEqualityKey` gives equal values one key, because `EqualityIndex`
+deduplicates by it; a rule added to `jsonEquals` goes into the key too.
+
+Input and `env` values are built by host code, which can hold what JSON
+cannot. A property that holds `undefined` is no child, as `JSON.stringify`
+writes it, and a hole in an array is an `undefined` item. A property that
+holds `null` stays a child, as in fhirpath.js, although navigation reads
+nothing from it. Compare an object's keys as a set and an array by index:
+`Object.keys(a).every(...)` and `a.every(...)` read only what the left side
+holds, so the answer depends on the side. Keep `sameChildren` free of a set
+and of filtered key arrays: it runs for every pair of objects `=` and `~`
+compare, and a compiled `distinct()` compares each object with every one it
+kept (`distinct` in `src/precompiled/helpers.ts`).
+
+`src/engine/operators/equality-properties.test.ts` holds the laws: one answer
+from either side, a value equal to its other spellings, `|` keeping one item
+exactly when `=` is true, collection `~` against the pairings of its items, and
+`toString()` round trips. When an equality rule changes, add a literal to its
+`ITEMS` or a spelling to `respelled`. Keep the 1,000 runs of the `jsonEquals`
+laws: at 100, one run in three misses a comparison that skips array holes.
 
 ## Typed element contexts
 
@@ -758,8 +797,11 @@ engine is in the output.
 - A decimal element is read as the engine reads it (`decimals` in
   `src/precompiled/helpers.ts`): the `Decimal` of the text `parseFhirJson()`
   kept, or else the JavaScript number, which equals the engine's `Decimal` of
-  it. A value of kind `Decimal` is therefore a number or a `Decimal`, and a
-  rule that reads one handles both or refuses: equality and membership pass
+  it. Neither is negative zero (`unsigned`), and `projectRow` reads the subject
+  of a DTO rooted at `decimal` through the same function, because the engine
+  types that subject as a decimal. A value of kind `Decimal` is therefore a
+  number or a `Decimal`, and a rule that reads one handles both or refuses:
+  equality and membership pass
   `sameDecimal`, ordering passes `orderDecimal`, and `toString()` prints
   either. A kept decimal turns back into its number where the engine unwraps
   one (`numbers`): in a row, which is why the compiled output has `rows`
@@ -907,6 +949,16 @@ engine is in the output.
 - `src/precompile/precompile.test.ts` declares each class on the engine and on
   the runtime and compares the rows. Add every new compiler rule to its corpus,
   and every refusal to its refusal table.
+- `src/precompile/differential-fuzz.test.ts` generates classes and resources
+  (`src/testing/precompile`) and holds the compiler to "refused, or equal to
+  the engine", errors included. Add a new expression shape to `Writer.step`
+  and the data it reads to `resources.ts`. Every class that compiles projects
+  subjects of its root type, a datatype DTO included, so `subjectsArb` is typed
+  by `Root`: a root added to the generators needs subjects. A class the
+  compiler refuses passes, so each property also fails when too few classes
+  compile. A run in CI is 700 programs, which misses a rare case: after
+  changing `host()`, a coverage check, or a decimal or Quantity rule, run it
+  once with `RUNS` at 10,000 or more. The timeout follows `RUNS`.
 
 ## Evaluation caches
 
