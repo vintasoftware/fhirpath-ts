@@ -271,13 +271,11 @@ information to prove an error.
 
 - A DTO column may receive `%vars` from a base class or from `project()`, so
   source-only checks do not report unknown variables on DTO sites.
-- Source-only checks do not tell a view from a DTO, so in both, on a backbone
-  element, `%resource` may hold any type on the root's path, such as
-  `Observation` or `Observation.component`, and an element of any of them is
-  accepted. They do not check paths from `%resource` on a datatype, or from
-  `%rootResource` on either. `analyzeDto()` and the CLI import pass check a view
-  on its root alone; see [Element contexts](api.md#element-contexts) for what
-  the two names hold.
+- `%resource` and `%rootResource` have no value in a class on an element unless
+  the class or its engine binds them (see
+  [Element contexts](api.md#element-contexts)). The source does not show every
+  binding, so source-only checks report neither the two names nor the paths from
+  them there. `analyzeDto()` and the CLI import pass do.
 - A function declared by a DTO in another module is not visible. An unresolved
   function is reported only when its name is close to a column declared in the
   same file.
@@ -478,7 +476,9 @@ Strict evaluation refuses every error, data-independent or not.
 `analyzeDto()` checks one DTO against the engine it was defined on, or against
 explicit analyzer options. `analyzeEngineDtos()` checks all DTOs registered on an
 engine. Both take the DTO's `env` and `vars` from that engine, so their options
-declare caller environment names in `variables` and take no `env` or `vars`.
+declare caller environment names in `variables` and take no `env` or `vars`. A
+function in the options adds a name the engine does not have. The engine's
+function wins over one of the same name, as it does when the column runs.
 
 ## Shared expression-site rules
 

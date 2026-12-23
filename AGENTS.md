@@ -359,11 +359,11 @@ caller. An element that the caller's value lacks reads as empty in the body
 (`resourceType` does not, because the engine reads it from JSON), and the call
 is an `unknown-element` error only when the body's result is then always empty
 (`reportEmptyColumn`). A body that still gives a value, such as
-`coalesce(%resource.status, code.text)` or a criteria's `false`, is not
+`coalesce(%context.coding.code, text)` or a criteria's `false`, is not
 reported: `unknown-element` is in `DATA_INDEPENDENT_ERROR_CODES`, so hosts and
 builds refuse the call it marks. Neither is a call to a later declaration of an
 overloaded name, because an empty focus runs the first, nor a call on a focus
-that is always empty, as after `%resource.ofType(Observation)`. Strict
+that is always empty, as after `%context.ofType(CodeableConcept)`. Strict
 evaluation throws on every such read. The rest of a called body's diagnostics
 stay dropped, because the column's class reports them.
 
@@ -488,7 +488,11 @@ together:
 - `contextResources` in `src/engine/context.ts` is the one place that derives
   `%resource`, `%rootResource`, and the `pathname()` anchors. `resolve()` and
   `weight()` read the same `owningResource` and `rootResourceOf` helpers.
-  JSON input keeps all three at the root.
+  A JSON resource keeps all three at the root. JSON of an element has no
+  `%resource` or `%rootResource`, so reading one throws `noOwningResource`, on
+  the engine and in the precompiled `callerEnv` helper. `resourceType` alone
+  decides, with or without a model and under a declared root, which evaluation
+  does not test.
 - The declared root checks typed input (`assertDeclaredRoot`) and never
   converts JSON. A root other than a resource refuses JSON, as
   `DeclaredRootInput` does in the types, because the analyzer and the type
@@ -515,16 +519,16 @@ together:
   the runtime owner types through `AnalyzerRoot.resources`.
 - `filter()`, `project()`, `checkConstraints()`, and DTO `from()` take JSON
   only.
-- A view only projects JSON, so its `%resource` and `%rootResource` are typed as
-  its root. A `defineDto()` column on a backbone element reads the element
-  itself in `from()`, and in a call what the calling class projects: the
-  resource or an element around it. Its `%resource` is typed as every type on
-  the root's path (`dtoResource`). With the resource alone, the precompiler
-  reads an element several of them have, such as `ConceptMap.group`'s `source`,
-  by the resource's JSON keys. `forEachDtoExpression` declares these for the
-  analyzer and the precompiler, and `EngineColumnContext` for the types, both
-  under every other declaration. A source site does not say which of the two it
-  is in, so `analyzeSite` reads a view's `%resource` as a DTO's.
+- A DTO or view on an element projects such JSON, so both names are unavailable
+  there (`projected`, which `resourceState` reads) unless something declares
+  them, for `analyzeDto` and the precompiler. Do not type them as the element: a
+  call from a class on the resource gives a column the resource, and one name
+  would have two types. The TypeScript types keep the owning resource's type, as
+  `ResourceVariableState` gives it, and leave the error to the checkers.
+  `analyzeSite` leaves the two names unchecked there: the source does not show
+  what the engine's `env` or a base binds, and `callerEnv` may declare a resource
+  other than the one on the root's path. Do not report them from the source: it
+  needs class facts in both walkers and still gives a false error.
 
 ## SDC scoring and the Smart Forms adapter
 
@@ -673,8 +677,8 @@ rules together; each protects the types:
 - `typedJson` in `src/fhir/model-navigation.ts` types JSON the host says is of a
   type, for `toTyped()` and for a projection's subject: a resource keeps the type
   it states, and other JSON takes the root type, as the compiled columns read it.
-  A projection does not brand the value, so it stays its own `%resource`, as JSON
-  input is.
+  A projection does not brand the value, so `%resource` reads it as JSON input: a
+  resource is its own, and an element has none.
 - `assertInputMatchesDto` rejects a non-object or a missing `resourceType` only
   when the engine's model says the root is a resource. Without a model it
   compares a present `resourceType` and nothing else. A `resourceType` that
@@ -752,7 +756,7 @@ resolves to the package's `DtoBase`. This keeps an unrelated class's own
 public package subpath). It imports only `errors.ts`, `api/bundle.ts`,
 `api/column-shape.ts`, `api/parse-fhir-json.ts`,
 `engine/built-in-constants.ts`, `fhir/element-origin.ts` (for
-`isTypedValue`), `values/json-equality.ts` (the one rule for `=` between complex
+`isTypedValue` and the `%resource` rule), `values/json-equality.ts` (the one rule for `=` between complex
 values, shared with the evaluator), and, tree-shaken into their own helpers,
 `values/json-numbers.ts`, `values/decimal.ts`, `values/quantity.ts`,
 `values/ucum.ts`, `values/numeric.ts`, and `values/typed-value.ts`; an import of
@@ -772,6 +776,9 @@ engine is in the output.
   may stand for resources that only the data names, store another element under
   the same key, or have elements the model does not give, and rules that
   compared the keys of each type returned rows the engine does not.
+- `%context`, `%resource`, and `%rootResource` read the projecting call's `env`
+  first, which the runtime accepts only for a class that declares the name in
+  `callerEnv`, because the build checked that class against the declared type.
 - A date, dateTime, time, and Quantity stay their JSON values. They pass
   through, and every operation that would compare or compute with one is
   refused, because the engine does that with its own classes (precision,

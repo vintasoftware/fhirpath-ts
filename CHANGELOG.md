@@ -196,37 +196,31 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   empty, and `family.ofType(System.String)` is empty, where it returned the
   name. A path that starts with the root's type name, such as `HumanName.family`,
   matches too, so the checker no longer reports `datatype-root` for a DTO or view
-  column, nor does strict evaluation, which has the typed value. `strict: true` checks these columns, and `%resource`, which is still
-  the subject itself, against the root type
+  column, nor does strict evaluation, which has the typed value. `strict: true` checks these columns
+  against the root type
   ([#160](https://github.com/vintasoftware/fhirpath-ts/issues/160),
   [#172](https://github.com/vintasoftware/fhirpath-ts/issues/172)).
-- **Breaking:** in a view whose root is not a resource, the TypeScript types,
-  `analyzeDto()`, and `fhirpath-check` read `%resource` and `%rootResource` as
-  the root element, which is what they hold at runtime. In a view on
-  `Observation.component`, `%resource.status` was typed as the Observation's
-  status and was empty unless the call passed `env: { resource }`. It now
-  infers `unknown`, is an `unknown-element` error, and is refused by a
-  precompiled build; `%resource.code` is typed as the component's code. A view
-  that reads the resource from the call's `env` declares it with
-  `callerEnv: { resource: { type: 'Observation' } }`. In a `defineDto()` column
-  on a backbone element, `%resource` is typed as any type on the root's path,
-  such as `Observation` or `Observation.component`: a call from another class
-  reads what that class projects, and `from()` reads the element. A precompiled
-  build refuses a call from a class whose root is not on the path, and a call to a
-  resource DTO's column on `%resource` too: narrow it first, as in
-  `%resource.ofType(Observation).reportLabel()`. It also refuses a path over
-  items of several types where one type stores another element under the JSON
-  key it reads, such as `effective` over an Observation and a Questionnaire,
-  which has an `effectivePeriod`
+- **Breaking:** reading `%resource` or `%rootResource` throws when the input is
+  JSON without a `resourceType`, such as a component or a `HumanName`, as it
+  already did on a typed value with no owning resource. FHIR defines
+  `%resource` as the resource that contains the node, and JSON of an element
+  does not say which one that is. Both were the element itself, while the TypeScript types and the checker read them as the owning
+  resource, so in a view on `Observation.component`, `%resource.status` was
+  typed as the Observation's status and always empty. `analyzeDto()`, the import
+  pass of `fhirpath-check`, and a precompiled build now report either name in a
+  DTO or view on an element as an `unknown-variable` error. To migrate,
+  read the element directly (`code.text` for `%resource.code.text`), or declare
+  the resource with `callerEnv: { resource: { type: 'Observation' } }` and pass
+  it in the call's `env: { resource }`. A DTO column that only classes on the
+  resource call declares it too, and those classes need no `env`
   ([#185](https://github.com/vintasoftware/fhirpath-ts/issues/185)).
 - **Breaking:** `analyzeDto()` and `fhirpath-check` report a call to a DTO column
   that is always empty, because the column reads an element that the caller's
   `%resource`, `%rootResource`, or `%context` does not have. In a view on
-  `Observation.component`, a call to a column `%resource.status` is an
-  `unknown-element` error, and a precompiled build refuses it. Strict evaluation
-  already threw. A column that still gives a value there, such as
-  `coalesce(%resource.status, code.text)`, is not reported. A column meant for
-  both callers can read `%resource.ofType(Observation).status`.
+  `Observation.component`, a call `code.codings()` to a `CodeableConcept` column
+  `%context.coding` is an `unknown-element` error, and a precompiled build
+  refuses it. Strict evaluation already threw. A column that still gives a value
+  there, such as `coalesce(%context.coding.code, text)`, is not reported.
 - An element read from a mix that includes `Resource`, such as
   `(Account | Account.contained).subject`, has every type a contained resource
   may give it. The checker reported `unknown-element` or `always-empty` on a path
@@ -236,6 +230,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ### Fixed
 
+- `analyzeDto()` and `analyzeEngineDtos()` check a column with the engine's
+  function when their `functions` option declares one of the same name. That is
+  the function the column runs with; the option used to replace it.
 - `toQuantity()` and `convertsToQuantity()` convert between calendar
   year/month units and day/time calendar words using the FHIRPath 3.0.0
   conversion table (`1 year = 365 days`, `1 month = 30 days`):

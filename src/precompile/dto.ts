@@ -537,16 +537,16 @@ export class DtoCompiler {
       }
       return { items: `E${property(name)}` }
     }
-    if (definition.callerEnvNames.includes(name)) {
+    const isCallerEnv = definition.callerEnvNames.includes(name)
+    if (isCallerEnv) {
       // The build does not see a caller's value, only its declaration.
       const declared = types?.find(type => !JSON_SYSTEM_TYPES.has(type) && !shared.resources.has(type))
       if (declared !== undefined) {
         throw new Unsupported(`%${name}, declared as ${declared}, a type the engine does not give a JSON value`, span)
       }
-      return { items: `${unit.helper('callerEnv')}(c.e, ${JSON.stringify(name)})` }
     }
-    if (name === 'context' || name === 'resource' || name === 'rootResource') {
-      return { items: 'c.r' }
+    if (isCallerEnv || CALL_CONTEXT_NAMES.has(name)) {
+      return { items: `${unit.helper('callerEnv')}(c, ${JSON.stringify(name)})` }
     }
     const constant = builtInConstant(name)
     if (constant !== undefined) {
