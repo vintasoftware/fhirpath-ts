@@ -15,6 +15,7 @@ export type {
 export { compile, CompiledExpression, DEFAULT_PARSE_CACHE_SIZE } from './api/compile.ts'
 export type { ConstraintCheckResult, ConstraintIssue, FhirConstraint, OperationOutcome } from './api/constraints.ts'
 export type {
+  BaseFields,
   BundleInput,
   DtoBase,
   DtoBaseClass,
@@ -87,7 +88,7 @@ export type { AstNode } from './parser/ast.ts'
 export { parse } from './parser/parser.ts'
 export { printExpression } from './parser/printer.ts'
 export type { TerminologyProvider } from './terminology/provider.ts'
-export type { EmptyContextMap } from './typed/context-maps.ts'
+export type { EmptyContextMap, MergeContextMaps } from './typed/context-maps.ts'
 export type {
   EmptyFhirpathTypeContext,
   FhirpathFunctionDeclaration,
@@ -98,6 +99,8 @@ export type {
   FhirpathTypeDeclaration,
   FhirpathTypeDeclarations,
   FhirTypeName,
+  LenientResource,
+  MergeFhirpathTypeContexts,
 } from './typed/infer.ts'
 export { Temporal } from './values/datetime.ts'
 export { Decimal } from './values/decimal.ts'

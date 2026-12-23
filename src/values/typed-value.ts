@@ -63,8 +63,8 @@ export const FHIR_PRIMITIVE_TO_SYSTEM: Readonly<Record<string, string>> = {
 
 /**
  * The FHIR primitive named after each System type: a System.String fills a
- * `string` choice, and the model's System-typed elements (`Resource.id`) are
- * written as these primitives.
+ * `string` choice, and an element the model types as a System type is written as
+ * these primitives.
  */
 export const PRIMITIVE_FOR_SYSTEM: Readonly<Record<string, string>> = {
   'System.Boolean': 'boolean',
@@ -96,13 +96,19 @@ const MAX_CACHED_TYPES = 4096
 const systemTypes = new Map<string, string | null>()
 const localNames = new Map<string, string>()
 
-/** The System type a type name behaves as, by the same rule as systemTypeOf(). */
+/**
+ * The System type a type name behaves as, by the same rule as systemTypeOf().
+ * Only a primitive's own name has one: `code`, or `FHIR.code` with the namespace
+ * of its model. A backbone type is named by its path, so
+ * `FHIR.SubstanceSpecification.code` has none. Resolve an element type from
+ * `ModelProvider.getElement` first: without a namespace, its path reads as one.
+ */
 export function systemTypeOfName(type: string): string | undefined {
   const known = systemTypes.get(type)
   if (known !== undefined) {
     return known ?? undefined
   }
-  const system = type.startsWith('System.') ? type : FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(type)]
+  const system = type.startsWith('System.') ? type : FHIR_PRIMITIVE_TO_SYSTEM[type.slice(type.indexOf('.') + 1)]
   if (systemTypes.size < MAX_CACHED_TYPES) {
     systemTypes.set(type, system ?? null)
   }
@@ -185,7 +191,8 @@ export function toTypedChild(holder: object, key: string | number): TypedValue {
   return toTypedValue(jsonValue(holder, key))
 }
 
-function isResource(value: unknown): value is { resourceType: string } {
+/** JSON that states its own type through `resourceType`. */
+export function isResource(value: unknown): value is { resourceType: string } {
   return (
     typeof value === 'object' &&
     value !== null &&

@@ -290,6 +290,11 @@ describe('instance selectors: errors', () => {
     ],
     ['Coding { code: 1 }', "Element 'code' of Coding expects code, found System.Integer", FhirPathTypeError],
     [
+      "SubstanceSpecification { code: 'x' }",
+      "Element 'code' of SubstanceSpecification expects SubstanceSpecification.code, found System.String",
+      FhirPathTypeError,
+    ],
+    [
       'Coding { code: Patient.name.given }',
       "Element 'code' of Coding takes one item, but its value has 2 items",
       FhirPathRuntimeError,
@@ -312,6 +317,10 @@ describe('instance selectors: errors', () => {
       '2020-01-01T10:00:00Z',
     ])
     expect(r4.evaluate("Attachment { data: 'QUJD' }", patient)).toEqual([{ data: 'QUJD' }])
+    // Extension.url is a uri, whose pattern has no spaces.
+    expect(() => r4.evaluate("Extension { url: 'http://example.org/a b' }", patient)).toThrow(
+      "Element 'url' of Extension does not match the uri pattern"
+    )
     // Unicode spaces are ordinary characters, as in FHIR's (Java) patterns.
     const spaced: Patient = { resourceType: 'Patient', name: [{ family: 'Yamada　Taro', given: ['A B'] }] }
     expect(r4.evaluate('Patient.name.select(HumanName { family: family, given: given })', spaced)).toEqual([
@@ -324,6 +333,14 @@ describe('instance selectors: errors', () => {
         "Element 'code' of Coding does not match the code pattern [^ \\t\\n\\x0B\\f\\r]+([ \\t\\n\\x0B\\f\\r][^ \\t\\n\\x0B\\f\\r]+)*"
       )
     )
+  })
+
+  it('writes no `_id`, which FHIR JSON does not define', () => {
+    const _family = { extension: [{ url: 'http://example.org/a', valueString: 'a' }] }
+    const extended = { resourceType: 'Patient' as const, name: [{ family: 'Shaw', _family }] }
+    expect(r4.evaluate('Patient.name.select(HumanName { id: family, text: family })', extended)).toEqual([
+      { id: 'Shaw', text: 'Shaw', _text: _family },
+    ])
   })
 
   it('checks names before it reads the focus', () => {

@@ -110,13 +110,15 @@ describe('type-level operators', () => {
     expectTypeOf<FhirpathResult<'(1.5).round()'>>().toEqualTypeOf<number[]>()
     expectTypeOf<FhirpathResult<"-(2 'mg')">>().toEqualTypeOf<SystemQuantity[]>()
     expectTypeOf<FhirpathResult<'-Patient.multipleBirth.ofType(integer)'>>().toEqualTypeOf<number[]>()
-    // The evaluator throws on a unary sign for a FHIR Quantity, and the analyzer returns unknown.
-    expectTypeOf<FhirpathResult<'-Condition.onset.ofType(Age)'>>().toEqualTypeOf<unknown[]>()
-    expectTypeOf<FhirpathResult<'-Observation.value.ofType(Quantity)'>>().toEqualTypeOf<unknown[]>()
-    // A sign over a number or a Quantity is decided member by member, as the analyzer's `negatedTypes` does.
+    expectTypeOf<FhirpathResult<'-Condition.onset.ofType(Age)'>>().toEqualTypeOf<SystemQuantity[]>()
+    expectTypeOf<FhirpathResult<'-Observation.value.ofType(Quantity)'>>().toEqualTypeOf<SystemQuantity[]>()
+    expectTypeOf<FhirpathResult<'+Observation.value.ofType(Quantity)'>>().toEqualTypeOf<SystemQuantity[]>()
+    // A choice element may hold a type that takes no sign.
+    expectTypeOf<FhirpathResult<'-Observation.value'>>().toEqualTypeOf<unknown[]>()
+    // A sign over a number or a Quantity is decided member by member, as the analyzer's `signedTypes` does.
     expectTypeOf<FhirpathResult<'-Observation.value.round()'>>().toEqualTypeOf<(number | SystemQuantity)[]>()
     expectTypeOf<FhirpathResult<"-iif(true, 1, 2 'mg')">>().toEqualTypeOf<(number | SystemQuantity)[]>()
-    expectTypeOf<FhirpathResult<"-(2 'mg' | Observation.value.ofType(Quantity))">>().toEqualTypeOf<unknown[]>()
+    expectTypeOf<FhirpathResult<"-(2 'mg' | Observation.value.ofType(Quantity))">>().toEqualTypeOf<SystemQuantity[]>()
     // An empty input has no kind to read, so the analyzer names both a number and a Quantity.
     expectTypeOf<FhirpathResult<'{}.round()'>>().toEqualTypeOf<(number | SystemQuantity)[]>()
     expectTypeOf<FhirpathResult<'({} + 1).round()'>>().toEqualTypeOf<(number | SystemQuantity)[]>()

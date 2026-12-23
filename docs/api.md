@@ -305,8 +305,8 @@ Strict evaluation rejects every error-severity analyzer diagnostic. Warnings,
 including `regex-backtracking`, do not stop evaluation. It checks `vars` and
 expression-defined custom functions with the same model, functions, and
 environment declarations as the evaluator. The analysis starts at the input's
-resource type, or at the type a compiled expression declares, which also types
-input without a `resourceType`. FHIR member checks require a model; values
+resource type, or at the type a compiled expression, DTO, or view declares,
+which also types input without a `resourceType`. FHIR member checks require a model; values
 whose resource type is unknown to that model remain opaque.
 
 Runtime contracts still apply in lenient mode. Unknown functions and variables,
@@ -592,7 +592,19 @@ With typed input:
   the derived one, and may be typed (see
   [`%context` apart from the input](#context-apart-from-the-input)).
 
-JSON input is its own `%resource` and `%rootResource`, as before.
+JSON input is its own `%resource` and `%rootResource`. That includes a DTO
+`from()` subject: in a view on `Observation.component` both are the component,
+not the Observation, because a JSON component does not say which resource holds
+it. Pass what a column needs from the resource as a `callerEnv` value.
+
+The columns a view declares are typed and checked this way: in a view on
+`Observation.component`, `%resource.code` reads the component's code, and
+`%resource.status` infers `unknown` and is an `unknown-element` error in
+`analyzeDto()` and `fhirpath-check`. A `defineDto()` column can also be called
+at an element, as in `component.reportStatus()`, where `%resource` is the
+caller's. Its `%resource` is typed as any type on the root's path, here the
+Observation or the component, so `%resource.status` is accepted there, and it
+is still empty when `from()` projects the DTO.
 
 `toTyped()` types a JSON value the host found itself. With `{ in: resource }`
 it finds the value inside that resource by object identity, so the value keeps
@@ -732,8 +744,7 @@ walking FHIR JSON knows the type to convert to. A choice element's key carries
 its type: `r4.jsonElement('Observation', 'effectiveDateTime')` is
 `{ key: 'effectiveDateTime', type: 'dateTime', isCollection: false, isPrimitive: true }`.
 It is undefined for a key the type does not have, including a choice element's
-stem alone. An element the R4 model types as a System type, such as
-`Resource.id`, has its FHIR primitive type, `string`.
+stem alone.
 
 ### x-fhir-query
 
@@ -1103,7 +1114,9 @@ const functions = {
 
 The body receives the call focus. `%context` and environment values remain the
 caller's. Results keep FHIRPath type information. Direct or indirect recursion is
-an error. A literal body supplies its result type to callers. Add a signature
+an error: a call to a function that is already running throws. The checker reports
+a call it can prove always gets there as `recursive-call`
+([what it checks](static-checking.md#public-analyzer)). A literal body supplies its result type to callers. Add a signature
 result for a widened body, or use the manual call `type` escape hatch when the
 function is intentionally opaque. Function-local `env` values infer the same
 way as engine values; add `envTypes` only when they need refinement.
@@ -1225,7 +1238,8 @@ rejects views, getters, and plain fields, because the engine's types read every
 non-method field of a registered DTO as a column.
 
 Names are scoped by input type. A CodeableConcept DTO and a Coding DTO may both
-declare `displayText`. The call focus selects the matching declaration.
+declare `displayText`, and one may call the other's. The call focus selects the
+matching declaration.
 
 Registration fails when two declarations with the same name cannot be
 distinguished. This includes two DTOs on the same FHIR type, overlapping input
@@ -1284,6 +1298,11 @@ from it with `register()`. `project()` on any other engine throws. A column body
 always reads the engine's `env` and calls the engine's functions, projected or
 called, so a per-call value or function of the same name does not reach it: the
 columns' types came from the engine's own.
+
+A shared package can export these modules with `declaration: true` and no type
+annotations. The emitted declarations name the R4 interfaces, such as
+`HumanName` and `ObservationComponent`, from `fhirpath-ts/r4`, which exports them
+for this and for your own annotations.
 
 ### DTO environment and variables
 
@@ -1385,8 +1404,8 @@ and getters, and a redeclared column overrides. It also inherits the base's
 `env`, `vars`, and `callerEnv`, and its own columns are inferred in the merged
 context. A name the base binds cannot be rebound, because the inherited columns
 were typed against the base's binding. A required column of the base is
-required by every subclass. `analyzeDto()` checks an inherited column against
-the root it was written for, so a column that dispatches on the resource type
+required by every subclass. `analyzeDto()` and strict projection check an
+inherited column against the root it was written for, so a column that dispatches on the resource type
 stays valid on every subclass.
 
 The rules: a DTO takes a DTO as base, a view takes a DTO or a view; the base root
@@ -1424,8 +1443,9 @@ A DTO or view on a resource type accepts a value whose `resourceType` is that
 type: `{ resourceType: 'Patient' }`, a generated or `@medplum/fhirtypes`
 `Patient`, an array of them, or a Bundle. Any other type is a compile error,
 including `unknown` and `{ resourceType: string }`. A datatype root such as
-`CodeableConcept` accepts any object. `DtoInput<typeof Dto>` names the accepted
-input.
+`CodeableConcept` accepts any object, and `from()` reads it as that type: in a
+view on `Observation.component`, `value.ofType(Quantity)` finds the component's
+`valueQuantity`. `DtoInput<typeof Dto>` names the accepted input.
 
 A Bundle is accepted as a whole by a DTO without required columns, so its
 entries are checked only at runtime: each entry resource must carry the DTO's

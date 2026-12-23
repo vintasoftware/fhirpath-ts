@@ -227,6 +227,20 @@ environment, so it should perform the full check. Source analysis must avoid
 false positives; loaded DTO analysis must not omit checks that its context can
 perform.
 
+## Type tests
+
+`typeMatches` in `src/engine/type-matching.ts` answers `is`, `as`, `as()`, and
+`ofType()`, for the evaluator, the precompiler, and the analyzer's guards. None
+matches the System twin of a FHIR primitive. `ofType()` and `as` match a name
+that System primitives share, such as `string` or `integer`, exactly:
+`gender.ofType(string)` is empty while `gender is string` is true. This follows
+FHIR's R4 page rather than FHIRPath 3.0.0 (`docs/conformance.md`); do not make
+them match subtypes of those names.
+
+`scripts/generate-r4-model.ts` types an element whose definition has a System
+type code by its `structuredefinition-fhir-type` extension, so `id` is a
+`FHIR.string`. Only a primitive's own `value` keeps the System type.
+
 ## Diagnostic codes
 
 `report()` takes an `AnalyzerCheckCode`, so a new code goes into
@@ -304,6 +318,24 @@ kind of name against each way a column runs, compared with the runtime, strict
 evaluation, `analyzeDto`, `analyzeExpression`, and the CLI's source pass. When
 a binding rule changes, add a kind or a route there. A skipped cell names the
 question the documentation leaves open.
+
+## Recursion
+
+The evaluator, the analyzer, and the precompiler identify a running function by
+its declaration, never by its name: a `Patient` column `label` may call a
+`HumanName` column `label`. The evaluator reads the declaration from
+`HostExpressionFunction.declaration`, because each function table converts its
+declarations anew. `snapshotFunctions` keeps a declaration an engine already
+copied, so a derived engine and a column's own table hold the same one.
+
+The analyzer reports `recursive-call` only for a call that throws whatever the
+data. `certainRecursion` in `src/analyzer/recursion.ts` decides it from the
+declarations alone, whatever result type they declare. It leaves out what the
+evaluator may skip (function arguments, the right operand of a logic operator,
+and an instance selector's elements) and does not follow an overloaded name from
+a body, because the focus selects the declaration. The reported call itself must
+select the first declaration of its name, which an empty focus runs too. The
+checker accepts recursion in the parts left out, and a build refuses it.
 
 ## Instance selectors
 
@@ -430,6 +462,16 @@ together:
   the runtime owner types through `AnalyzerRoot.resources`.
 - `filter()`, `project()`, `checkConstraints()`, and DTO `from()` take JSON
   only.
+- A view only projects JSON, so its `%resource` and `%rootResource` are typed as
+  its root. A `defineDto()` column on a backbone element reads the element
+  itself in `from()`, and in a call what the calling class projects: the
+  resource or an element around it. Its `%resource` is typed as every type on
+  the root's path (`dtoResource`). With the resource alone, the precompiler
+  reads an element several of them have, such as `ConceptMap.group`'s `source`,
+  by the resource's JSON keys. `forEachDtoExpression` declares these for the
+  analyzer and the precompiler, and `EngineColumnContext` for the types, both
+  under every other declaration. A source site does not say which of the two it
+  is in, so `analyzeSite` reads a view's `%resource` as a DTO's.
 
 ## SDC scoring and the Smart Forms adapter
 
@@ -575,6 +617,11 @@ rules together; each protects the types:
   any object, while the runtime unwraps a Bundle wherever it appears. Keep the
   DTO overload count low: TypeScript details every overload's error only up to
   three, which is what lets the `BundleInput` refusal text reach the caller.
+- `typedJson` in `src/fhir/model-navigation.ts` types JSON the host says is of a
+  type, for `toTyped()` and for a projection's subject: a resource keeps the type
+  it states, and other JSON takes the root type, as the compiled columns read it.
+  A projection does not brand the value, so it stays its own `%resource`, as JSON
+  input is.
 - `assertInputMatchesDto` rejects a non-object or a missing `resourceType` only
   when the engine's model says the root is a resource. Without a model it
   compares a present `resourceType` and nothing else. A `resourceType` that
@@ -587,9 +634,9 @@ rules together; each protects the types:
   refuses a name the base already binds, because the inherited columns' types
   came from the base's binding while the runtime would read the subclass's.
   Projection and registration run every column on the subclass root; analysis
-  checks a column inherited unchanged on the root it was written for
-  (`DtoDefinition.columnRoots`, found from the collection order: the base's
-  markers come first). `base` sits in `DtoBaseOptions`, outside `DtoOptions`,
+  and strict projection check a column inherited unchanged on the root it was
+  written for (`DtoDefinition.columnRoots`, found from the collection order: the
+  base's markers come first), and `vars` on the subclass root. `base` sits in `DtoBaseOptions`, outside `DtoOptions`,
   and `defineDto()`/`defineView()` have a base overload and a plain one: a
   function forwarding generic `DtoOptions` must resolve to a base class with
   statically known members, which a conditional over an unresolved type
@@ -661,6 +708,11 @@ engine is in the output.
   throws `Unsupported`. Do not add a rule that guesses a type or falls back at
   run time: a wrong column would differ from the engine only in a production
   build.
+- `choiceOfType` reads a choice element that only some focus types have when the
+  types are on one path (`onOnePath`), as a DTO's `%resource` holds. Do not
+  widen this to other mixes: a type may stand for resources that only the data
+  names, store another element under the same JSON key, or have elements the
+  model does not give, and each wider rule returned rows the engine does not.
 - A date, dateTime, time, and Quantity stay their JSON values. They pass
   through, and every operation that would compare or compute with one is
   refused, because the engine does that with its own classes (precision,
@@ -749,16 +801,17 @@ engine is in the output.
   column it may call (`contextUse`), lie within the column's, and the caller
   also takes each `callerEnv` name it reads from its caller. A compiled column
   calls only columns whose types cover its own, so checking a call against the
-  called column's types covers the whole chain. The same walk gives the names
-  of the columns the called column calls, and its DTO's vars it reads: `host()`
-  refuses a call whose own name is among them, because the engine refuses a
-  call to a running function by name (`activeExpressionFunctions`), and a call
+  called column's types covers the whole chain. The same walk gives the
+  columns the called column calls, and its DTO's vars it reads: `host()`
+  refuses a call to a column that is among the columns it calls, because the engine
+  refuses a call to a running declaration (`activeExpressionFunctions`), and a call
   to a column that reads a var, because a called column starts with no
   variables. The checker reports a var read through the declaration the focus
   selects; the walk also covers the first declaration an empty focus runs.
   Both apply to a call within one class too. The walk reads the nodes from the
   analysis states, which hold every node of an expression the analysis
-  accepts, and follows every declaration of a name.
+  accepts, and follows the declarations a call may run: those that take the
+  static focus, and the first, which an empty focus runs.
 - `defineDto()`/`defineView()` refuse a `vars` name that a row's env holds,
   as the engine refuses that var on every row. A per-call `env` name is known
   only at run time: the runtime throws the engine's message on each row for
@@ -911,6 +964,16 @@ entry point's types and executes the installed tarball and CLI as a consumer. An
 import that exists only as a `devDependency` passes typecheck and fails here. See
 [RELEASING.md](RELEASING.md) for what the published tarball contains and why
 `sideEffects` is an allowlist rather than `false`.
+
+A type that an exported DTO, engine, or expression infers must be exported by an
+entry point, or a consumer with `declaration: true` fails with TS2742. The R4
+entry and `src/api/engine.ts` each import a type through the other entry point,
+so that a consumer of only one of them loads the names of both. `check:package`
+emits declarations from `declarations.ts` (R4 entry only) and
+`declarations-root.ts` (root entry only) in `scripts/package-check-fixtures`, each
+as its own program; add an export there when a new kind of value can be exported.
+`src/r4/generated/type-maps.ts` is public through `fhirpath-ts/r4`. Types that
+only inference reads belong in `element-tables.ts`.
 
 The checked-in `main`, `types`, `exports`, and `bin` fields point at `src` so
 repository self-references never load a second copy from `dist`.

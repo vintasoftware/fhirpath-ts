@@ -37,6 +37,18 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   and a write through it throws a `TypeError`. Per-call options (`env`, `vars`, `functions`, and per-call
   expression function `env`) are still read afresh on every call. To change a
   default, build a new engine or pass options per call.
+- **Breaking:** projecting a DTO or view with `strict: true` checks its columns
+  and the `vars` it runs with on the declared type, as `analyzeDto()` checks its
+  columns, where it used the type of the data. A `Resource` DTO can read
+  `Patient.name.first().family | Medication.code.text`, which threw
+  `unknown-element`. It now refuses an element that only a subtype has: write
+  `Patient.name` or `ofType(Patient).name` instead of `name` on a `Resource`
+  DTO. The same holds for the body of an expression function a column calls,
+  which `analyzeDto()` does not report: call it as `Patient.f()`, declare its
+  input type, or start its body with `Patient`. On a datatype, primitive, or
+  backbone root, whose JSON names no type, it now applies every rule, such as
+  `unknown-element`, `operand-type`, and `singleton-required`. `%resource` and
+  `%rootResource` keep the type of the data.
 - **Breaking:** the analyzer and the TypeScript inference type what
   `extension(url)` returns as `Extension` items, as `extension.where(url = ...)`
   already was. `fhirpath-check`, the ESLint rule, `analyzeExpression()`,
@@ -132,6 +144,52 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   reports `always-empty` for the System twin of a FHIR primitive, and the
   TypeScript inference types such a call `unknown[]` where it inferred
   `string[]`.
+- **Breaking:** the R4 model types an element `id`, a resource `id`, and
+  `Extension.url` with the FHIR type their definitions declare: `id` is a
+  `string` and `Extension.url` a `uri`. They were `System.String`.
+  `Patient.id is string`, `Patient.id as string`, and
+  `Patient.id.ofType(string)` match as in 0.7.0. `Patient.id is System.String`
+  and `Patient.id is String` are false, `Patient.id.ofType(System.String)` is
+  empty, and `Patient.id.type()` is `FHIR.string`. `Extension.url` matches
+  `uri` and not `string`, because FHIR derives `uri` from `Element`. An instance
+  selector checks these elements against their FHIR type: it refuses a `url` with
+  a space and an empty `id`, and it writes `_url` when the url has extensions.
+  Navigation returns the same values, and the analyzer and the TypeScript
+  inference agree.
+- **Breaking:** `from()` and `project()` read the subject of a DTO or view whose
+  root is not a resource, such as `HumanName`, `Quantity`, or
+  `Observation.component`, as that type, as a DTO column called from another
+  view already did. Choice elements resolve:
+  `value.ofType(Quantity).value` on an `Observation.component` view was empty
+  for a component with a `valueQuantity`. Type tests use the FHIR types:
+  `$this.ofType(HumanName)` and `value.ofType(decimal)` match, where they were
+  empty, and `family.ofType(System.String)` is empty, where it returned the
+  name. A path that starts with the root's type name, such as `HumanName.family`,
+  matches too, so the checker no longer reports `datatype-root` for a DTO or view
+  column, nor does strict evaluation, which has the typed value. `strict: true` checks these columns, and `%resource`, which is still
+  the subject itself, against the root type
+  ([#160](https://github.com/vintasoftware/fhirpath-ts/issues/160),
+  [#172](https://github.com/vintasoftware/fhirpath-ts/issues/172)).
+- **Breaking:** in a view whose root is not a resource, the TypeScript types,
+  `analyzeDto()`, and `fhirpath-check` read `%resource` and `%rootResource` as
+  the root element, which is what they hold at runtime. In a view on
+  `Observation.component`, `%resource.status` was typed as the Observation's
+  status and was empty unless the call passed `env: { resource }`. It now
+  infers `unknown`, is an `unknown-element` error, and is refused by a
+  precompiled build; `%resource.code` is typed as the component's code. A view
+  that reads the resource from the call's `env` declares it with
+  `callerEnv: { resource: { type: 'Observation' } }`. In a `defineDto()` column
+  on a backbone element, `%resource` is typed as any type on the root's path,
+  such as `Observation` or `Observation.component`: a call from another class
+  reads what that class projects, and `from()` reads the element. A precompiled
+  build refuses a column that reads an element those types define differently,
+  and a call from a class whose root is not on the path. It refuses a call to a
+  resource DTO's column on `%resource` too: narrow it first, as in
+  `%resource.ofType(Observation).reportLabel()`. It also refuses a path over
+  items of several types where one type stores another element under the JSON
+  key it reads, such as `effective` over an Observation and a Questionnaire,
+  which has an `effectivePeriod`
+  ([#185](https://github.com/vintasoftware/fhirpath-ts/issues/185)).
 
 ### Fixed
 
@@ -198,6 +256,47 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   hole compares the hole as an `undefined` item; the hole was skipped on the
   left only. See
   [Equality and primitive extensions](docs/conformance.md#equality-and-primitive-extensions).
+- A project with `declaration: true` can export a DTO, a view, a view with a
+  `base`, a registered engine, a compiled expression, or a result without a type
+  annotation. Each failed with TS2742 ("cannot be named without a reference
+  to"). `fhirpath-ts/r4` exports the R4 interfaces, such as `HumanName`, that
+  these declarations name, and `fhirpath-ts` exports `BaseFields`,
+  `LenientResource`, `MergeContextMaps`, and `MergeFhirpathTypeContexts`
+  ([#159](https://github.com/vintasoftware/fhirpath-ts/issues/159)).
+- Unary `-` and `+` convert a FHIR `Quantity`, and its subtypes such as `Age`,
+  as the binary operators do: `-Observation.value` gives `-185 'kg'`, where it
+  threw. The analyzer and the TypeScript inference type the result as a
+  `System.Quantity`
+  ([#178](https://github.com/vintasoftware/fhirpath-ts/issues/178)).
+- `SubstanceSpecification.code`, a backbone element, is no longer read as a
+  FHIR `code`. `=`, `~`, and `distinct()` compare it by its children, where `=`
+  was false and `~` threw a `TypeError`, and the analyzer reports string
+  functions on it
+  ([#170](https://github.com/vintasoftware/fhirpath-ts/issues/170)).
+- **Breaking:** a function with a declared input type checks a backbone element
+  by the element's full type name, such as `Patient.contact`, and a call that no
+  declaration accepts throws, as on other types. It accepted any backbone
+  element: a column of an `Observation` DTO ran on `Observation.component`, and
+  of two same-name columns for `HumanName` and `Patient.contact`,
+  `contact.label()` ran the one registered first.
+- The analyzer and strict evaluation accept a resource type name that filters
+  an abstract focus, and check the rest of the path on that type:
+  `contained.where(Medication.code.exists())` and
+  `Bundle.entry.resource.select(Patient.name)` reported `unknown-element`
+  ([#152](https://github.com/vintasoftware/fhirpath-ts/issues/152)).
+- A registered DTO column may call a column of the same name on another type,
+  such as a `Patient` DTO's `label` that reads `name.label()`. Called as a
+  function, it threw "calls itself"
+  ([#174](https://github.com/vintasoftware/fhirpath-ts/issues/174)). A
+  precompiled build compiles the call too. A function that does call itself,
+  directly or through others, still throws.
+- `analyzeDto()`, `fhirpath-check`, the other analyzer entry points, and strict
+  evaluation report a call to an expression-defined function or DTO column that
+  always calls itself, with the new code `recursive-call`
+  ([#175](https://github.com/vintasoftware/fhirpath-ts/issues/175)). The checker
+  accepted such a call, which throws on every row. It still accepts recursion
+  it cannot prove, such as one inside `iif()`
+  ([limits](docs/static-checking.md#public-analyzer)).
 
 ## 0.7.0 - 2026-12-18
 

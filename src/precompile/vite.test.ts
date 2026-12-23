@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { build, createLogger, createServer, type Plugin, type ViteDevServer } from 'vite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { tempDirectory } from '../testing/temp-directory.ts'
 import { precompileDtoModules } from './modules.ts'
 import { precompileDtos, type PrecompileOptions } from './vite.ts'
 
@@ -94,7 +94,7 @@ const patients = [
 
 /** A project whose `fhirpath-ts` import resolves to this repository, as in an installed project. */
 function project(files: Record<string, string>): string {
-  const directory = mkdtempSync(join(tmpdir(), 'fhirpath-precompile-'))
+  const directory = tempDirectory('fhirpath-precompile-')
   mkdirSync(join(directory, 'node_modules'), { recursive: true })
   symlinkSync(resolve(import.meta.dirname, '../..'), join(directory, 'node_modules', 'fhirpath-ts'), 'dir')
   for (const [name, source] of Object.entries(files)) {

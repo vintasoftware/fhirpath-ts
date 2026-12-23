@@ -27,12 +27,12 @@ import type { ModelProvider } from '../model/provider.ts'
 import type { AstNode } from '../parser/ast.ts'
 import { canonicalFocusType, unsatisfiedInput } from '../values/type-compat.ts'
 import {
-  FHIR_PRIMITIVE_TO_SYSTEM,
   SYSTEM_BOOLEAN,
   SYSTEM_DECIMAL,
   SYSTEM_INTEGER,
   SYSTEM_QUANTITY,
   SYSTEM_STRING,
+  systemTypeOfName,
   typeLocalName,
 } from '../values/typed-value.ts'
 import {
@@ -149,12 +149,12 @@ function jsonRuntimeTypes(
 ): string[] {
   const mapped: string[] = []
   for (const raw of types) {
-    const type = raw.includes('.') ? raw : (model.resolveType(raw) ?? raw)
+    const type = model.resolveType(raw) ?? raw
     if (resources.has(type)) {
       mapped.push(type)
       continue
     }
-    const system = type.startsWith('System.') ? type : FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(type)]
+    const system = systemTypeOfName(type)
     if (system === SYSTEM_DECIMAL && widenDecimal) {
       mapped.push(SYSTEM_INTEGER, SYSTEM_DECIMAL)
     } else if (system !== undefined && system !== SYSTEM_DECIMAL && JSON_SYSTEM_TYPES.has(system)) {
@@ -166,8 +166,19 @@ function jsonRuntimeTypes(
   return [...new Set(mapped)]
 }
 
+/** The types `%name` has where an expression is analyzed with `options`. */
+function externalTypes(name: string, options: AnalyzeOptions): string[] | undefined {
+  const span = { start: 0, end: 0, line: 1, column: 1 }
+  return analyzeAstStates({ kind: 'external', name, span }, options).result.types
+}
+
 /** The names that read the subject the engine projects; a called column reads its caller's. */
 const SUBJECT_NAMES: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
+
+/** Whether a function's declared input types take a focus of these types. */
+function accepts(model: ModelProvider | undefined, fn: SingleCustomFunction, focus: readonly string[]): boolean {
+  return unsatisfiedInput(model, fn.signature?.input?.types, focus) === undefined
+}
 
 /**
  * The names a column reads from the context the engine runs it in, directly or
@@ -183,8 +194,8 @@ interface ContextUse {
   defined: Set<string>
   /** The vars of its DTO it reads, which a called column does not see. */
   vars: Set<string>
-  /** The names of the columns it calls; the engine refuses a call to a name that is running. */
-  calls: Set<string>
+  /** The columns it calls; the engine refuses a call to a function that is running. */
+  calls: Set<SingleCustomFunction>
 }
 
 const BUILTIN_CONSTANTS: Readonly<Record<string, string>> = {
@@ -668,11 +679,9 @@ export class DtoCompiler {
       throw new Unsupported(`the function '${node.name}', which the class's engine does not declare`, node.span)
     }
     const candidates: readonly SingleCustomFunction[] = 'overloads' in entry ? entry.overloads : [entry]
-    const accepts = (candidate: SingleCustomFunction, types: readonly string[]): boolean =>
-      unsatisfiedInput(model, candidate.signature?.input?.types, types) === undefined
     let chosen = 0
     if (candidates.length > 1) {
-      const fitting = candidates.filter(candidate => accepts(candidate, focus ?? []))
+      const fitting = candidates.filter(candidate => accepts(model, candidate, focus ?? []))
       if (fitting.length !== 1 || focus === undefined || focus.length === 0) {
         throw new Unsupported(`'${node.name}()' on a focus that does not select one of its declarations`, node.span)
       }
@@ -685,7 +694,7 @@ export class DtoCompiler {
       // The engine reads the types of the items and throws when none fits the
       // declaration, so the call compiles only when every type an item may have fits.
       const held = focus === undefined ? undefined : possible(focus)
-      if (held?.every(type => accepts(declaration, [type])) !== true) {
+      if (held?.every(type => accepts(model, declaration, [type])) !== true) {
         throw new Unsupported(
           `'${node.name}()' on a focus that may hold a type other than ${declared.join(' | ')}; narrow it with ofType()`,
           node.span
@@ -737,9 +746,9 @@ export class DtoCompiler {
         }
       }
       const use = this.contextUse(origin)
-      // The engine keeps the names of the functions that are running, and
-      // throws at a call to one of them; compiled code would recurse.
-      if (use.calls.has(node.name)) {
+      // The engine keeps the functions that are running, and throws at a call
+      // to one of them; compiled code would recurse.
+      if (use.calls.has(candidate)) {
         throw new Unsupported(
           `'${node.name}()', a column that calls '${node.name}()' again, directly or through another column; the engine refuses a function that calls itself`,
           node.span
@@ -764,7 +773,7 @@ export class DtoCompiler {
       if (!this.active.has(origin.dto) && this.compile(origin.dto).compiled === undefined) {
         throw new Unsupported(`'${node.name}()', a column of ${origin.dto.name}, which is not compiled`, node.span)
       }
-      const context = this.contextOutside(definition, possible, current.expression.options, origin, use, node.span)
+      const context = this.contextOutside(definition, possible, current.expression.options, origin, use)
       if (context !== undefined) {
         throw new Unsupported(`'${node.name}()', ${context}`, node.span)
       }
@@ -796,22 +805,19 @@ export class DtoCompiler {
     possible: Unit['possible'],
     options: AnalyzeOptions,
     origin: { dto: DtoClass; column: string },
-    use: ContextUse,
-    span: SourceSpan
+    use: ContextUse
   ): string | undefined {
     const own = (this.analyzedColumn(origin) as Analyzed).expression.options
-    const typesOf = (name: string, where: AnalyzeOptions): string[] | undefined =>
-      analyzeAstStates({ kind: 'external', name, span }, where).result.types
     for (const name of [...use.subjects, ...use.callerEnv]) {
       if (use.callerEnv.has(name) && !definition.callerEnvNames.includes(name)) {
         return `a column that reads %${name} from its caller's env, which this class does not take from its caller`
       }
       // A column calls another class's column only where its types cover that
       // column's, so the types it was compiled for cover the columns it calls.
-      const compiled = typesOf(name, own)
+      const compiled = externalTypes(name, own)
       if (compiled !== undefined) {
         const covered = new Set(possible(compiled))
-        const here = typesOf(name, options)
+        const here = externalTypes(name, options)
         const outside = here === undefined ? 'a value of unknown type' : possible(here).find(type => !covered.has(type))
         if (outside !== undefined) {
           return `a column compiled for %${name} as ${compiled.join(' | ')}, which here may hold ${outside}`
@@ -844,7 +850,7 @@ export class DtoCompiler {
       const varNames = Object.keys(normalizeEnvKeys(definition.vars))
       const table = columnFunctionTable(dto, this.parseCache)
       // The checker records every node of an expression it reports no error for.
-      for (const node of analyzed.states.keys()) {
+      for (const [node, states] of analyzed.states) {
         if (node.kind === 'external' && varNames.includes(node.name)) {
           use.vars.add(node.name)
         } else if (node.kind === 'external' && SUBJECT_NAMES.has(node.name)) {
@@ -857,12 +863,16 @@ export class DtoCompiler {
             use.defined.add(name.value)
           }
         } else if (node.kind === 'call' && !builtInFunctions.has(node.name)) {
-          // Every declaration of the name, whichever one the focus selects.
+          // The declarations the focus may select, and the first, which an empty focus runs.
           const entry = table[node.name]
-          for (const candidate of entry === undefined ? [] : 'overloads' in entry ? entry.overloads : [entry]) {
+          const focus = states.input.types
+          const candidates = entry === undefined ? [] : 'overloads' in entry ? entry.overloads : [entry]
+          for (const [index, candidate] of candidates.entries()) {
             const called = columnOrigin(candidate)
-            if (called !== undefined) {
-              use.calls.add(node.name)
+            const runs =
+              index === 0 || focus === undefined || accepts(definition.engine.defaults.model, candidate, focus)
+            if (called !== undefined && runs) {
+              use.calls.add(candidate)
               visit(called.dto, called.column)
             }
           }

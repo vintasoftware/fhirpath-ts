@@ -11,8 +11,9 @@ and opt-in strict evaluation.
 Set `strict: true` on `FhirPathEngine` or an individual evaluation call to run
 the analyzer with the evaluator's model, functions, environment, variables, and
 runtime input type. A compiled expression that declares its input type
-(`compile(expression, type)`) is analyzed against that type instead, as the CLI
-and ESLint analyze it; the input still supplies the cardinality. Every error
+(`compile(expression, type)`), and the columns of a DTO or view, are analyzed
+against the declared type instead, as the CLI and ESLint analyze them; the input
+still supplies the cardinality and the types of `%resource` and `%rootResource`. Every error
 diagnostic becomes a `FhirPathTypeError` before the expression runs. Analyzer
 warnings remain non-fatal.
 
@@ -270,6 +271,13 @@ information to prove an error.
 
 - A DTO column may receive `%vars` from a base class or from `project()`, so
   source-only checks do not report unknown variables on DTO sites.
+- Source-only checks do not tell a view from a DTO, so in both, on a backbone
+  element, `%resource` may hold any type on the root's path, such as
+  `Observation` or `Observation.component`, and an element of any of them is
+  accepted. They do not check paths from `%resource` on a datatype, or from
+  `%rootResource` on either. `analyzeDto()` and the CLI import pass check a view
+  on its root alone; see [Element contexts](api.md#element-contexts) for what
+  the two names hold.
 - A function declared by a DTO in another module is not visible. An unresolved
   function is reported only when its name is close to a column declared in the
   same file.
@@ -323,6 +331,11 @@ The analyzer checks:
 - elements that only a subtype of the input type has, such as `name` on
   `Bundle.entry.resource`, which needs `ofType()` (`subtype-element`);
 - function arity;
+- calls to an expression-defined function or DTO column that always calls itself
+  (`recursive-call`). Recursion in a function argument, in the right operand of
+  `and`, `or`, `xor`, or `implies`, in an instance selector, or through an
+  overloaded function is not reported, because the checker cannot prove that
+  every input reaches it;
 - singleton requirements on inputs, operands, and arguments;
 - operand, argument, and function-input types, including `toString()` on a
   value that never converts to a String, such as a `Period`;
@@ -437,12 +450,14 @@ Each diagnostic has a stable `code`. `ANALYZER_CHECK_CODES` lists them and
 `AnalyzerCheckCode` is their type. `DATA_INDEPENDENT_ERROR_CODES` holds the
 codes of errors that are wrong whatever the data: `syntax`, `unknown-element`,
 `unknown-function`, `unknown-variable`, `unknown-type`, `wrong-arity`,
-`variable-override`, `variable-redefined`, and `invalid-value`. The part of the expression they mark throws whenever it runs,
+`variable-override`, `variable-redefined`, `recursive-call`, and
+`invalid-value`. The part of the expression they mark throws whenever it runs,
 or is always empty. Every other error depends on the data: `singleton-required`
 holds when the collection may have more than one item; `operand-type`,
 `input-type`, and `invalid-argument` throw only when the values they read are
 present; and a `datatype-root` such as `HumanName.family` matches typed input,
-though not JSON. A host that refuses only expressions that cannot work on any data
+though not JSON; a DTO or view column never reports it, because `from()` gives its
+subject the root's type. A host that refuses only expressions that cannot work on any data
 filters on both:
 
 ```ts

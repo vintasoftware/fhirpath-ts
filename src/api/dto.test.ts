@@ -19,6 +19,7 @@ import { compile } from './compile.ts'
 import {
   type BundleInput,
   type DtoBase,
+  type DtoClass,
   dtoDefinition,
   type DtoFunctions,
   type DtoInput,
@@ -266,6 +267,27 @@ describe('DTO projection', () => {
     expect(fp.evaluate('Condition.code.firstCoding()', condition)).toEqual(['D'])
     expect(fp.project([condition.code], ConceptDto)).toEqual([expect.objectContaining({ firstCoding: 'D' })])
     expect(analyzeDto(ConceptDto)).toEqual([])
+  })
+
+  it('matches a backbone element by its full type name', () => {
+    class NameDto extends r4.defineDto('HumanName') {
+      label = this.column('family')
+    }
+    class ContactDto extends r4.defineDto('Patient.contact') {
+      label = this.column('name.family')
+    }
+    const subject = { resourceType: 'Patient', name: [{ family: 'Doe' }], contact: [{ name: { family: 'Kin' } }] }
+    expect(r4.register(NameDto, ContactDto).evaluate('contact.label()', subject)).toEqual(['Kin'])
+    expect(() => r4.register(NameDto).evaluate('contact.label()', subject)).toThrow(
+      "Function 'label' expects FHIR.HumanName as input, but the focus is FHIR.Patient.contact"
+    )
+
+    // `code` is also a primitive type.
+    class CodeDto extends r4.defineDto('SubstanceSpecification.code') {
+      remark = this.column('comment')
+    }
+    const specification = { resourceType: 'SubstanceSpecification', code: [{ comment: 'c' }] }
+    expect(r4.register(CodeDto).evaluate('code.remark()', specification, { strict: true })).toEqual(['c'])
   })
 
   it('collects every column when a field initializer collects another DTO', () => {
@@ -620,6 +642,16 @@ describe('DTO projection', () => {
     expect(fp.register(ConditionDtoOnFp).project(condition, ConditionRow).name).toBe('Hypertension')
   })
 
+  it('strict mode checks a datatype DTO against its root type', () => {
+    class Misspelled extends r4.defineDto('CodeableConcept') {
+      label = this.column('txt')
+    }
+    expect(Misspelled.from({ text: 'x' }).label).toBeUndefined()
+    expect(() => Misspelled.from({ text: 'x' }, { strict: true })).toThrow(
+      "Element 'txt' is not defined on FHIR.CodeableConcept"
+    )
+  })
+
   it('DTO env applies when projecting, over a per-call name of its own', () => {
     class Toned extends r4.defineDto('Observation', { env: { tones: [{ code: 'final', tone: 'success' }] } }) {
       tone = this.column('%tones.where(code = %context.status).tone', { type: 'string', default: 'neutral' })
@@ -929,6 +961,34 @@ describe('base DTOs', () => {
       code: 'Condition',
       severity: 'Condition',
     })
+  })
+
+  it('strict projection checks a DTO on its declared root, as analyzeDto does', () => {
+    const patient = { resourceType: 'Patient' as const, id: 'p', name: [{ family: 'Doe' }] }
+    const medication = { resourceType: 'Medication' as const, id: 'm', code: { text: 'aspirin' } }
+    class Labelled extends r4.defineDto('Resource') {
+      label = this.column('Patient.name.first().family | Medication.code.text')
+    }
+    expect(analyzeDto(Labelled)).toEqual([])
+    const rows = Labelled.from([patient, medication], { strict: true })
+    expect(rows.map(row => row.label)).toEqual(['Doe', 'aspirin'])
+    // An inherited column keeps the root it was written for, and a var reads the root of the class that projects.
+    class PatientDto extends r4.defineDto('Patient', { base: Labelled, vars: { family: 'name.first().family' } }) {
+      family = this.column('%family')
+    }
+    expect(PatientDto.from(patient, { strict: true })).toMatchObject({ label: 'Doe', family: 'Doe' })
+
+    // An element that only a subtype has, whichever subtype the data holds.
+    class BySubtype extends r4.defineDto('Resource') {
+      family = this.column('name.first().family')
+    }
+    expect(analyzeDto(BySubtype).map(finding => finding.code)).toEqual(['subtype-element'])
+    expect(() => BySubtype.from(patient, { strict: true })).toThrow('[subtype-element]')
+    // JSON of a datatype names no type, so only the declared root can check it.
+    class Name extends r4.defineDto('HumanName') {
+      family = this.column('familyName')
+    }
+    expect(() => Name.from({ family: 'Doe' }, { strict: true })).toThrow('[unknown-element]')
   })
 
   it('a redeclared column overrides the inherited one in place', () => {
@@ -1612,6 +1672,87 @@ describe('analyzeDto', () => {
     ])
   })
 
+  it('a registered column calls a column of the same name on another type', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class NameLabel extends engine.defineDto('HumanName') {
+      label = this.column('family')
+    }
+    const named = engine.register(NameLabel)
+    class PatientLabel extends named.defineDto('Patient') {
+      label = this.column('name.first().label()')
+    }
+    const labelled = named.register(PatientLabel)
+    class Row extends labelled.defineView('Observation') {
+      label = this.column('contained.ofType(Patient).first().label()')
+    }
+    const patient = { resourceType: 'Patient', name: [{ family: 'Shaw' }] } as const
+    expect(labelled.evaluate('label()', patient)).toEqual(['Shaw'])
+    expect(labelled.evaluate('label()', patient, { strict: true })).toEqual(['Shaw'])
+    expect(Row.from({ resourceType: 'Observation', status: 'final', code: {}, contained: [patient] }).label).toBe(
+      'Shaw'
+    )
+    expect([...analyzeDto(PatientLabel), ...analyzeDto(Row)]).toEqual([])
+  })
+
+  it('reports a call to a column that always calls itself, at the call', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class Loops extends engine.defineDto('Patient') {
+      direct = this.column('contained.ofType(Patient).direct()')
+      ping = this.column("'a' & pong()")
+      pong = this.column('ping().upper()')
+      criterion = this.criteria('criterion()')
+      // Each of these ends for data that decides the guard.
+      guarded = this.column('iif(contained.exists(), contained.ofType(Patient).guarded(), id)')
+      logic = this.criteria('active and logic()')
+      exclusive = this.criteria('active xor exclusive()')
+      each = this.criteria('contained.ofType(Patient).all(each())')
+      built = this.column('HumanName { text: built().text }')
+      // The call is certain to throw whenever it runs, wherever it stands.
+      reached = this.column('iif(active, direct(), id)')
+    }
+    class Row extends engine.register(Loops).defineView('Patient') {
+      direct = this.column('id & direct()')
+      // reached() returns the id of an inactive Patient.
+      reached = this.column('reached()')
+    }
+    const found = (dto: DtoClass) =>
+      analyzeDto(dto).map(f => [f.member, f.code, f.name, f.expression.slice(f.span.start, f.span.end)])
+    expect(found(Loops)).toEqual([
+      ['direct', 'recursive-call', 'direct', 'direct()'],
+      ['ping', 'recursive-call', 'pong', 'pong()'],
+      ['pong', 'recursive-call', 'ping', 'ping()'],
+      ['criterion', 'recursive-call', 'criterion', 'criterion()'],
+      ['reached', 'recursive-call', 'direct', 'direct()'],
+    ])
+    expect(found(Row)).toEqual([['direct', 'recursive-call', 'direct', 'direct()']])
+    const patient = { resourceType: 'Patient', id: 'p', active: false } as const
+    const registered = engine.register(Loops)
+    for (const name of ['direct', 'ping', 'pong', 'criterion']) {
+      expect(() => registered.evaluate(`${name}()`, patient)).toThrow('calls itself')
+      expect(() => registered.evaluate(`${name}()`, patient, { strict: true })).toThrow('calls itself')
+    }
+    for (const name of ['guarded', 'reached', 'logic', 'each', 'contained.ofType(Patient).built']) {
+      expect(() => registered.evaluate(`${name}()`, patient)).not.toThrow()
+    }
+    expect(() => registered.evaluate('exclusive()', { resourceType: 'Patient' })).not.toThrow()
+  })
+
+  it('does not report recursion that an empty focus avoids by running another declaration', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class NameLabel extends engine.defineDto('HumanName') {
+      label = this.column('family')
+    }
+    const named = engine.register(NameLabel)
+    class PatientLabel extends named.defineDto('Patient') {
+      label = this.column('contained.ofType(Patient).label()')
+    }
+    const labelled = named.register(PatientLabel)
+    const patient = { resourceType: 'Patient', id: 'p' } as const
+    expect(analyzeDto(PatientLabel)).toEqual([])
+    expect(labelled.evaluate('label()', patient)).toEqual([])
+    expect(() => labelled.evaluate('label()', { ...patient, contained: [patient] })).toThrow("'label' calls itself")
+  })
+
   it('reports a call to a column that reads a callerEnv name the calling class does not declare', () => {
     const engine = new FhirPathEngine({ model: r4Model })
     class Region extends engine.defineDto('Patient', { callerEnv: { region: { type: 'string' } } }) {
@@ -1958,19 +2099,128 @@ describe('analyzeDto', () => {
     expect(analyzeDto(Named, { model: r4Model, functions: engine.defaults.functions ?? {} })).toEqual([])
   })
 
-  it('flags a type-name root on a datatype fhirType, where the runtime navigates to empty', () => {
-    // Prefixing paths with the type name still works on a resource DTO; on a
-    // datatype DTO the runtime has no resourceType to match, so the column
-    // would be empty.
+  it('accepts a type-name root on a datatype fhirType, the type a projection gives its subject', () => {
     class Prefixed extends r4.defineView('CodeableConcept') {
       displayText = this.column('CodeableConcept.text', { type: 'string' })
     }
     class Relative extends r4.defineView('CodeableConcept') {
       displayText = this.column('(text | coding.display.first() | coding.first().code).first()')
     }
-    expect(analyzeDto(Prefixed, { model: r4Model }).map(f => [f.member, f.code])).toEqual([
-      ['displayText', 'datatype-root'],
-    ])
+    expect(analyzeDto(Prefixed, { model: r4Model })).toEqual([])
+    expect(Prefixed.from({ text: 'x' }).displayText).toBe('x')
+    expect(Prefixed.from({ text: 'x' }, { strict: true }).displayText).toBe('x')
     expect(analyzeDto(Relative, { model: r4Model })).toEqual([])
+  })
+})
+
+describe('%resource in a class rooted at an element', () => {
+  const component = { code: { text: 'Systolic' }, valueQuantity: { value: 120 } }
+
+  it('is the element in a view, for the types, the checker, and the runtime', () => {
+    class ComponentRow extends r4.defineView('Observation.component') {
+      text = this.column('%resource.code.text')
+      amount = this.column('%rootResource.value.ofType(Quantity).value')
+    }
+    const row = ComponentRow.from(component, { strict: true })
+    expectTypeOf(row.text).toEqualTypeOf<string | undefined>()
+    expectTypeOf(row.amount).toEqualTypeOf<number | undefined>()
+    expect(row).toEqual({ text: 'Systolic', amount: 120 })
+    expect(analyzeDto(ComponentRow)).toEqual([])
+
+    class NameRow extends r4.defineView('HumanName') {
+      family = this.column('%resource.family')
+    }
+    expectTypeOf(new NameRow().family).toEqualTypeOf<string | undefined>()
+    expect(NameRow.from({ family: 'Shaw' }, { strict: true })).toEqual({ family: 'Shaw' })
+    expect(analyzeDto(NameRow)).toEqual([])
+  })
+
+  it('has no element of the owning resource in a view', () => {
+    class ComponentRow extends r4.defineView('Observation.component', { vars: { state: '%resource.status' } }) {
+      status = this.column('%resource.status')
+      root = this.column('%rootResource.status')
+    }
+    expectTypeOf(new ComponentRow().status).toEqualTypeOf<unknown>()
+    expectTypeOf(new ComponentRow().root).toEqualTypeOf<unknown>()
+    expect(ComponentRow.from(component)).toEqual({ status: undefined, root: undefined })
+    expect(analyzeDto(ComponentRow).map(f => [f.member, f.code])).toEqual([
+      ['vars.state', 'unknown-element'],
+      ['status', 'unknown-element'],
+      ['root', 'unknown-element'],
+    ])
+  })
+
+  it('is the value a view takes from its caller under that name', () => {
+    class ComponentRow extends r4.defineView('Observation.component', {
+      callerEnv: { resource: { type: 'Observation' } },
+    }) {
+      status = this.column('%resource.status')
+    }
+    expectTypeOf(new ComponentRow().status).toEqualTypeOf<Observation['status'] | undefined>()
+    expect(analyzeDto(ComponentRow)).toEqual([])
+    expect(ComponentRow.from(component, { env: { resource: weighed } })).toEqual({ status: weighed.status })
+  })
+
+  it('has no type when the class only names it as a caller value', () => {
+    // The caller's Questionnaire has a Narrative as `text`, and the item a string.
+    class ItemRow extends r4.defineView('Questionnaire.item', { callerEnv: ['%resource'] }) {
+      text = this.column('%resource.text')
+      own = this.column('%rootResource.text')
+    }
+    class ItemDto extends r4.defineDto('Questionnaire.item', { callerEnv: ['resource'] }) {
+      text = this.column('%resource.text')
+    }
+    expectTypeOf(new ItemRow().text).toEqualTypeOf<unknown>()
+    expectTypeOf(new ItemRow().own).toEqualTypeOf<string | undefined>()
+    expectTypeOf(new ItemDto().text).toEqualTypeOf<unknown>()
+    expect(analyzeDto(ItemRow)).toEqual([])
+    expect(analyzeDto(ItemDto)).toEqual([])
+
+    // A list of names the types cannot see hides nothing.
+    const names: string[] = ['tenant']
+    const limited = new FhirPathEngine({ model: r4Model, env: { limit: 1 } })
+    class LimitRow extends limited.defineView('Questionnaire.item', { callerEnv: names }) {
+      limit = this.column('%limit')
+    }
+    expectTypeOf(new LimitRow().limit).toEqualTypeOf<number | undefined>()
+  })
+
+  it('is any element on the root path in a DTO, as the calling class projects it', () => {
+    class OptionDto extends r4.defineDto('Questionnaire.item.answerOption') {
+      text = this.column('%resource.text')
+    }
+    class ItemDto extends r4.register(OptionDto).defineDto('Questionnaire.item') {
+      optionText = this.column('answerOption.first().text()')
+    }
+    const item = { linkId: 'q', type: 'choice', text: 'A question', answerOption: [{ valueString: 'yes' }] } as const
+    // The Questionnaire's text is a Narrative, and the item's a string.
+    expectTypeOf<string>().toExtend<OptionDto['text']>()
+    expectTypeOf<{ status: 'empty'; div: string }>().toExtend<OptionDto['text']>()
+    expect(ItemDto.from(item)).toEqual({ optionText: 'A question' })
+  })
+
+  it('is the element or the resource around it in a DTO', () => {
+    class LocationDto extends r4.defineDto('Encounter.location') {
+      state = this.column('%resource.status')
+      typo = this.column('%resource.statuss')
+    }
+    // 'arrived' is a status of the Encounter, and 'active' one of its location.
+    expectTypeOf<'arrived' | 'active'>().toExtend<LocationDto['state']>()
+    expect(LocationDto.from({ location: {}, status: 'active' })).toEqual({ state: 'active', typo: undefined })
+    expect(analyzeDto(LocationDto).map(f => [f.member, f.code])).toEqual([['typo', 'unknown-element']])
+  })
+
+  it('is the resource around the element in a called DTO column', () => {
+    class ComponentDto extends r4.defineDto('Observation.component') {
+      reportStatus = this.column('%resource.status')
+    }
+    class Row extends r4.register(ComponentDto).defineView('Observation') {
+      status = this.column('component.first().reportStatus()')
+    }
+    expectTypeOf(new ComponentDto().reportStatus).toEqualTypeOf<Observation['status'] | undefined>()
+    expect(analyzeDto(ComponentDto)).toEqual([])
+    expect(analyzeDto(Row)).toEqual([])
+    expect(Row.from({ ...weighed, component: [component] })).toEqual({ status: weighed.status })
+    expect(ComponentDto.from(component)).toEqual({ reportStatus: undefined })
   })
 })

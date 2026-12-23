@@ -475,6 +475,9 @@ const PATIENT_EXPRESSIONS = [
   'contained.ofType(Organization).name',
   'contained.ofType(Practitioner).id',
   'name.ofType(HumanName).family',
+  'id.ofType(System.String)',
+  'extension.url.ofType(uri)',
+  'gender.ofType(string)',
   'name.ofType(Address)',
   // Extensions
   `extension('${TIER_URL}').value.ofType(string)`,
@@ -813,6 +816,7 @@ describe('expressions the compiler refuses', () => {
     ['$total', /\$total here/],
     ['name.select($total)', /\$total here/],
     ['contained.ofType(DomainResource)', /only the data can tell apart/],
+    ['contained.where(Patient.active)', /the type name 'Patient' on a focus that is not always that type/],
     ['telecom.rank.distinct().count() > 1 and birthDate.distinct().exists()', /distinct\(\) on/],
     // The engine checks a host function's input type against the items, which only the data holds.
     [
@@ -860,12 +864,54 @@ describe('expressions the compiler refuses', () => {
     expect(refusal('Patient', expression)).toMatch(reason)
   })
 
+  it('ofType() of a resource on a focus that may hold an element with its own resourceType', () => {
+    expect(refusal('ExampleScenario', '(instance | contained).ofType(Patient).id')).toMatch(
+      /ofType\(Patient\) on a focus only the data can tell apart$/
+    )
+  })
+
   it.each(['(extension | component).value', '(extension | component).value.ofType(Attachment)'])(
     'an element whose choice types differ between the focus types: %s',
     expression => {
       expect(refusal('Observation', expression)).toMatch(/'value', which the focus types define differently/)
     }
   )
+
+  // The JSON key alone does not say which element it holds: a property's
+  // `valueQuantity` is a key of an extension's `value`, a Questionnaire's
+  // `effectivePeriod` one of an Observation's `effective`, and an
+  // ExampleScenario's instance has an element named `resourceType`. A contained
+  // QuestionnaireResponse has a plain `source`, and a Consent a choice.
+  it.each([
+    [
+      'Consent',
+      '$this.combine(contained).source.ofType(Reference)',
+      /ofType\(Reference\) after a step that mixes its types/,
+    ],
+    [
+      'Device',
+      'extension.combine(property).value.ofType(Quantity)',
+      /'value', which the focus types define differently/,
+    ],
+    [
+      'Bundle',
+      'entry.resource.ofType(Observation).combine(entry.resource.ofType(Questionnaire)).effective',
+      /'effective', which the focus types define differently/,
+    ],
+    [
+      'ExampleScenario',
+      'instance.combine(contained).ofType(Patient)',
+      /ofType\(Patient\) on a focus only the data can tell apart/,
+    ],
+  ])('an element that another focus type stores under the same key: %s %s', (type, expression, reason) => {
+    expect(refusal(type, expression)).toMatch(reason)
+  })
+
+  // The model has no elements for a System.Quantity, whose `value` the engine reads.
+  it('an element of a computed quantity joined with another type', () => {
+    const expression = 'value.ofType(Quantity).toQuantity().combine(extension).value.ofType(Decimal)'
+    expect(refusal('Observation', expression)).toMatch(/'value' read from a primitive/)
+  })
 
   // The engine compares Quantity and its specializations as quantities: units
   // convert, and a comparator throws. Compared as JSON they would differ.
@@ -1171,13 +1217,12 @@ describe('precompiled classes hand a decimal on as the engine does', () => {
     expect(outcome(precompiled.StringDto, texts)).toEqual(outcome(engine.StringDto, texts))
   })
 
-  // The documented difference: the engine reads the root of a datatype DTO's own from() without the model.
-  it('reads negative zero in a decimal element as zero, also where the engine reads an Integer', () => {
+  it('reads negative zero in a decimal element as zero', () => {
     const quantity = { value: -0 }
     const observation = { resourceType: 'Observation', status: 'final', code: {}, valueQuantity: quantity }
     expect(outcome(engine.MeasureRow, observation)).toMatchObject({ number: 0 })
     expect(outcome(precompiled.MeasureRow, observation)).toMatchObject({ number: 0 })
-    expect(outcome(engine.QuantityDto, quantity)).toEqual({ number: -0, text: '0' })
+    expect(outcome(engine.QuantityDto, quantity)).toEqual({ number: 0, text: '0' })
     expect(outcome(precompiled.QuantityDto, quantity)).toEqual({ number: 0, text: '0' })
   })
 
@@ -1417,6 +1462,35 @@ describe('precompiled classes', () => {
     })
   })
 
+  it('calls a column that calls a column of the same name on another type', () => {
+    const pair = both(lib => {
+      const fp = new lib.FhirPathEngine({ model: lib.r4Model })
+      class NameDto extends fp.defineDto('HumanName') {
+        label = this.column('family')
+        // A column of the same class between the two.
+        surname = this.column('label()')
+      }
+      const named = fp.register(NameDto)
+      class PatientDto extends named.defineDto('Patient') {
+        label = this.column('name.first().surname()')
+        labels = this.column('name.label()', { collection: true })
+      }
+      class Row extends named.register(PatientDto).defineView('Observation') {
+        label = this.column('contained.ofType(Patient).first().label()')
+        labels = this.column('contained.ofType(Patient).labels()', { collection: true })
+      }
+      return { NameDto, PatientDto, Row }
+    })
+    for (const contained of [[], [sparse], [amy], patients]) {
+      const input = { ...weight, contained }
+      expect(outcome(pair.precompiled.Row, input)).toEqual(outcome(pair.engine.Row, input))
+    }
+    expect(outcome(pair.precompiled.Row, { ...weight, contained: [amy] })).toEqual({
+      label: 'Shaw',
+      labels: ['Shaw', 'Stone'],
+    })
+  })
+
   it('calls a column that reads its own env where the caller binds a variable of that name', () => {
     const pair = both(lib => {
       const fp = new lib.FhirPathEngine({ model: lib.r4Model })
@@ -1507,6 +1581,233 @@ describe('precompiled classes', () => {
   })
 })
 
+// A datatype or backbone subject says no type of its own, so both runtimes give it the DTO's root type.
+describe('a from() subject takes the type of a root other than a resource', () => {
+  type Column = readonly [path: string, value: unknown[]]
+  const quantity = { value: 80.5, unit: 'kg', system: 'http://unitsofmeasure.org', code: 'kg' }
+  it.each<readonly [root: string, subject: unknown, columns: readonly Column[]]>([
+    [
+      'Observation.component',
+      { code: { text: 'Systolic' }, valueQuantity: quantity },
+      [
+        ['value.ofType(Quantity).value', [80.5]],
+        ['value.ofType(string)', []],
+        ['code.text.ofType(System.String)', []],
+        ['%context.value.ofType(Quantity).unit', ['kg']],
+      ],
+    ],
+    [
+      'Goal.target',
+      { detailQuantity: { value: 7 }, dueDate: '2026-03-01' },
+      [
+        ['detail.ofType(Quantity).value', [7]],
+        ['due.ofType(date)', ['2026-03-01']],
+        ['due.ofType(Duration).value', []],
+      ],
+    ],
+    [
+      'HumanName',
+      { id: 'n1', use: 'official', family: 'Shaw', given: ['Amy'] },
+      [
+        ['$this.ofType(HumanName).family', ['Shaw']],
+        ['family.ofType(System.String)', []],
+        ['use.ofType(string)', []],
+        ['use.ofType(code)', ['official']],
+        ['id.ofType(System.String)', []],
+      ],
+    ],
+    [
+      'Quantity',
+      quantity,
+      [
+        ['value.ofType(decimal)', [80.5]],
+        ['$this.ofType(Quantity).unit', ['kg']],
+      ],
+    ],
+    [
+      'Quantity',
+      { value: 2 },
+      [
+        ['value.ofType(decimal)', [2]],
+        ['value.ofType(System.Integer)', []],
+      ],
+    ],
+    ['Extension', { url: 'http://example.org/a', valueCode: 'a' }, [['value.ofType(code)', ['a']]]],
+    ['Period', { start: '2026-01-01' }, [['start.ofType(dateTime)', ['2026-01-01']]]],
+    ['string', 'Shaw', [['$this.ofType(System.String)', []]]],
+    ['date', '2026-01-01', [['$this.ofType(date)', ['2026-01-01']]]],
+  ])('%s from %o', (root, subject, columns) => {
+    const { engine, precompiled } = both(lib => {
+      const base = new lib.FhirPathEngine({ model: lib.r4Model }).defineView(root as 'HumanName')
+      return Object.fromEntries(
+        columns.map(([path], index) => {
+          class Row extends (base as unknown as new () => { column(path: string, options: object): unknown }) {
+            value = this.column(path, { collection: true })
+          }
+          return [`Row${index}`, Row]
+        })
+      )
+    })
+    columns.forEach(([path, value], index) => {
+      const name = `Row${index}`
+      for (const [side, cls] of Object.entries({ engine: engine[name], precompiled: precompiled[name] })) {
+        expect(outcome(cls as object, subject), `${side}: ${path}`).toEqual({ value })
+        expect(outcome(cls as object, [subject, subject]), `${side}: ${path}`).toEqual([{ value }, { value }])
+      }
+    })
+  })
+
+  // `is` does not compile, so only the engine answers it.
+  it('answers `is` on the engine as a call to the column does', () => {
+    const engine = new FhirPathEngine({ model: r4Model })
+    class NameDto extends engine.defineDto('HumanName') {
+      isString = this.column('family is string')
+      isName = this.column('$this is HumanName')
+      isSystem = this.column('family is System.String')
+    }
+    class Row extends engine.register(NameDto).defineView('Patient') {
+      isString = this.column('name.isString()')
+      isName = this.column('name.isName()')
+      isSystem = this.column('name.isSystem()')
+    }
+    const name = { family: 'Shaw' }
+    const expected = { isString: true, isName: true, isSystem: false }
+    expect(outcome(NameDto, name)).toEqual(expected)
+    expect(outcome(Row, { resourceType: 'Patient', name: [name] })).toEqual(expected)
+  })
+
+  // A JSON subject is its own `%resource` (docs/api.md, "Element contexts"), whatever type it takes.
+  it('leaves %resource and %rootResource on the subject', () => {
+    const { engine, precompiled } = both(lib => {
+      class ComponentRow extends new lib.FhirPathEngine({ model: lib.r4Model }).defineView('Observation.component') {
+        text = this.column('%resource.code.text')
+        amount = this.column('%rootResource.value.ofType(Quantity).value')
+      }
+      return { ComponentRow }
+    })
+    const component = { code: { text: 'Systolic' }, valueQuantity: { value: 120 } }
+    expect(outcome(engine.ComponentRow, component)).toEqual({ text: 'Systolic', amount: 120 })
+    expect(outcome(precompiled.ComponentRow, component)).toEqual({ text: 'Systolic', amount: 120 })
+  })
+
+  it('reads the resource around the element as %resource in a called column', () => {
+    const { engine, precompiled } = both(lib => {
+      const base = new lib.FhirPathEngine({ model: lib.r4Model })
+      class ComponentDto extends base.defineDto('Observation.component') {
+        reportStatus = this.column('%resource.status')
+      }
+      class Row extends base.register(ComponentDto).defineView('Observation') {
+        status = this.column('component.first().reportStatus()')
+      }
+      class ComponentRow extends base.register(ComponentDto).defineView('Observation.component') {
+        status = this.column('reportStatus()')
+      }
+      return { ComponentDto, Row, ComponentRow }
+    })
+    const component = { code: { text: 'Systolic' } }
+    const observation = { resourceType: 'Observation', status: 'final', code: {}, component: [component] }
+    for (const { ComponentDto, Row, ComponentRow } of [engine, precompiled]) {
+      expect(outcome(Row, observation)).toEqual({ status: 'final' })
+      expect(outcome(ComponentDto, component)).toEqual({ reportStatus: undefined })
+      expect(outcome(ComponentRow, component)).toEqual({ status: undefined })
+    }
+  })
+})
+
+describe('%resource in a DTO column on a backbone element', () => {
+  it('compiles ofType() on an element that only the resource has', () => {
+    const { engine, precompiled } = both(lib => {
+      const base = new lib.FhirPathEngine({ model: lib.r4Model })
+      class ComponentDto extends base.defineDto('Observation.component') {
+        when = this.column('%resource.effective.ofType(dateTime)')
+        reportStatus = this.column('%resource.ofType(Observation).status')
+      }
+      class Row extends base.register(ComponentDto).defineView('Observation') {
+        when = this.column('component.first().when()')
+        status = this.column('component.first().reportStatus()')
+      }
+      return { ComponentDto, Row }
+    })
+    const component = { code: { text: 'Systolic' } }
+    for (const { ComponentDto, Row } of [engine, precompiled]) {
+      expect(outcome(Row, { ...weight, component: [component] })).toEqual({
+        when: weight.effectiveDateTime,
+        status: weight.status,
+      })
+      expect(outcome(ComponentDto, component)).toEqual({ when: undefined, reportStatus: undefined })
+    }
+  })
+
+  it('compiles ofType() of a resource on elements joined with resources', () => {
+    const { engine, precompiled } = both(lib => {
+      class Row extends new lib.FhirPathEngine({ model: lib.r4Model }).defineView('Observation') {
+        patient = this.column('component.combine(contained).ofType(Patient).id')
+      }
+      return { Row }
+    })
+    const contained = [
+      { resourceType: 'Patient', id: 'amy' },
+      { resourceType: 'Device', id: 'scale' },
+    ]
+    const subject = { ...weight, component: [{ id: 'c', code: { text: 'Systolic' } }], contained }
+    expect(outcome(engine.Row, subject)).toEqual({ patient: 'amy' })
+    expect(outcome(precompiled.Row, subject)).toEqual({ patient: 'amy' })
+  })
+
+  it('compiles a call from a class on an element in between', () => {
+    const { engine, precompiled } = both(lib => {
+      const base = new lib.FhirPathEngine({ model: lib.r4Model })
+      class OptionDto extends base.defineDto('Questionnaire.item.answerOption') {
+        link = this.column('%resource.linkId')
+        url = this.column('%resource.url')
+      }
+      class ItemDto extends base.register(OptionDto).defineDto('Questionnaire.item') {
+        itemLink = this.column('answerOption.first().link()')
+        itemUrl = this.column('answerOption.first().url()')
+      }
+      return { OptionDto, ItemDto }
+    })
+    const item = { linkId: 'q1', type: 'choice', answerOption: [{ valueString: 'yes' }] }
+    for (const { ItemDto } of [engine, precompiled]) {
+      expect(outcome(ItemDto, item)).toEqual({ itemLink: 'q1', itemUrl: undefined })
+    }
+  })
+
+  // `%resource` is the Observation only in a call from an Observation view, and in from() the component.
+  it('compiles a call on a backbone root %resource only when it is narrowed', () => {
+    const declare = (lib: Lib, path: string) => {
+      const base = new lib.FhirPathEngine({ model: lib.r4Model })
+      class ObservationDto extends base.defineDto('Observation') {
+        tag = this.column('status')
+      }
+      const tagged = base.register(ObservationDto)
+      class ComponentDto extends tagged.defineDto('Observation.component') {
+        holderTag = this.column(path)
+      }
+      class Row extends tagged.register(ComponentDto).defineView('Observation') {
+        tag = this.column('component.holderTag()')
+      }
+      return { ObservationDto, ComponentDto, Row }
+    }
+    const component = { code: { text: 'Systolic' } }
+    const observation = { resourceType: 'Observation', status: 'final', code: {}, component: [component] }
+
+    const direct = declare(ENGINE, '%resource.tag()').ComponentDto
+    expect(new DtoCompiler().compile(direct as DtoClass).unsupported.map(entry => entry.reason)).toEqual([
+      "the compiler does not translate 'tag()' on a focus that may hold a type other than Observation; narrow it with ofType()",
+    ])
+    expect(outcome(direct, component)).toMatchObject({
+      message: "Function 'tag' expects FHIR.Observation as input, but the focus is FHIR.Observation.component",
+    })
+
+    const { engine, precompiled } = both(lib => declare(lib, '%resource.ofType(Observation).tag()'))
+    for (const side of [engine, precompiled]) {
+      expect(outcome(side.ComponentDto, component)).toEqual({ holderTag: undefined })
+      expect(outcome(side.Row, observation)).toEqual({ tag: 'final' })
+    }
+  })
+})
+
 describe('classes the compiler refuses', () => {
   const reasons = (cls: object): string[] =>
     new DtoCompiler().compile(cls as DtoClass).unsupported.map(entry => entry.reason)
@@ -1516,6 +1817,23 @@ describe('classes the compiler refuses', () => {
       id = this.column('id')
     }
     expect(reasons(Row)).toEqual(['its engine has no model, so its columns have no types to compile from'])
+  })
+
+  it('an element of the owning resource read from %resource in a view on a backbone element', () => {
+    class Row extends r4.defineView('Observation.component') {
+      status = this.column('%resource.status')
+    }
+    expect(reasons(Row)).toEqual(["the checker reports: Element 'status' is not defined on FHIR.Observation.component"])
+  })
+
+  // `source` is a uri in the group and a choice in the ConceptMap, so its JSON keys differ.
+  it('an element that a DTO root and its owning resource store differently, read from %resource', () => {
+    class GroupDto extends r4.defineDto('ConceptMap.group') {
+      source = this.column('%resource.source')
+    }
+    expect(reasons(GroupDto)).toEqual([
+      "the compiler does not translate 'source', which the focus types define differently",
+    ])
   })
 
   it('an engine with vars', () => {
@@ -1598,8 +1916,7 @@ describe('classes the compiler refuses', () => {
       { value: [] },
     ],
     ['string', '$this.ofType(uri)', 'url.read()', 'FHIR.uri', questionnaire, { value: ['http://example.org/q'] }],
-    // Resource.id is a System.String in the model, and so is what a function computes.
-    ['string', '$this.ofType(System.String)', 'id.read()', 'System.String', questionnaire, { value: ['q'] }],
+    // What a function computes is a System value.
     [
       'string',
       '$this.ofType(System.String)',
@@ -1885,8 +2202,9 @@ describe('classes the compiler refuses', () => {
     }
   )
 
-  // The engine keeps the names of the functions that are running and throws
-  // at a call to one of them, whichever declaration of the name it runs.
+  // The engine keeps the functions that are running and throws at a call to
+  // one of them. The checker reports a call that always reaches one; the
+  // compiler also refuses a call that reaches one for some data.
   const again = (name: string): string =>
     `the compiler does not translate '${name}()', a column that calls '${name}()' again, directly or through another column; the engine refuses a function that calls itself`
   const runningError = (name: string): object => ({
@@ -1903,27 +2221,12 @@ describe('classes the compiler refuses', () => {
     class Row extends engine.register(PatientDto).defineView('Patient') {
       value = this.column('loop()')
     }
-    expect(reasons(PatientDto)).toEqual([again('loop'), again('pong'), again('ping')])
+    const always = (name: string): string =>
+      `the checker reports: Function '${name}' calls itself, directly or through another function`
+    expect(reasons(PatientDto)).toEqual([again('loop'), always('pong'), always('ping')])
+    expect(analyzeDto(Row)).toEqual([])
     expect(outcome(Row, amy)).toEqual({ value: amy.id })
     expect(outcome(Row, { ...sparse, contained: [amy] })).toMatchObject(runningError('loop'))
-  })
-
-  it('a call to a column that calls a column of the same name on another type', () => {
-    const engine = new FhirPathEngine({ model: r4Model })
-    class NameDto extends engine.defineDto('HumanName') {
-      label = this.column('family')
-    }
-    const named = engine.register(NameDto)
-    class PatientDto extends named.defineDto('Patient') {
-      label = this.column('name.label()')
-    }
-    class Row extends named.register(PatientDto).defineView('Observation') {
-      value = this.column('contained.ofType(Patient).label()', { collection: true })
-    }
-    // Projected, the column is not a running function, and its call runs.
-    expect(reasons(PatientDto)).toEqual([])
-    expect(reasons(Row)).toEqual([again('label')])
-    expect(outcome(Row, { ...weight, contained: [amy] })).toMatchObject(runningError('label'))
   })
 
   // A called column starts with no variables, also when its own DTO projects; the checker reports the call.

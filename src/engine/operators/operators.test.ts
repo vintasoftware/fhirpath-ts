@@ -568,6 +568,25 @@ describe('equivalence (~, !~)', () => {
   })
 })
 
+describe('a backbone element named like a primitive type', () => {
+  // `SubstanceSpecification.code` is a backbone element, and `code` is also a primitive type.
+  const specification = {
+    resourceType: 'SubstanceSpecification',
+    code: [{ comment: 'same' }, { comment: 'same' }, { comment: 'other' }],
+  }
+
+  it.each([
+    ['code[0] = code[1]', [true]],
+    ['code[0] = code[2]', [false]],
+    ['code[0] ~ code[1]', [true]],
+    ['code[0] ~ code[2]', [false]],
+    ['code.distinct().count()', [2]],
+    ['code.first().hasValue()', [false]],
+  ])('compares by its children: %s -> %j', (expression, expected) => {
+    expect(evaluate(expression, specification, { model: r4Model })).toEqual(expected)
+  })
+})
+
 describe('comparison (< > <= >=)', () => {
   it.each([
     ['1 < 2', [true]],
@@ -971,6 +990,29 @@ describe('quantity arithmetic', () => {
     expect(() => evaluate("4 'mg' div 2")).toThrow(FhirPathTypeError)
   })
 
+  it('a unary sign converts a FHIR Quantity as the binary operators do', () => {
+    const ucum = { system: 'http://unitsofmeasure.org' }
+    const run = (expression: string, valueQuantity: object) =>
+      evaluate(expression, { resourceType: 'Observation', valueQuantity }, { model: r4Model })
+    const weight = { ...ucum, value: 185, unit: 'kg', code: 'kg' }
+    expect(run('-Observation.value', weight)).toEqual([{ value: -185, unit: 'kg' }])
+    expect(run('+Observation.value', weight)).toEqual([{ value: 185, unit: 'kg' }])
+    expect(run('-Observation.value.ofType(Quantity)', weight)).toEqual([{ value: -185, unit: 'kg' }])
+    expect(run('-Observation.value = Observation.value * -1', { ...ucum, value: 4, code: 'd' })).toEqual([true])
+    expect(run('-Observation.value', { value: 2, unit: 'tablets' })).toEqual([{ value: -2, unit: 'tablets' }])
+    // A Quantity without a value converts to nothing, so the sign has no operand it can read.
+    expect(() => run('-Observation.value', { unit: 'kg' })).toThrow(FhirPathTypeError)
+
+    const condition = { resourceType: 'Condition', onsetAge: { ...ucum, value: 30, code: 'a' } }
+    expect(evaluate('-Condition.onset', condition, { model: r4Model })).toEqual([{ value: -30, unit: 'year' }])
+    expect(evaluate('-{}')).toEqual([])
+  })
+
+  it('a unary sign keeps the unit of a calendar duration (spec "Unary operators")', () => {
+    expect(evaluate('-(4 day)')).toEqual([{ value: -4, unit: 'day' }])
+    expect(evaluate('+(1 days)')).toEqual([{ value: 1, unit: 'days' }])
+  })
+
   it('addition with a temporal commutes', () => {
     expect(evaluate('1 year + @2016-02-29')).toEqual(['2017-02-28'])
     expect(() => evaluate('1 year - @2016-02-29')).toThrow(FhirPathTypeError)
@@ -1025,6 +1067,8 @@ describe('a FHIR Quantity with a comparator', () => {
     'Observation.value = Observation.value',
     "Observation.value < 6 'mg'",
     'Observation.value * 2',
+    '-Observation.value',
+    '+Observation.value',
     '@2020-01-01 + Observation.value',
     'Observation.value.abs()',
     'Observation.value.sum()',

@@ -27,17 +27,27 @@ describe('commonItemKind', () => {
 describe('canonicalFocusType', () => {
   it.each([
     ['Patient', 'FHIR.Patient'],
-    // A runtime value's type already carries the prefix, and resolveType does
-    // not strip its own prefix, so the local-name fallback canonicalizes it.
+    // A runtime value's type already carries the prefix, which resolveType does not strip.
     ['FHIR.Patient', 'FHIR.Patient'],
     ['CodeableConcept', 'FHIR.CodeableConcept'],
     ['FHIR.code', 'FHIR.code'],
     // A backbone element resolves under its full path, not its local name.
     ['Patient.contact', 'FHIR.Patient.contact'],
+    ['FHIR.Patient.contact', 'FHIR.Patient.contact'],
+    ['FHIR.SubstanceSpecification.code', 'FHIR.SubstanceSpecification.code'],
     ['System.String', 'System.String'],
     ['System.Quantity', 'System.Quantity'],
   ])('canonicalizes %s', (raw, expected) => {
     expect(canonicalFocusType(r4Model, raw)).toBe(expected)
+  })
+
+  it("resolves a runtime type in a model with a namespace other than the runtime's `FHIR`", () => {
+    const cdaModel = {
+      ...r4Model,
+      namespace: 'CDA',
+      resolveType: (name: string) => (name === 'Act' ? 'CDA.Act' : undefined),
+    }
+    expect(canonicalFocusType(cdaModel, 'FHIR.Act')).toBe('CDA.Act')
   })
 
   it.each(['Object', 'Nonesuch', 'Acme.Widget'])('leaves %s unknown, so callers stay silent', raw => {

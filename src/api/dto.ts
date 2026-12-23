@@ -14,7 +14,8 @@ import {
 import { FhirPathTypeError } from '../errors.ts'
 import { functions as builtinFunctions } from '../functions/registry.ts'
 import type { ModelProvider } from '../model/provider.ts'
-import type { R4Bases, R4Elements, R4Resources, R4TypeOf } from '../r4/generated/type-maps.ts'
+import type { R4Bases, R4Elements } from '../r4/generated/element-tables.ts'
+import type { R4Resources, R4TypeOf } from '../r4/generated/type-maps.ts'
 import type { BareContextName } from '../typed/context-maps.ts'
 import type {
   EmptyFhirpathTypeContext,
@@ -238,6 +239,14 @@ type CallerEnvTypes<Options> =
       ? EmptyFhirpathTypeContext
       : Declared
     : never
+
+/** The names a literal `callerEnv` list gives without a type, which hide the built-in variables. */
+export type ListedCallerEnv<Options> =
+  OptionField<Options, 'callerEnv'> extends readonly (infer Name extends string)[]
+    ? string extends Name
+      ? EmptyFhirpathTypeContext
+      : { [Key in Name]: unknown }
+    : EmptyFhirpathTypeContext
 
 /**
  * What a DTO's columns see: its own `env` and `vars`, the declared caller

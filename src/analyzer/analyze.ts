@@ -42,7 +42,7 @@ import {
   type ValueKind,
   valueKindOfTypeName,
 } from '../values/type-compat.ts'
-import { FHIR_PRIMITIVE_TO_SYSTEM, systemTypeOfName, typeLocalName } from '../values/typed-value.ts'
+import { systemTypeOfName, typeLocalName } from '../values/typed-value.ts'
 import {
   analyzerEnvironmentVariables,
   type AnalyzerVariable,
@@ -60,8 +60,9 @@ import {
   applyOperatorResultRule,
   applyTypeOperatorResultRule,
   hasArithmeticResult,
-  negatedTypes,
+  signedTypes,
 } from './operator-rules.ts'
+import { bodyOf, certainRecursion } from './recursion.ts'
 import { hasNestedUnboundedQuantifier } from './regex-safety.ts'
 import {
   applyResultRule,
@@ -333,7 +334,12 @@ export function analyzeSite(
     ...options,
     ...(inputType !== undefined && { inputType }),
     functions: declared,
-    ...(variables !== undefined && { variables }),
+    // A site does not say whether it is in a DTO or a view. The types a DTO
+    // gives `%resource` include the root, which is all a view gives it.
+    variables: {
+      ...(site.dto === true && inputType !== undefined && dtoResource(options?.model, inputType)),
+      ...variables,
+    },
   }
   const diagnostics = analyzeExpression(site.expression, merged).filter(
     diagnostic => site.openFunctions !== true || diagnostic.code !== 'unknown-function'
@@ -371,7 +377,8 @@ export function analyzeSite(
   }
   const columns = Object.keys(site.functions ?? {})
   return diagnostics.filter(diagnostic => {
-    if (diagnostic.code === 'unknown-variable') {
+    // For `datatype-root`, see `checkDtoExpression`.
+    if (diagnostic.code === 'unknown-variable' || diagnostic.code === 'datatype-root') {
       return false
     }
     if (diagnostic.code !== 'unknown-function') {
@@ -379,6 +386,34 @@ export function analyzeSite(
     }
     return diagnostic.name !== undefined && nearestName(diagnostic.name, columns) !== undefined
   })
+}
+
+/** The resource a canonical type's path starts with: `FHIR.Observation` for `FHIR.Observation.component`. */
+function owningResource(model: ModelProvider, type: string): string | undefined {
+  const owner = model.resolveType(type.slice(model.namespace.length + 1).split('.')[0] as string)
+  return owner !== undefined && model.isSubtypeOf(owner, `${model.namespace}.Resource`) ? owner : undefined
+}
+
+/**
+ * `%resource` in a `defineDto()` column on a backbone element: the JSON a class
+ * projects, which is the element itself or, when another class calls the
+ * column, the resource or an element around it. Any other root keeps the
+ * built-in `%resource`.
+ */
+export function dtoResource(
+  model: ModelProvider | undefined,
+  root: string | readonly string[]
+): Record<string, DeclaredVariable> {
+  const types = [root].flat().map(type => model?.resolveType(type) ?? type)
+  return model !== undefined && types.every(type => owningResource(model, type) !== undefined)
+    ? { resource: { types: [...new Set(types.flatMap(pathTypes))], single: true } }
+    : {}
+}
+
+/** Each type on a canonical type's path: `FHIR.A`, `FHIR.A.b`, and `FHIR.A.b.c` for `FHIR.A.b.c`. */
+function pathTypes(type: string): string[] {
+  const names = type.split('.')
+  return names.slice(1).map((_, index) => names.slice(0, index + 2).join('.'))
 }
 
 /** Recreate strict evaluation's vars prefix without flattening away engine/default insertion order. */
@@ -538,7 +573,10 @@ class Analyzer {
   /** Every declaration of each host-supplied name; one entry unless the name is overloaded. */
   private readonly customFunctions: ReadonlyMap<string, readonly ResolvedDeclaration[]>
   private readonly declaredVariables: ReadonlyMap<string, AnalyzerVariableState>
-  private readonly activeExpressionFunctions = new Set<string>()
+  /** The host's functions as given, which `certainRecursion` follows from body to body. */
+  private readonly functions: Readonly<Record<string, DeclaredFunction>>
+  /** The function bodies being walked, as the evaluator's set of the same name holds them. */
+  private readonly activeExpressionFunctions = new Set<ResolvedDeclaration>()
   /** Inside a called DTO column's body, where the row's DTO vars are not bound. */
   private inColumnBody = false
   /** The env the function bodies being walked lay over the host's, by bare name. */
@@ -579,8 +617,9 @@ class Analyzer {
               type => this.model?.resolveType(type) ?? type
             )
           ))
+    this.functions = options?.functions ?? {}
     this.customFunctions = new Map(
-      Object.entries(options?.functions ?? {}).map(([name, declared]) => [
+      Object.entries(this.functions).map(([name, declared]) => [
         name,
         ('overloads' in declared ? declared.overloads : [declared]).map(declaration =>
           resolvedDeclaration(declaration, this.model, this.runtime)
@@ -592,7 +631,9 @@ class Analyzer {
       types: this.root.types,
       single: this.root.single,
       ordered: this.root.ordered,
-      rawInput: true,
+      // Strict evaluation gives a root a type only for data that has it: JSON says it in
+      // `resourceType`, a declared datatype root refuses JSON, and a DTO types its subject.
+      rawInput: !this.runtime,
       ...(this.root.exactTypes !== undefined && { exactTypes: this.root.exactTypes }),
     }
     this.frames = [this.rootFocus]
@@ -625,10 +666,7 @@ class Analyzer {
     const resource = `${model.namespace}.Resource`
     if (types.every(type => model.isSubtypeOf(type, resource))) return this.rootState()
     if (name === 'rootResource') return singleState(undefined)
-    const owners = types.map(type => {
-      const owner = model.resolveType(type.slice(model.namespace.length + 1).split('.')[0] as string)
-      return owner !== undefined && model.isSubtypeOf(owner, resource) ? owner : undefined
-    })
+    const owners = types.map(type => owningResource(model, type))
     return owners.every(owner => owner !== undefined) ? singleState([...new Set(owners)]) : singleState(undefined)
   }
 
@@ -682,10 +720,11 @@ class Analyzer {
       case 'unary': {
         const operand = this.walk(node.operand, input, scope)
         this.requireKind(operand, 'Numeric', node.operand.span, `unary '${node.operator}' expects a single number`)
-        // Unary `+` returns its item; `-` builds a new System number.
-        return node.operator === '-'
-          ? { types: negatedTypes(operand.types), single: operand.single, ordered: operand.ordered }
-          : operand
+        return {
+          types: signedTypes(node.operator, operand.types),
+          single: operand.single,
+          ordered: operand.ordered,
+        }
       }
       case 'binary':
         return this.walkBinary(node, input, scope)
@@ -782,9 +821,8 @@ class Analyzer {
     }
     const exactTypes = input.exactTypes?.filter(type => rootTypeMatches(this.model, type, node.name))
     if (exactTypes !== undefined && exactTypes.length > 0) {
-      const types = input.types?.filter(type => rootTypeMatches(this.model, type, node.name))
       return {
-        types: types === undefined ? undefined : [...new Set(types)],
+        types: input.types === undefined ? undefined : this.typesNamed(input.types, node.name),
         single: input.single,
         ordered: singletonOrder(input.single, input.ordered),
         exactTypes,
@@ -799,12 +837,7 @@ class Analyzer {
         ? (this.model?.resolveType(node.name) ?? resolveSystemTypeName(node.name))
         : undefined
       if (asType !== undefined) {
-        return {
-          ...singleState([asType]),
-          ...(input.exactTypes !== undefined && {
-            exactTypes: input.exactTypes.filter(type => this.model?.isSubtypeOf(type, asType) === true),
-          }),
-        }
+        return singleState([asType])
       }
       if (input.opaqueVariable !== undefined && this.reportUnchecked) {
         this.report(
@@ -826,12 +859,9 @@ class Analyzer {
       return { ...UNKNOWN, ordered: input.ordered }
     }
     const asType = this.model?.resolveType(node.name) ?? resolveSystemTypeName(node.name)
-    // Root rule: an identifier naming the (super)type of the context is the context.
+    // Root rule: an identifier naming the type of the context, its supertype, or its subtype filters the context.
     {
-      let matchingTypes: string[] = []
-      if (asType !== undefined) {
-        matchingTypes = input.types.filter(type => rootTypeMatches(this.model, type, node.name))
-      }
+      const matchingTypes = asType === undefined ? [] : this.typesNamed(input.types, node.name)
       if (asType !== undefined && matchingTypes.length > 0) {
         // JSON input has a type only through its resourceType (values/typed-value.ts),
         // so a non-resource name never matches it and the whole path navigates to
@@ -843,11 +873,9 @@ class Analyzer {
             node.span
           )
         }
-        return {
-          ...input,
-          types: matchingTypes,
-          ...(input.exactTypes !== undefined && { exactTypes: input.exactTypes }),
-        }
+        // No exact type matches the name, so the static types answer, as after ofType().
+        const { exactTypes: _, ...rest } = input
+        return { ...rest, types: matchingTypes }
       }
     }
     const found: string[] = []
@@ -919,6 +947,23 @@ class Analyzer {
       state.targets = [...new Set(targets)]
     }
     return state
+  }
+
+  /**
+   * The input types a type name at the start of a path keeps, as the runtime
+   * filters items by type. A type the name matches stays. A supertype of the
+   * named type narrows to it, because the data may hold one, as `contained`
+   * holds a `Medication`.
+   */
+  private typesNamed(types: readonly string[], name: string): string[] {
+    const named = isTypeIdentifier(name) ? this.model?.resolveType(name) : undefined
+    const kept = types.flatMap(type => {
+      if (rootTypeMatches(this.model, type, name)) {
+        return [type]
+      }
+      return named !== undefined && this.isTypeCompatible(named, type) ? [named] : []
+    })
+    return [...new Set(kept)]
   }
 
   /**
@@ -1011,6 +1056,9 @@ class Analyzer {
       return UNKNOWN
     }
     this.checkArity(node, resolved)
+    if (custom !== undefined) {
+      this.checkRecursion(node, custom)
+    }
     const signature = registered !== undefined ? FUNCTION_SIGNATURES[node.name] : this.toSignature(custom?.signature)
     if (!signature) {
       this.walkUncheckedArguments(node, input, scope)
@@ -1042,6 +1090,29 @@ class Analyzer {
       return callResult(expressionResult, this.runtime)
     }
     return callResult(applyResultRule(signature.result, input, argStates), this.runtime)
+  }
+
+  /**
+   * Reports a call that always recurses. A call inside a body is part of the
+   * call to it, which is the one reported. Only the first declaration of a name
+   * is certain to run, because an empty focus runs it too.
+   */
+  private checkRecursion(node: AstNode & { kind: 'call' }, declaration: ResolvedDeclaration): void {
+    if (this.activeExpressionFunctions.size > 0 || declaration !== this.customFunctions.get(node.name)?.[0]) {
+      return
+    }
+    const entry = this.functions[node.name] as DeclaredFunction
+    const first = 'overloads' in entry ? (entry.overloads[0] as SingleDeclaredFunction) : entry
+    const repeated = certainRecursion(node.name, first, name => this.functions[name])
+    if (repeated !== undefined) {
+      this.report(
+        'recursive-call',
+        `Function '${repeated}' calls itself, directly or through another function`,
+        node.span,
+        'error',
+        repeated
+      )
+    }
   }
 
   /** Apply the expression-body and criteria rules in one place for signed and unsigned declarations. */
@@ -1116,18 +1187,13 @@ class Analyzer {
     reportsUnbound: boolean
   ): StaticState {
     const { name } = node
-    const expression = declaration.expression as NonNullable<ResolvedDeclaration['expression']>
     const ownVariables = declaration.ownVariables === true
-    if (this.activeExpressionFunctions.has(name)) {
+    if (this.activeExpressionFunctions.has(declaration)) {
       return UNKNOWN
     }
-    let ast = expression.ast
+    const ast = bodyOf(declaration.expression)
     if (ast === undefined) {
-      try {
-        ast = parse(expression.source)
-      } catch {
-        return UNKNOWN
-      }
+      return UNKNOWN
     }
     // A DTO column starts with no variables (`ownVariables`), so caller defineVariable()
     // bindings cannot shadow its own env or supply names it does not bind.
@@ -1140,7 +1206,7 @@ class Analyzer {
     const diagnosticCount = this.diagnostics.length
     const inColumnBody = this.inColumnBody
     this.inColumnBody = inColumnBody || ownVariables
-    this.activeExpressionFunctions.add(name)
+    this.activeExpressionFunctions.add(declaration)
     this.frames.push(input)
     try {
       return this.walk(ast, input, functionScope)
@@ -1159,7 +1225,7 @@ class Analyzer {
         }
       }
       this.frames.pop()
-      this.activeExpressionFunctions.delete(name)
+      this.activeExpressionFunctions.delete(declaration)
       this.inColumnBody = inColumnBody
       this.bodyEnv = callerEnv
     }
@@ -1696,7 +1762,7 @@ class Analyzer {
    * System value, so `ofType(System.String)` on a `code` is always empty.
    */
   private mayHoldPrimitive(candidate: string, primitive: string): boolean {
-    return candidate.startsWith('System.') && FHIR_PRIMITIVE_TO_SYSTEM[typeLocalName(primitive)] === candidate
+    return candidate.startsWith('System.') && systemTypeOfName(primitive) === candidate
   }
 
   /** Check a type-name argument; returns its canonical name, or undefined when unknown. */
@@ -2052,7 +2118,8 @@ interface ResolvedDeclaration {
   minArity?: number
   maxArity?: number
   signature?: CustomFunctionSignature
-  expression?: { source: string; ast?: AstNode }
+  /** The host's body, as text or compiled (`bodyOf`). */
+  expression?: unknown
   criteria?: boolean
   ownVariables?: boolean
   /** A DTO column's class vars, which a call does not bind, and `callerEnv` names, which its caller supplies. */
@@ -2076,12 +2143,11 @@ function resolvedDeclaration(
   }
   // An expression-defined function takes no arguments, which is how the runtime
   // calls it (`evaluateHostFunction`).
-  const expression = resolvedExpression(declared.expression)
   return {
     minArity: 0,
     maxArity: 0,
     ...(declared.signature !== undefined && { signature: declared.signature }),
-    ...(expression !== undefined && { expression }),
+    expression: declared.expression,
     ...(declared.criteria !== undefined && { criteria: declared.criteria }),
     ...(COLUMN_FUNCTIONS in declared && { ownVariables: true }),
     ...(COLUMN_NAMES in declared && { columnNames: (declared as { [COLUMN_NAMES]: ColumnNames })[COLUMN_NAMES] }),
@@ -2090,20 +2156,6 @@ function resolvedDeclaration(
         ? runtimeAnalyzerEnvironmentVariables(declared.env, declared.envTypes, model)
         : analyzerEnvironmentVariables(declared.env, declared.envTypes, model),
     }),
-  }
-}
-
-function resolvedExpression(expression: unknown): { source: string; ast?: AstNode } | undefined {
-  if (typeof expression === 'string') {
-    return { source: expression }
-  }
-  const compiled = expression as { source?: unknown; ast?: unknown } | undefined
-  if (typeof compiled?.source !== 'string') {
-    return undefined
-  }
-  return {
-    source: compiled.source,
-    ...(compiled.ast !== undefined && { ast: compiled.ast as AstNode }),
   }
 }
 

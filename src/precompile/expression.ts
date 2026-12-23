@@ -37,7 +37,7 @@ import {
   rootTypeMatches,
   type ValueKind,
 } from '../values/type-compat.ts'
-import { FHIR_PRIMITIVE_TO_SYSTEM, systemTypeOfName, typeLocalName } from '../values/typed-value.ts'
+import { systemTypeOfName, typeLocalName } from '../values/typed-value.ts'
 
 /** An expression the compiler does not translate; the message says which part and why. */
 export class Unsupported extends Error {
@@ -392,7 +392,6 @@ class Compiler {
       if (matching.length === types.length) {
         return focus
       }
-      /* v8 ignore next 3 -- the checker reports a type name that is not the root's type */
       if (matching.length > 0 || model.resolveType(node.name) !== undefined || resolveSystemTypeName(node.name)) {
         throw new Unsupported(`the type name '${node.name}' on a focus that is not always that type`, node.span)
       }
@@ -420,6 +419,9 @@ class Compiler {
     if (keys === undefined) {
       throw new Unsupported(`'${node.name}', which the model does not define on the focus`, node.span)
     }
+    if (this.storesOther(types, node.name, keys)) {
+      throw new Unsupported(`'${node.name}', which the focus types define differently`, node.span)
+    }
     return { items: this.read(focus, keys, decimal, node, node) }
   }
 
@@ -429,13 +431,10 @@ class Compiler {
    * sibling, which a JSON value does not carry.
    */
   private primitive(types: readonly string[]): string | undefined {
-    const { model } = this.unit
-    if (types.some(type => isPrimitiveType(model, type))) {
+    if (types.some(isPrimitiveType)) {
       return 'a primitive'
     }
-    return this.unit.possible(types).some(type => isPrimitiveType(model, type))
-      ? 'a value that may be a primitive'
-      : undefined
+    return this.unit.possible(types).some(isPrimitiveType) ? 'a value that may be a primitive' : undefined
   }
 
   /**
@@ -850,27 +849,29 @@ class Compiler {
     if (matching.length === 0) {
       return this.none(focus, node)
     }
-    // A static type that only some of its values match: `Resource` for
-    // `ofType(Patient)`, or `string` for `ofType(string)`, which a `code` is not.
-    const partial = types.filter(type => {
+    // `resourceType` in JSON tells a resource from any other value, except from one
+    // with an element of that name: R4's `ExampleScenario.instance`.
+    const target = model.resolveType(parts.at(-1) as string)
+    const resource = model.resolveType('Resource')
+    if (
+      target !== undefined &&
+      resource !== undefined &&
+      model.isSubtypeOf(target, resource) &&
+      matching.every(type => type === target) &&
+      candidates.every(type => model.getElement(type, 'resourceType') === undefined)
+    ) {
+      const name = JSON.stringify(typeLocalName(target))
+      return { items: `${this.unit.helper('ofResourceType')}(${this.items(focus, node)}, ${name})` }
+    }
+    // A static type that only some of its values match, such as `string` for
+    // `ofType(string)`, which a `code` is not.
+    const partial = types.some(type => {
       const own = possible([type])
       const count = own.filter(matches).length
       return count > 0 && count < own.length
     })
-    if (partial.length === 0) {
+    if (!partial) {
       throw new Unsupported(`ofType(${parts.join('.')}) after a step that mixes its types`, node.span)
-    }
-    const target = model.resolveType(parts.at(-1) as string)
-    const resource = model.resolveType('Resource')
-    if (
-      partial.length === types.length &&
-      target !== undefined &&
-      resource !== undefined &&
-      model.isSubtypeOf(target, resource) &&
-      matching.every(type => type === target)
-    ) {
-      const name = JSON.stringify(typeLocalName(target))
-      return { items: `${this.unit.helper('ofResourceType')}(${this.items(focus, node)}, ${name})` }
     }
     throw new Unsupported(`ofType(${parts.join('.')}) on a focus only the data can tell apart`, node.span)
   }
@@ -891,6 +892,9 @@ class Compiler {
     let decimal: string | undefined
     for (const type of types) {
       const element = model.getElement(type, left.name)
+      if (element === undefined && onOnePath(types)) {
+        continue
+      }
       if (element === undefined || !element.isChoice) {
         return undefined
       }
@@ -904,17 +908,40 @@ class Compiler {
       keys = found
       decimal = decimalChoiceKey(model, left.name, matching)
     }
-    if (keys === undefined) {
+    if (keys === undefined || this.storesOther(types, left.name, keys)) {
       return undefined
     }
     return keys.length === 0 ? this.none(focus, left) : { items: this.read(focus, keys, decimal, left, call) }
   }
+
+  /**
+   * Whether a type the focus may hold lacks `name` and stores another element
+   * at one of its JSON keys: Questionnaire has an `effectivePeriod`, a key of
+   * Observation's `effective`. The engine reads nothing from it, and the key would.
+   */
+  private storesOther(types: readonly string[], name: string, keys: readonly string[]): boolean {
+    const { model, possible } = this.unit
+    return possible(types).some(
+      type => model.getElement(type, name) === undefined && keys.some(key => model.getElement(type, key) !== undefined)
+    )
+  }
+}
+
+/**
+ * Whether the types are an element and what is around it, as a DTO column's
+ * `%resource` holds (`dtoResource`): `A`, `A.b`, and `A.b.c`. Each is one
+ * concrete type, so `choiceOfType` can read what only some of them have. In any
+ * other mix, a type may be one that only the data names, as `contained` holds,
+ * or have elements the model does not give, as a `System.Quantity` does.
+ */
+function onOnePath(types: readonly string[]): boolean {
+  const inner = types.reduce((longest, type) => (type.length > longest.length ? type : longest))
+  return types.every(type => type === inner || inner.startsWith(`${type}.`))
 }
 
 /** A System type or a FHIR primitive: a value with no elements to navigate in JSON. */
-function isPrimitiveType(model: ModelProvider, type: string): boolean {
-  const local = typeLocalName(type)
-  return type.startsWith('System.') || (type === `${model.namespace}.${local}` && local in FHIR_PRIMITIVE_TO_SYSTEM)
+function isPrimitiveType(type: string): boolean {
+  return systemTypeOfName(type) !== undefined
 }
 
 /** The JSON key of one type of a choice element: `value` + `Quantity`. */
