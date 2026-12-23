@@ -23,8 +23,19 @@ conflict. It never converts raw input, and a root other than a resource
 refuses JSON, in TypeScript and, with a model, at runtime: the static types read `%resource`
 from the root's path, while JSON has no owning resource.
 
+FHIR defines `%resource` as the resource that contains the node in `%context`,
+and an element is not a resource. So `%resource` and `%rootResource` throw on
+JSON without a `resourceType` at every entry point, as on an unattached typed
+value. `analyzeDto()` and a precompiled build report them in a DTO or view on an
+element, which projects such JSON; a class that needs the resource declares it
+in `callerEnv`.
+
 ## Considered options
 
+- **JSON of an element as its own `%resource`.** A DTO column on an element also
+  runs in calls from a class on the resource, so one name would have two types,
+  and each checker, the type layer, and the precompiler would need a rule for
+  the mix.
 - **fhirpath.js `{base, expression}`.** It labels raw data with a type, but it
   does not check the data or give a parent, so `%resource`, `resolve('#id')`,
   and `weight()` still need the host to supply them.

@@ -234,20 +234,15 @@ type OptionField<Options, Name extends keyof DtoOptions> = Options extends { rea
     : Exclude<Value, undefined>
   : EmptyFhirpathTypeContext
 
+/** A literal list gives its names no type, which hides the built-in variables. */
 type CallerEnvTypes<Options> =
   OptionField<Options, 'callerEnv'> extends infer Declared
-    ? Declared extends readonly string[]
-      ? EmptyFhirpathTypeContext
+    ? Declared extends readonly (infer Name extends string)[]
+      ? string extends Name
+        ? EmptyFhirpathTypeContext
+        : { [Key in Name]: unknown }
       : Declared
     : never
-
-/** The names a literal `callerEnv` list gives without a type, which hide the built-in variables. */
-export type ListedCallerEnv<Options> =
-  OptionField<Options, 'callerEnv'> extends readonly (infer Name extends string)[]
-    ? string extends Name
-      ? EmptyFhirpathTypeContext
-      : { [Key in Name]: unknown }
-    : EmptyFhirpathTypeContext
 
 /**
  * What a DTO's columns see: its own `env` and `vars`, the declared caller

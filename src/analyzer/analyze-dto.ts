@@ -15,9 +15,9 @@ import {
   columnInputTypes,
   type DeclaredFunction,
   type DeclaredVariable,
-  dtoResource,
   type EvaluationValueOption,
   type NodeStates,
+  type ProjectedAnalyzeOptions,
   type StaticState,
   withoutEvaluationValues,
 } from './analyze.ts'
@@ -173,7 +173,7 @@ export interface DtoExpression {
   /** The column, for a column's expression. */
   column?: ColumnSpec
   /** The DTO's engine context, the root the expression is checked on, and the variables bound before it. */
-  options: AnalyzeOptions
+  options: ProjectedAnalyzeOptions
 }
 
 /**
@@ -206,21 +206,16 @@ export function forEachDtoExpression(
     ...analyzerEnvironmentVariables(definition.env, undefined, context.model),
     ...analyzerVariables(undefined, definition.callerEnvTypes),
   }
-  const analyze = (member: string, expression: string, column?: ColumnSpec, root: string = definition.fhirType) => {
-    const projected = context.inputType ?? root
-    // A view only projects JSON, which is its own `%resource`.
-    const subject = { types: [projected].flat(), single: true }
-    return visit({
+  const analyze = (member: string, expression: string, column?: ColumnSpec, root: string = definition.fhirType) =>
+    visit({
       member,
       expression,
       ...(column !== undefined && { column }),
       options: {
         ...context,
         inputType: context.inputType ?? columnInputTypes(context.model, root),
+        projected: true,
         variables: {
-          ...(definition.kind === 'view'
-            ? { resource: subject, rootResource: subject }
-            : dtoResource(context.model, projected)),
           ...callerNames,
           ...context.variables,
           ...declared,
@@ -228,7 +223,6 @@ export function forEachDtoExpression(
         },
       },
     })
-  }
   for (const [name, value] of Object.entries(definition.vars ?? {})) {
     const source = typeof value === 'string' ? value : sourceOf(value)
     if (source !== undefined) {
