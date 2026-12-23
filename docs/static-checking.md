@@ -475,8 +475,9 @@ Strict evaluation refuses every error, data-independent or not.
 
 `analyzeDto()` checks one DTO against the engine it was defined on, or against
 explicit analyzer options. `analyzeEngineDtos()` checks all DTOs registered on an
-engine. Both take the DTO's `env` and `vars` from that engine, so their options
-declare caller environment names in `variables` and take no `env` or `vars`. A
+engine. Both read that engine's `env` and `vars`. Declare the names that a
+projection passes in its `env` with `variables`, and give the `vars` and `varTypes`
+it passes as they are: a row reads them, and a called column does not. A
 function in the options adds a name the engine does not have. The engine's
 function wins over one of the same name, as it does when the column runs. So do
 a value the engine's `env` binds and a declaration in its `envTypes`.

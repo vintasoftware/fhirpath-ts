@@ -1,6 +1,8 @@
 import { FhirPathTypeError } from '../errors.ts'
 import { booleanSingleton, singleton } from '../values/collection.ts'
-import type { Representation } from '../values/shared-functions.ts'
+import type { Argument, Representation } from '../values/shared-functions.ts'
+import * as shared from '../values/shared-functions.ts'
+import type { SharedName } from '../values/shared-rules.ts'
 import { SYSTEM_BOOLEAN, SYSTEM_INTEGER, SYSTEM_STRING, systemTypeOf, type TypedValue } from '../values/typed-value.ts'
 import { forEachCollecting } from './async.ts'
 import { compareValues } from './operators/comparison.ts'
@@ -30,4 +32,16 @@ export const typedItems: Representation<TypedValue> = {
   equals: itemEquals,
   distinct: distinctItems,
   forEach: forEachCollecting,
+}
+
+/** A shared function on the interpreter's items: the input or left operand, then the arguments its rule gives. */
+type SharedFunction = (as: typeof typedItems, items: TypedValue[], ...args: Argument<TypedValue>[]) => TypedValue[]
+
+/**
+ * A shared function by name. Look it up as the module loads: a key read from a
+ * module namespace is slow on every evaluation. The type is written out because
+ * comparing each generic signature with it costs every consumer's type check.
+ */
+export function sharedFunction(name: SharedName): SharedFunction {
+  return (shared as unknown as Readonly<Record<SharedName, SharedFunction>>)[name]
 }

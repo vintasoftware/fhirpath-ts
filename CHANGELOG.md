@@ -33,6 +33,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   needs the engine throws there as it does in production; `dev: false` turns
   this off. `tests: true` runs them under Vitest. See [Precompiled DTOs](docs/precompiled-dtos.md).
 
+- `analyzeDto()` and `analyzeEngineDtos()` take `vars` and `varTypes`, the vars a
+  projection passes. The class's rows read them, and a column called as a function
+  does not, so a call to a column that reads one is reported.
+
 ### Changed
 
 - Evaluation and DTO projection are faster. With the R4 model, `evaluate()`
@@ -254,6 +258,17 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   that returns values, such as `$this.combine(contained).subject.text`. The
   TypeScript inference gives `unknown[]` there, where it named the Account's
   type only.
+
+- **Breaking:** a name in an expression function's own `env` always reads that
+  value in the function's body. A caller's `vars` or `defineVariable()` of the same
+  name hid it, so the function's result could have another type than the checkers
+  and TypeScript inferred. Rename the `env` entry to read the variable.
+- **Breaking:** `analyzeExpression()`, `analyzeDto()`, and `fhirpath-check` report
+  a name that an engine's expression function reads and its caller does not bind, at
+  the call. The evaluation throws there: `Undefined environment variable`. Declare
+  the name, or pass it.
+- **Breaking:** strict evaluation reports a name that `varTypes` or `envTypes`
+  declares and nothing binds. The evaluation threw on it after the check passed.
 
 ### Fixed
 

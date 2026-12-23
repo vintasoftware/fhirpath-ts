@@ -1,23 +1,19 @@
 import { withFrame } from '../engine/context.ts'
-import { typedItems } from '../engine/typed-items.ts'
+import { sharedFunction, typedItems } from '../engine/typed-items.ts'
 import type { AstNode } from '../parser/ast.ts'
-import * as shared from '../values/shared-functions.ts'
-import { SHARED_FUNCTIONS, type SharedFunctionRule } from '../values/shared-rules.ts'
+import type { Argument } from '../values/shared-functions.ts'
+import { SHARED_FUNCTIONS, type SharedFunctionRule, type SharedName } from '../values/shared-rules.ts'
 import type { TypedValue } from '../values/typed-value.ts'
 import { registerFunction } from './registry.ts'
 
-type Argument = shared.Argument<TypedValue>
-/** Any shared function, whose arity the registry has checked. */
-type SharedFunction = (as: typeof typedItems, items: TypedValue[], ...args: Argument[]) => TypedValue[]
-
 /** Registers the functions that the interpreter shares with a precompiled build. */
 for (const [name, rule] of Object.entries<SharedFunctionRule>(SHARED_FUNCTIONS)) {
-  const run = shared[name as keyof typeof SHARED_FUNCTIONS] as SharedFunction
+  const run = sharedFunction(name as SharedName)
   registerFunction(name, {
     minArity: rule.arity[0],
     maxArity: rule.arity[1],
     evaluate: (context, input, args, evaluateNode) => {
-      const argument = (node: AstNode): Argument =>
+      const argument = (node: AstNode): Argument<TypedValue> =>
         rule.binds === undefined
           ? () => evaluateNode(node, context, input)
           : (focus, index) =>

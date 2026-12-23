@@ -7,7 +7,8 @@
 import type { BinaryOperator } from '../parser/ast.ts'
 import type * as shared from './shared-functions.ts'
 
-type SharedName = keyof typeof shared
+/** The name of a shared function. */
+export type SharedName = keyof typeof shared
 
 /** How a function reads a value. A build compiles a value only where its JSON form reads as the interpreter's item does. */
 export type Reading = 'string' | 'integer' | 'number' | 'equality' | 'text' | 'quantity'

@@ -1,9 +1,8 @@
 import type { BinaryOperator, TypeSpecifier, UnaryOperator } from '../../parser/ast.ts'
-import * as shared from '../../values/shared-functions.ts'
 import { SHARED_OPERATORS, type SharedOperator } from '../../values/shared-rules.ts'
 import type { TypedValue } from '../../values/typed-value.ts'
 import type { EvaluationContext } from '../context.ts'
-import { typedItems } from '../typed-items.ts'
+import { sharedFunction, typedItems } from '../typed-items.ts'
 import { equalityOperators } from './equality.ts'
 import { arithmeticOperators, unaryArithmeticOperators } from './math.ts'
 import { typeOperator } from './types.ts'
@@ -32,10 +31,8 @@ export const binaryOperators: Readonly<Record<Exclude<BinaryOperator, SharedOper
   ...arithmeticOperators,
 }
 
-type SharedImpl = (typeof shared)[(typeof SHARED_OPERATORS)[SharedOperator]['helper']]
-/** The shared operators' functions, looked up once: a key read from a module namespace is slow on every evaluation. */
-const sharedOperators: ReadonlyMap<string, SharedImpl> = new Map(
-  Object.entries(SHARED_OPERATORS).map(([operator, { helper }]) => [operator, shared[helper]])
+const sharedOperators: ReadonlyMap<string, ReturnType<typeof sharedFunction>> = new Map(
+  Object.entries(SHARED_OPERATORS).map(([operator, { helper }]) => [operator, sharedFunction(helper)])
 )
 
 export const unaryOperators: Readonly<Record<UnaryOperator, UnaryOperatorImpl>> = unaryArithmeticOperators
