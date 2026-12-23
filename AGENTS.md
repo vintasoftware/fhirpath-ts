@@ -108,12 +108,13 @@ whole result unknown: a type narrower than the evaluator builds gives a false
 against `evaluateTyped()`; add an operand shape there when a rule changes.
 
 A type with subtypes that lacks an element stands for the subtypes that have it,
-once another focus type has the element: `subject` on `Account | Resource` may be
-an ActivityDefinition's CodeableConcept. The analyzer reads all of them
-(`typesHolding`), and the type layer gives up (`SubtypeOnlyElement`), because
-listing subtypes would cost instantiations. The compiler reads the element under
-the JSON keys of every type the focus may hold, because each value uses a key of
-its own type, and refuses it when a key is another element of one of those types
+once another focus type has the element: `subject` on `Account | Resource` may
+be an ActivityDefinition's CodeableConcept. The analyzer reads all of them
+(`typesHolding`), with an unknown cardinality when only a subtype repeats the
+element, and the type layer gives up (`SubtypeOnlyElement`), because listing
+subtypes would cost instantiations. The compiler reads the element under the
+JSON keys of every type the focus may hold, because each value uses a key of its
+own type, and refuses it when a key is another element of one of those types
 (`storesOther`).
 
 Normalize host declaration names through `src/typed/context-maps.ts`. Per-call
@@ -274,6 +275,8 @@ hold the shared implementation rules:
   `columnInputTypes` roots a column body's analysis on them, and
   `expressionBodyInput` types a called body from the focus types dispatch
   admits, so the checker does not call an `ofType()` empty that the engine fills.
+  A supertype of the root stands for the root's kind when the focus is one item,
+  because dispatch refuses any other.
   Strict evaluation keeps a body's errors, so it reports the body on the declared
   input and uses the focus only to type the call: a `Resource` column may have a
   branch for each resource type.
@@ -346,9 +349,11 @@ is an `unknown-element` error only when the body's result is then always empty
 (`reportEmptyColumn`). A body that still gives a value, such as
 `coalesce(%resource.status, code.text)` or a criteria's `false`, is not
 reported: `unknown-element` is in `DATA_INDEPENDENT_ERROR_CODES`, so hosts and
-builds refuse the call it marks. Strict evaluation throws on every such read.
-The rest of a called body's diagnostics stay dropped, because the column's class
-reports them.
+builds refuse the call it marks. Neither is a call to a later declaration of an
+overloaded name, because an empty focus runs the first, nor a call on a focus
+that is always empty, as after `%resource.ofType(Observation)`. Strict
+evaluation throws on every such read. The rest of a called body's diagnostics
+stay dropped, because the column's class reports them.
 
 ## Recursion
 

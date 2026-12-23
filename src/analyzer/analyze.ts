@@ -899,7 +899,8 @@ class Analyzer {
       }
     }
     const found: string[] = []
-    let isCollection = false
+    // Unknown when only a subtype that the data may hold repeats the element.
+    let elementSingle: boolean | undefined = true
     // Reference targets (Reference.targetProfile) accumulate so a later
     // resolve() yields their union; one unconstrained reference makes the
     // whole set unknown.
@@ -915,7 +916,9 @@ class Analyzer {
         if (!type.startsWith('System.')) {
           this.dependencies.add(`${typeLocalName(type)}.${node.name}`)
         }
-        isCollection = isCollection || element.isCollection
+        if (element.isCollection) {
+          elementSingle = elementSingle === false || input.types.includes(type) ? false : undefined
+        }
         for (const elementType of element.types) {
           found.push(this.canonicalize(elementType))
         }
@@ -962,7 +965,7 @@ class Analyzer {
         ? singleState([asType])
         : { ...UNKNOWN, ordered: input.ordered }
     }
-    const single = singleAnd(input.single, !isCollection)
+    const single = singleAnd(input.single, elementSingle)
     const state: StaticState = {
       types: [...new Set(found)],
       single,
@@ -1235,12 +1238,17 @@ class Analyzer {
     const running =
       focus === undefined
         ? types.flatMap(type => sameKindTypes(this.model, type))
-        : // An admitted type runs as it is, and a supertype of the root may also hold the root's values.
-          focus.flatMap(type =>
-            unsatisfiedInput(this.model, types, [type]) === undefined
-              ? [type, ...types.filter(declared => this.model?.isSubtypeOf(declared, type) === true)]
-              : []
-          )
+        : // An admitted type runs as it is. A supertype of the root may hold the root's values,
+          // and does when it is the only item, because dispatch refuses any other.
+          focus.flatMap(type => {
+            if (unsatisfiedInput(this.model, types, [type]) !== undefined) {
+              return []
+            }
+            const held = types.filter(root => root !== type && this.model?.isSubtypeOf(root, type) === true)
+            return callInput.single === true && held.length > 0
+              ? held.flatMap(root => sameKindTypes(this.model, root))
+              : [type, ...held]
+          })
     return {
       types: [...new Set(running.length > 0 || focus?.length === 0 ? running : types)],
       single: callInput.single,
@@ -1302,12 +1310,15 @@ class Analyzer {
           diagnostic.message = `Custom function '${name}': ${diagnostic.message}`
         }
       } else {
-        const dropped = this.diagnostics.splice(diagnosticCount)
+        // A call on an empty focus, as `%resource.ofType(Observation).label()` may be, is empty
+        // by the caller's choice, whatever its body reads.
+        const dropped = this.diagnostics
+          .splice(diagnosticCount)
+          .filter(({ code }) => code !== 'unknown-element' || input.types?.length !== 0)
         if (reportsUnbound && ownVariables) {
           this.reportUnboundColumnName(node, declaration.columnNames, dropped)
-          // A criteria column gives `false` where its body is empty.
-          if (result.types?.length === 0 && declaration.criteria !== true && this.readsCallContext) {
-            this.reportEmptyColumn(node, dropped)
+          if (result.types?.length === 0 && this.readsCallContext) {
+            this.reportEmptyColumn(node, declaration, dropped)
           }
         } else if (reportsUnbound && !ownVariables && inColumnBody) {
           // A function a column body calls runs with the column's variables, so the column reports its reads.
@@ -1384,9 +1395,18 @@ class Analyzer {
    * Reports a call to a DTO column that is always empty, because its body reads
    * an element that the caller's `%context`, `%resource`, or `%rootResource`
    * does not have. The column's class is right to read it, because another
-   * caller's value may have it.
+   * caller's value may have it. A criteria column gives `false`, not empty, and
+   * an empty focus runs the first declaration of the name, whichever the static
+   * focus selects.
    */
-  private reportEmptyColumn(node: AstNode & { kind: 'call' }, dropped: readonly AnalyzerDiagnostic[]): void {
+  private reportEmptyColumn(
+    node: AstNode & { kind: 'call' },
+    declaration: ResolvedDeclaration,
+    dropped: readonly AnalyzerDiagnostic[]
+  ): void {
+    if (declaration.criteria === true || declaration !== this.customFunctions.get(node.name)?.[0]) {
+      return
+    }
     const missing = dropped.find(diagnostic => diagnostic.code === 'unknown-element')
     if (missing !== undefined) {
       this.report(

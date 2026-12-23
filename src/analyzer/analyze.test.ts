@@ -781,6 +781,19 @@ describe('lambda result typing', () => {
     expect(analyzeExpression('contained.subject', account).map(d => d.code)).toEqual(['subtype-element'])
   })
 
+  it('leaves the cardinality unknown when only a subtype repeats an element', () => {
+    // An Observation's `subject` is one Reference, and an Account's a list.
+    const observation = { model: r4Model, inputType: 'Observation' }
+    const expression = "$this.combine(contained).where(subject.reference.startsWith('Patient/')).id"
+    expect(analyzeExpression(expression, observation)).toEqual([])
+    const data = { resourceType: 'Observation', id: 'o1', subject: { reference: 'Patient/1' } }
+    expect(r4.evaluate(expression, data, { strict: true })).toEqual(['o1'])
+    const first = (path: string) => analyzeExpressionDetailed(`$this.combine(contained).first().${path}`, observation)
+    expect(first('subject').result.single).toBeUndefined()
+    expect(first('status').result.single).toBe(true)
+    expect(first('category').result.single).toBe(false)
+  })
+
   it('ofType() and as() select a FHIR primitive by exact type, as at run time', () => {
     const patient = { resourceType: 'Patient', gender: 'male' } as const
     for (const expression of [

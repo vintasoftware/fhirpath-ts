@@ -2545,6 +2545,63 @@ describe('%resource in a class rooted at an element', () => {
     expect(analyzeDto(Row).map(finding => [finding.member, finding.code])).toEqual([['died', 'unknown-element']])
   })
 
+  it('accepts a call after ofType() of the resource, which a class on the element leaves empty', () => {
+    const engine = new FhirPathEngine({
+      model: r4Model,
+      functions: { languageOf: { expression: '%resource.language' } },
+    })
+    class ComponentDto extends engine.defineDto('Observation.component') {
+      label = this.column('(code.text | %resource.language).first()')
+      firstLabel = this.column('%resource.ofType(Observation).component.first().label()')
+      language = this.column('%resource.ofType(Observation).languageOf()')
+    }
+    class Row extends engine.register(ComponentDto).defineView('Observation.component') {
+      firstLabel = this.column('firstLabel()')
+      language = this.column('language()')
+    }
+    expect(Row.from(component)).toEqual({ firstLabel: undefined, language: undefined })
+    expect(analyzeDto(Row)).toEqual([])
+  })
+
+  it('accepts a call to a later declaration of a name, because an empty focus runs the first', () => {
+    class NameDto extends r4.defineDto('HumanName') {
+      owner = this.column("'Patient/' + %resource.id")
+    }
+    class ConceptDto extends r4.defineDto('CodeableConcept') {
+      owner = this.column('%resource.title')
+    }
+    const observation = { resourceType: 'Observation', id: 'o1', valueQuantity: { value: 1 } } as const
+    class Row extends r4.register(NameDto, ConceptDto).defineView('Observation') {
+      owner = this.column('value.ofType(CodeableConcept).owner()')
+    }
+    expect(Row.from(observation)).toEqual({ owner: 'Patient/o1' })
+    expect(analyzeDto(Row)).toEqual([])
+    class First extends r4.register(ConceptDto, NameDto).defineView('Observation') {
+      owner = this.column('value.ofType(CodeableConcept).owner()')
+    }
+    expect(First.from(observation)).toEqual({ owner: undefined })
+    expect(analyzeDto(First).map(finding => finding.code)).toEqual(['unknown-element'])
+  })
+
+  it('reads the body of a call on one contained resource as the type the column is for', () => {
+    class MedicationDto extends r4.defineDto('Medication') {
+      codeText = this.column('code.text')
+      state = this.column('status')
+    }
+    const fp = r4.register(MedicationDto)
+    class Row extends fp.defineView('MedicationRequest') {
+      codeText = this.column('contained.first().codeText().upper()')
+    }
+    const medication = { resourceType: 'Medication', status: 'active', code: { text: 'aspirin' } }
+    const request = { resourceType: 'MedicationRequest', contained: [medication] } as const
+    expect(Row.from(request, { strict: true })).toEqual({ codeText: 'ASPIRIN' })
+    // A Medication's `status` is a code, which has no `text`.
+    class Wrong extends fp.defineView('MedicationRequest') {
+      text = this.column('contained.first().state().text')
+    }
+    expect(analyzeDto(Wrong).map(finding => finding.code)).toEqual(['unknown-element'])
+  })
+
   it('reports it for an expression function that a called column runs', () => {
     const engine = new FhirPathEngine({ model: r4Model, functions: { stateOf: { expression: '%resource.status' } } })
     class ComponentDto extends engine.defineDto('Observation.component') {
