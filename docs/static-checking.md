@@ -270,13 +270,12 @@ Source analysis avoids a diagnostic when the source does not contain enough
 information to prove an error.
 
 - A DTO column may receive `%vars` from a base class or from `project()`, so
-  source-only checks do not report unknown variables on DTO sites. The exception
-  is `%resource` and `%rootResource` in a class on an element, which have no
-  value unless the class binds them (see
-  [Element contexts](api.md#element-contexts)). They are reported when the
-  `defineDto()` or `defineView()` call has no option besides `vars`, since
-  `callerEnv`, `env`, or a `base` may bind them. `analyzeDto()` and the CLI import
-  pass know what each option binds.
+  source-only checks do not report unknown variables on DTO sites.
+- `%resource` and `%rootResource` have no value in a class on an element unless
+  the class or its engine binds them (see
+  [Element contexts](api.md#element-contexts)). The source does not show every
+  binding, so source-only checks report neither the two names nor the paths from
+  them there. `analyzeDto()` and the CLI import pass do.
 - A function declared by a DTO in another module is not visible. An unresolved
   function is reported only when its name is close to a column declared in the
   same file.

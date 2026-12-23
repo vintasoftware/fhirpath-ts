@@ -99,7 +99,7 @@ export function rootResourceOf(resource: TypedValue): TypedValue {
 /** The error of reading `%resource` or `%rootResource` where the input has no owning resource, at runtime and in the checker. */
 export function noOwningResource(name: string): string {
   return (
-    `%${name} is not available: the input has no owning resource. Pass it in 'env', which a DTO or view declares ` +
-    'with callerEnv, or type the input with toTyped(value, type, { in: resource })'
+    `%${name} is not available: the input has no owning resource. Pass it in 'env'; a DTO or view also declares it ` +
+    'in callerEnv. Outside a DTO or view, toTyped(value, type, { in: resource }) gives the input its resource'
   )
 }

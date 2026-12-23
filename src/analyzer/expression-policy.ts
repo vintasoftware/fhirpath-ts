@@ -374,8 +374,7 @@ export interface SiteContext {
    * The call binds variables the source cannot name: a computed key, a spread,
    * or a non-literal env/vars object. An unresolved `%variable` at such a site
    * may exist at runtime, so it is a coverage gap rather than an error — see
-   * `analyzeSite`. On a DTO site, the class may bind such variables
-   * (`mayBindVariables`).
+   * `analyzeSite`.
    */
   openVariables?: true
   /** Host function names the call's own `functions` option declares. */
@@ -400,8 +399,6 @@ export interface ClassHeritage {
   dtoBaseReceiver: string | undefined
   /** The fhirType that call names, when it is a string literal. */
   ownRoot: string | undefined
-  /** That call's options may bind variables (see `mayBindVariables`). */
-  openVariables: boolean
   /** The name of the class it extends, when that clause is a plain identifier. */
   baseName: string | undefined
   /** The function named by an `extends factory(...)` clause. */
@@ -423,8 +420,6 @@ export interface ClassFactory {
 /** What the source proves about a DTO class: it is one, and maybe its fhirType. */
 export interface DtoClassFact {
   root: string | undefined
-  /** The class may bind variables the source does not show (see `mayBindVariables`). */
-  openVariables: boolean
 }
 
 /** What the source proves about one class of the file. */
@@ -473,7 +468,7 @@ export function dtoClassesOf(
       }
       seen.add(`${call}()`)
       // The factory's caller chooses the fhirType, which the factory hides.
-      return factOf(builds, seen) === undefined ? undefined : { root: undefined, openVariables: true }
+      return factOf(builds, seen) === undefined ? undefined : { root: undefined }
     }
     const base = cls.baseName
     if (base === undefined || ambiguous.has(base) || seen.has(base)) {
@@ -492,18 +487,7 @@ export function dtoClassesOf(
 
 /** A class whose own clause calls an engine's `defineDto` or `defineView`. */
 function ownDtoFact(cls: ClassHeritage, bindings: SourceBindings): DtoClassFact | undefined {
-  return cls.extendsDtoBase && isDtoBaseReceiver(cls.dtoBaseReceiver, bindings)
-    ? { root: cls.ownRoot, openVariables: cls.openVariables }
-    : undefined
-}
-
-/**
- * Whether the options of a `defineDto()` or `defineView()` call may bind a
- * variable, such as `%resource`, apart from `vars`. The loaded check knows
- * which names they bind; a source check then does not judge them.
- */
-export function mayBindVariables<N>(options: N | undefined, ast: ExpressionAst<N>): boolean {
-  return options !== undefined && ast.properties(options)?.every(({ name }) => name === 'vars') !== true
+  return cls.extendsDtoBase && isDtoBaseReceiver(cls.dtoBaseReceiver, bindings) ? { root: cls.ownRoot } : undefined
 }
 
 /**
@@ -568,7 +552,7 @@ export function inputRoot(policy: CallSitePolicy, evidence: InputTypeEvidence | 
  * The context a call site's expressions carry, per its policy. The root is named
  * by one of the call's own arguments (`fhirpath(expr, 'Patient')`,
  * `fp.defineView('Condition', …)`), by the enclosing DTO class, which the walker
- * resolves (see `dtoClassesOf`) and passes as `dtoClass`, or by the type of the
+ * resolves (see `dtoClassesOf`) and passes as `classRoot`, or by the type of the
  * input argument, which only a walker with a compiler can pass as
  * `inputEvidence`. Mapping a policy to a context is a decision, so it happens
  * here rather than once per walker — the two drifted while each had its own copy.
@@ -576,7 +560,7 @@ export function inputRoot(policy: CallSitePolicy, evidence: InputTypeEvidence | 
 export function siteContext<N>(
   policy: CallSitePolicy,
   argumentAt: (index: number) => N | undefined,
-  dtoClass: DtoClassFact | undefined,
+  classRoot: string | undefined,
   ast: ExpressionAst<N>,
   variables: Readonly<Record<string, SiteVariable>> | undefined,
   inputEvidence?: InputTypeEvidence
@@ -586,14 +570,12 @@ export function siteContext<N>(
     rootArgument === undefined || policy.rootProperty === undefined
       ? rootArgument
       : finalProperty(rootArgument, policy.rootProperty, ast)
-  const declared = rootNode !== undefined ? ast.string(rootNode)?.expression : dtoClass?.root
+  const declared =
+    rootNode !== undefined ? ast.string(rootNode)?.expression : policy.rootFromClass === true ? classRoot : undefined
   const fromArgument = declared === undefined ? inputRoot(policy, inputEvidence) : undefined
   const inputType = declared ?? fromArgument
-  const openVariables =
-    policy.shape === 'dto-vars' ? mayBindVariables(argumentAt(policy.argIndex), ast) : dtoClass?.openVariables === true
   return {
     ...(policy.dto === true && { dto: true as const }),
-    ...(openVariables && { openVariables: true as const }),
     ...(inputType !== undefined && { inputType }),
     ...(fromArgument !== undefined && { inputFromArgument: true as const }),
     ...(variables !== undefined && Object.keys(variables).length > 0 && { variables }),
@@ -891,7 +873,7 @@ export interface ContextualExpressionCandidate<N> extends ExpressionCandidate<N>
 export function callExpressionCandidates<N>(
   policy: CallSitePolicy,
   argumentAt: (index: number) => N | undefined,
-  dtoClass: DtoClassFact | undefined,
+  classRoot: string | undefined,
   ast: ExpressionAst<N>,
   inputEvidence?: InputTypeEvidence
 ): ContextualExpressionCandidate<N>[] {
@@ -908,7 +890,7 @@ export function callExpressionCandidates<N>(
     ...siteContext(
       policy,
       argumentAt,
-      dtoClass,
+      classRoot,
       ast,
       {
         ...scopes?.env,

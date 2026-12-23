@@ -450,7 +450,7 @@ function ignoreTrace(): void {}
 
 /** A fresh evaluation context over the host's tables, which the caller may have kept. */
 export function contextOver(settings: ContextSettings): EvaluationContext {
-  const resources = contextResources(settings.root, settings.model)
+  const resources = contextResources(settings.root)
   const seeded = new SeededEnv(settings.root, resources.owner)
   let env = overlaid(seeded, settings.tables.env())
   if (settings.extraEnv !== undefined) {
@@ -547,19 +547,15 @@ export function hostFunctionTable(functions: Record<string, HostFunction>): Name
  * all JSON. A JSON resource is its own `%resource`. Typed input reads them from
  * its ancestry: `%resource` is the owning resource, so a Bundle entry's resource
  * and not the Bundle, and `%rootResource` is the container of a contained one.
- * A JSON element and unattached typed input have neither. Without a model,
- * nothing tells an element from a resource, so JSON input is its own resource.
- * Strict evaluation reads the same answer.
+ * JSON without a `resourceType` and unattached typed input have neither. Strict
+ * evaluation reads the same answer.
  */
-export function contextResources(
-  root: TypedValue[],
-  model: ModelProvider | undefined
-): {
+export function contextResources(root: TypedValue[]): {
   owner: { resource: TypedValue[]; rootResource: TypedValue[] } | undefined
   anchors: ReadonlySet<TypedValue>
 } {
   if (!root.some(isTypedValue)) {
-    const owned = model === undefined || root.every(item => isResourceJson(item.value))
+    const owned = root.every(item => isResourceJson(item.value))
     return { owner: owned ? { resource: root, rootResource: root } : undefined, anchors: new Set(root) }
   }
   const owners = root.map(owningResource)

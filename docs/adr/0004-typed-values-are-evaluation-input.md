@@ -24,9 +24,9 @@ refuses JSON, in TypeScript and, with a model, at runtime: the static types read
 from the root's path, while JSON has no owning resource.
 
 FHIR defines `%resource` as the resource that contains the node in `%context`,
-and an element is not a resource. So with a model, `%resource` and
-`%rootResource` throw on JSON without a `resourceType` at every entry point, as
-on an unattached typed value. The checkers report them in a DTO or view on an
+and an element is not a resource. So `%resource` and `%rootResource` throw on
+JSON without a `resourceType` at every entry point, as on an unattached typed
+value. `analyzeDto()` and a precompiled build report them in a DTO or view on an
 element, which projects such JSON; a class that needs the resource declares it
 in `callerEnv`.
 

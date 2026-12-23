@@ -566,11 +566,14 @@ export function definable(env: Readonly<Record<string, unknown[]>>, name: string
   }
 }
 
-/** `%name` from the projecting call's env. Without one, a projected resource is its own `%resource` and `%rootResource`. */
+/** `%name` from the projecting call's env. Without one, `%context` is the row's root, and so are `%resource` and `%rootResource` of a resource. */
 export function callerEnv({ e, r }: CompiledContext, name: string): readonly unknown[] {
   const value = e[name]
   if (value !== undefined) {
     return value
+  }
+  if (name === 'context') {
+    return r
   }
   if (name !== 'resource' && name !== 'rootResource') {
     throw new FhirPathTypeError(`Undefined environment variable %${name}`)

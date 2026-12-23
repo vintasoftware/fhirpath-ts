@@ -82,7 +82,7 @@ function runtimeRoot(
 ): AnalyzerRoot {
   const variable = runtimeAnalyzerVariable(root, model)
   // %resource and %rootResource are the values the evaluation binds, so their types come from the data too.
-  const { owner } = contextResources(root, model)
+  const { owner } = contextResources(root)
   const stateOf = (values: TypedValue[]) => {
     const { types, single, ordered } = runtimeAnalyzerVariable(values, model)
     return { types, single, ordered }

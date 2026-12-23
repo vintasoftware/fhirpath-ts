@@ -169,6 +169,12 @@ export interface AnalyzeOptions {
 /** The `AnalyzeOptions` fields that give evaluation values rather than declarations. */
 export type EvaluationValueOption = 'env' | 'envTypes' | 'vars' | 'varTypes'
 
+/** Internal options for an expression of a DTO or view, which projects JSON. */
+export interface ProjectedAnalyzeOptions extends AnalyzeOptions {
+  /** JSON of an element does not say which resource holds it, so `%resource` and `%rootResource` are unavailable on one. */
+  projected?: boolean
+}
+
 /** Internal strict-analysis options whose variables may retain exact runtime focus types. */
 export interface RuntimeAnalyzeOptions extends Omit<AnalyzeOptions, 'variables' | EvaluationValueOption> {
   variables?: Record<string, AnalyzerVariableState>
@@ -334,19 +340,14 @@ export function analyzeSite(
     options?.model?.resolveType(site.inputType) === undefined
       ? undefined
       : site.inputType
-  const merged: AnalyzeOptions = {
+  const merged: ProjectedAnalyzeOptions = {
     ...options,
+    projected: site.dto === true,
     ...(inputType !== undefined && {
       inputType: site.dto === true ? columnInputTypes(options?.model, inputType) : inputType,
     }),
     functions: declared,
-    variables: {
-      ...(site.dto === true &&
-        inputType !== undefined &&
-        site.openVariables !== true &&
-        projectedResource(options?.model, inputType)),
-      ...variables,
-    },
+    ...(variables !== undefined && { variables }),
   }
   const diagnostics = analyzeExpression(site.expression, merged).filter(
     diagnostic => site.openFunctions !== true || diagnostic.code !== 'unknown-function'
@@ -386,7 +387,7 @@ export function analyzeSite(
   return diagnostics.filter(diagnostic => {
     // For `datatype-root`, see `checkDtoExpression`.
     if (diagnostic.code === 'unknown-variable' || diagnostic.code === 'datatype-root') {
-      return readsNoOwner(diagnostic)
+      return false
     }
     if (diagnostic.code !== 'unknown-function') {
       return true
@@ -417,24 +418,6 @@ function owningResource(model: ModelProvider, type: string): string | undefined 
   const owner = model.resolveType(type.slice(model.namespace.length + 1).split('.')[0] as string)
   return owner !== undefined && model.isSubtypeOf(owner, `${model.namespace}.Resource`) ? owner : undefined
 }
-
-/**
- * `%resource` and `%rootResource` in a class rooted at `root`, under every
- * other declaration. A class projects JSON, and JSON of an element does not
- * say which resource holds it.
- */
-export function projectedResource(
-  model: ModelProvider | undefined,
-  root: string | readonly string[]
-): Record<string, DeclaredVariable> {
-  const types = [root].flat().flatMap(type => model?.resolveType(type) ?? [])
-  return model === undefined || types.every(type => owningResource(model, type) === type)
-    ? {}
-    : { resource: NO_OWNING_RESOURCE, rootResource: NO_OWNING_RESOURCE }
-}
-
-/** The declaration of a variable that only an owning resource gives, where the input has none. */
-const NO_OWNING_RESOURCE: DeclaredVariable = Object.freeze({})
 
 /** Whether a diagnostic reports `%resource` or `%rootResource` where the input has no owning resource. */
 function readsNoOwner({ code, name }: AnalyzerDiagnostic): boolean {
@@ -591,6 +574,7 @@ class Analyzer {
   private readonly model: ModelProvider | undefined
   private readonly root: AnalyzerRoot
   private readonly runtime: boolean
+  private readonly projected: boolean
   /** The focus `$this` reads, innermost last; the root focus is always the first. */
   private readonly frames: StaticState[]
   /** Depths of `frames` entries pushed for a sort() key, where `$index` is undefined. */
@@ -626,13 +610,14 @@ class Analyzer {
   }
 
   constructor(
-    options: AnalyzeOptions | RuntimeAnalyzeOptions | undefined,
+    options: ProjectedAnalyzeOptions | RuntimeAnalyzeOptions | undefined,
     root: AnalyzerRoot | undefined,
     observe?: NodeObserver
   ) {
     this.observe = observe
     this.model = options?.model
     this.runtime = root !== undefined
+    this.projected = options !== undefined && 'projected' in options && options.projected === true
     this.reportUnchecked = options?.reportUnchecked === true
     const inputType = options?.inputType
     // The root focus is a real collection, so its order is defined even when
@@ -694,6 +679,7 @@ class Analyzer {
     if (model === undefined || types === undefined) return this.rootState()
     const resource = `${model.namespace}.Resource`
     if (types.every(type => model.isSubtypeOf(type, resource))) return this.rootState()
+    if (this.projected && types.some(type => model.isSubtypeOf(type, `${model.namespace}.Element`))) return undefined
     if (name === 'rootResource') return singleState(undefined)
     const owners = types.map(type => owningResource(model, type))
     return owners.every(owner => owner !== undefined) ? singleState([...new Set(owners)]) : singleState(undefined)
@@ -786,9 +772,6 @@ class Analyzer {
       return defined
     }
     const declared = this.declaredVariables.get(node.name)
-    if (declared === NO_OWNING_RESOURCE) {
-      return this.unavailable(node)
-    }
     if (declared !== undefined && !(this.inColumnBody && VAR_DECLARATION in declared)) {
       return this.declaredVariableState(declared, node.name)
     }

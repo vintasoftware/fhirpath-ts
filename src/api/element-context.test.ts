@@ -311,8 +311,10 @@ describe('%resource and %rootResource of JSON input', () => {
     expect(r4.evaluate('%resource.status', item, { env: { resource: response } })).toEqual(['completed'])
   })
 
-  it('are the input on an engine without a model, which cannot tell an element from a resource', () => {
-    expect(new FhirPathEngine().evaluate('%resource.linkId', item)).toEqual([item.linkId])
+  it('follow the same rule on an engine without a model', () => {
+    const engine = new FhirPathEngine()
+    expect(engine.evaluate('%resource.status', response)).toEqual(['completed'])
+    expect(() => engine.evaluate('%resource.linkId', item)).toThrow('%resource is not available')
   })
 })
 

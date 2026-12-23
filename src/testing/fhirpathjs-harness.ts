@@ -172,7 +172,8 @@ export function matchQuirk(
 export function runCorpusTest(file: CorpusFile, test: CorpusTest, expression: string): string | undefined {
   const data = test.inputfile !== undefined ? loadResource(test.inputfile) : structuredClone(file.subject)
   const base = baseOf(test)
-  const env: { context?: unknown } & Record<string, unknown> = { ...test.variables }
+  // The upstream runner supplies `%resource` this way too.
+  const env: { context?: unknown } & Record<string, unknown> = { resource: data, ...test.variables }
   try {
     const input = base === undefined ? data : toTyped(data, base, r4Model, undefined)
     if (test.context !== undefined) {

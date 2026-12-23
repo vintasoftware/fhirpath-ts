@@ -1340,22 +1340,17 @@ describe('analyzeSite', () => {
     expect(analyzeSite({ expression: '%badge.label' }, options).map(d => d.code)).toEqual(['unknown-variable'])
   })
 
-  it('reports %resource in a DTO column rooted at an element, unless the class may bind it', () => {
+  it('does not judge %resource in a DTO column rooted at an element, which the class may bind', () => {
     // As the CLI does, which also reports a path it cannot check.
-    const codes = (inputType: string, expression: string, open = false) =>
-      analyzeSite(
-        { inputType, dto: true, expression, ...(open && { openVariables: true as const }) },
-        { ...options, reportUnchecked: true }
-      ).map(d => d.code)
+    const codes = (inputType: string, expression: string) =>
+      analyzeSite({ inputType, dto: true, expression }, { ...options, reportUnchecked: true }).map(d => d.code)
     for (const inputType of ['Patient.contact', 'HumanName', 'string']) {
-      for (const expression of ['%resource.birthDate', '%rootResource.birthDate']) {
-        expect(codes(inputType, expression)).toEqual(['unknown-variable'])
-        expect(codes(inputType, expression, true)).toEqual([])
+      // `callerEnv` may declare another resource, such as a QuestionnaireResponse with its `authored`.
+      for (const expression of ['%resource.birthDate', '%rootResource.birthDate', '%resource.authored']) {
+        expect(codes(inputType, expression)).toEqual([])
       }
     }
-    expect(codes('Patient.contact', '%resource.birthdate', true)).toEqual(['unknown-element'])
     expect(codes('Patient.contact', '%context.birthDate')).toEqual(['unknown-element'])
-    expect(codes('Patient.contact', '%tenant')).toEqual([])
     expect(codes('Patient', '%resource.birthDate')).toEqual([])
     expect(codes('Patient', '%resource.status')).toEqual(['unknown-element'])
   })

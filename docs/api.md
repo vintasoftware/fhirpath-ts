@@ -595,11 +595,13 @@ With typed input:
   [`%context` apart from the input](#context-apart-from-the-input)).
 
 A JSON resource is its own `%resource` and `%rootResource`. JSON of an element,
-such as a component or a HumanName, does not say which resource holds it, so on
-an engine with a model reading either one throws, unless `env` sets it. That
-includes a DTO or view on an element, because `from()` projects the element
-alone: `analyzeDto()`, `fhirpath-check`, the ESLint rule, and a precompiled
-build report such a read as an `unknown-variable` error. Read the element
+such as a component or a HumanName, does not say which resource holds it, so
+reading either one throws, unless `env` sets it. So does JSON of a resource
+without its `resourceType`, also under a declared root. A DTO or view on an
+element projects the element alone, so `analyzeDto()`, the import pass of
+`fhirpath-check`, and a precompiled build report such a read there as an
+`unknown-variable` error. The ESLint rule and the source pass do not (see
+[Source-only limits](static-checking.md#source-only-limits)). Read the element
 directly, as in `code.text`. A class that needs the resource declares it in
 `callerEnv`, and the projecting call passes it:
 
@@ -616,8 +618,8 @@ ComponentRow.from(component, { env: { resource: observation } })
 A registered DTO column called at an element, as in `component.reportStatus()`,
 reads the caller's `%resource`. A class on Observation gives the Observation,
 and a class on `Observation.component` declares it in its own `callerEnv`. A
-call to a column that reads an element the caller's `%resource`,
-`%rootResource`, or `%context` does not have is always empty, and it is an
+call to a column that is always empty, because the caller's `%resource`,
+`%rootResource`, or `%context` does not have an element it reads, is an
 `unknown-element` error.
 
 `toTyped()` types a JSON value the host found itself. With `{ in: resource }`

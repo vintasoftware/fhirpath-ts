@@ -565,11 +565,8 @@ export class DtoCompiler {
         throw new Unsupported(`%${name}, declared as ${declared}, a type the engine does not give a JSON value`, span)
       }
     }
-    if (isCallerEnv || name === 'resource' || name === 'rootResource') {
+    if (isCallerEnv || CALL_CONTEXT_NAMES.has(name)) {
       return { items: `${unit.helper('callerEnv')}(c, ${JSON.stringify(name)})` }
-    }
-    if (name === 'context') {
-      return { items: 'c.r' }
     }
     const constant = BUILTIN_CONSTANTS[name]
     if (constant !== undefined) {
@@ -790,6 +787,8 @@ export class DtoCompiler {
       for (const [node, states] of analyzed.states) {
         if (node.kind === 'external' && varNames.includes(node.name)) {
           use.vars.add(node.name)
+        } else if (node.kind === 'external' && Object.hasOwn(definition.columnEnv ?? {}, node.name)) {
+          // The column carries its own class's env, which its caller cannot change.
         } else if (node.kind === 'external' && CALL_CONTEXT_NAMES.has(node.name)) {
           use.subjects.add(node.name)
         } else if (node.kind === 'external' && definition.callerEnvNames.includes(node.name)) {

@@ -1883,6 +1883,39 @@ describe('%resource in a class on an element', () => {
   })
 })
 
+it('reads a declared %context from the projecting call, and without one from the row', () => {
+  const { engine, precompiled } = both(lib => {
+    class Row extends new lib.FhirPathEngine({ model: lib.r4Model }).defineView('Observation', {
+      callerEnv: { context: { type: 'Observation' } },
+    }) {
+      status = this.column('%context.status')
+    }
+    return { Row }
+  })
+  for (const { Row } of [engine, precompiled]) {
+    expect(outcome(Row, weight)).toEqual({ status: weight.status })
+    expect(outcome(Row, weight, { env: { context: { ...weight, status: 'amended' } } })).toEqual({ status: 'amended' })
+  }
+})
+
+it("compiles a call to a column whose own class's env binds %resource", () => {
+  const { engine, precompiled } = both(lib => {
+    const base = new lib.FhirPathEngine({ model: lib.r4Model, env: { rootResource: weight } })
+    class ConceptDto extends base.defineDto('CodeableConcept', { env: { resource: amy } }) {
+      owner = this.column('%resource.id')
+      state = this.column('%rootResource.status')
+    }
+    class Row extends base.register(ConceptDto).defineView('Observation.component') {
+      owner = this.column('code.owner()')
+      state = this.column('code.state()')
+    }
+    return { ConceptDto, Row }
+  })
+  for (const { Row } of [engine, precompiled]) {
+    expect(outcome(Row, { code: { text: 'Systolic' } })).toEqual({ owner: 'amy', state: weight.status })
+  }
+})
+
 it('compiles ofType() of a resource on elements joined with resources', () => {
   const { engine, precompiled } = both(lib => {
     class Row extends new lib.FhirPathEngine({ model: lib.r4Model }).defineView('Observation') {

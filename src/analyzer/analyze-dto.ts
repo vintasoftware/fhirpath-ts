@@ -17,7 +17,7 @@ import {
   type DeclaredVariable,
   type EvaluationValueOption,
   type NodeStates,
-  projectedResource,
+  type ProjectedAnalyzeOptions,
   type StaticState,
   withoutEvaluationValues,
 } from './analyze.ts'
@@ -173,7 +173,7 @@ export interface DtoExpression {
   /** The column, for a column's expression. */
   column?: ColumnSpec
   /** The DTO's engine context, the root the expression is checked on, and the variables bound before it. */
-  options: AnalyzeOptions
+  options: ProjectedAnalyzeOptions
 }
 
 /**
@@ -214,8 +214,8 @@ export function forEachDtoExpression(
       options: {
         ...context,
         inputType: context.inputType ?? columnInputTypes(context.model, root),
+        projected: true,
         variables: {
-          ...projectedResource(context.model, context.inputType ?? root),
           ...callerNames,
           ...context.variables,
           ...declared,

@@ -49,8 +49,8 @@ or not it declares a class. That runtime throws on code that needs the engine:
   on a precompiled engine
   ([What a compiled module can use](#what-a-compiled-module-can-use));
 - `from()` and `project()` throw on an option other than `env` and `onRowError`,
-  and on an `env` key `%context`, or a `%resource` or `%rootResource` that the
-  class does not declare in `callerEnv`;
+  and on an `env` key `%context`, `%resource`, or `%rootResource` that the class
+  does not declare in `callerEnv`;
 - a matched module throws when it loads if the engine of one of its classes is
   constructed outside `dtos`.
 
@@ -271,8 +271,8 @@ types. These cases differ:
 - `from()` supports `env` and `onRowError` only; passing any other evaluation
   option (such as `strict`, `now`, `trace`, `vars`, or `functions`) throws a
   `FhirPathTypeError` naming the option.
-- Passing `%context` in per-call `env` throws a `FhirPathTypeError`. So does
-  `%resource` or `%rootResource`, unless the class declares it in `callerEnv`.
+- Passing `%context`, `%resource`, or `%rootResource` in per-call `env` throws a
+  `FhirPathTypeError`, unless the class declares it in `callerEnv`.
 
 ## How it works
 

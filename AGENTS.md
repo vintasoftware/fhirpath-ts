@@ -453,8 +453,9 @@ together:
   `weight()` read the same `owningResource` and `rootResourceOf` helpers.
   A JSON resource keeps all three at the root. JSON of an element has no
   `%resource` or `%rootResource`, so reading one throws `noOwningResource`, on
-  the engine and in the precompiled `callerEnv` helper. Without a model nothing
-  tells an element from a resource, so any JSON is its own `%resource`.
+  the engine and in the precompiled `callerEnv` helper. `resourceType` alone
+  decides, with or without a model and under a declared root, which evaluation
+  does not test.
 - The declared root checks typed input (`assertDeclaredRoot`) and never
   converts JSON. A root other than a resource refuses JSON, as
   `DeclaredRootInput` does in the types, because the analyzer and the type
@@ -481,14 +482,16 @@ together:
   the runtime owner types through `AnalyzerRoot.resources`.
 - `filter()`, `project()`, `checkConstraints()`, and DTO `from()` take JSON
   only.
-- A DTO or view on an element projects such JSON, so `projectedResource`
-  declares both names unavailable there, under every other declaration, for
-  `analyzeDto`, the precompiler, and `analyzeSite`. Do not type them as the
-  element: a call from a class on the resource gives a column the resource, and
-  one name would have two types. The TypeScript types keep the owning resource's
-  type, as `ResourceVariableState` gives it, and leave the error to the checkers.
-  `analyzeSite` does not judge the two names when the class's options may bind
-  them (`mayBindVariables`, which sets `openVariables` on a DTO site).
+- A DTO or view on an element projects such JSON, so both names are unavailable
+  there (`projected`, which `resourceState` reads) unless something declares
+  them, for `analyzeDto` and the precompiler. Do not type them as the element: a
+  call from a class on the resource gives a column the resource, and one name
+  would have two types. The TypeScript types keep the owning resource's type, as
+  `ResourceVariableState` gives it, and leave the error to the checkers.
+  `analyzeSite` leaves the two names unchecked there: the source does not show
+  what the engine's `env` or a base binds, and `callerEnv` may declare a resource
+  other than the one on the root's path. Do not report them from the source: it
+  needs class facts in both walkers and still gives a false error.
 
 ## SDC scoring and the Smart Forms adapter
 
@@ -733,9 +736,10 @@ engine is in the output.
   widen this: another type may stand for resources that only the data names,
   store another element under the same JSON key, or have elements the model does
   not give, and each wider rule returned rows the engine does not.
-- `%resource` and `%rootResource` read the projecting call's `env` first, which
-  the runtime accepts only for a class that declares the name in `callerEnv`: the
-  build checked that class, and the columns it calls, against the declared type.
+- `%context`, `%resource`, and `%rootResource` read the projecting call's `env`
+  first, which the runtime accepts only for a class that declares the name in
+  `callerEnv`: the build checked that class, and the columns it calls, against
+  the declared type.
 - A date, dateTime, time, and Quantity stay their JSON values. They pass
   through, and every operation that would compare or compute with one is
   refused, because the engine does that with its own classes (precision,

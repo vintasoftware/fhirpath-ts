@@ -2373,7 +2373,11 @@ describe('%resource in a class rooted at an element', () => {
       ['status', 'unknown-variable', 'resource'],
       ['root', 'unknown-variable', 'rootResource'],
     ])
-    expect(analyzeDto(NameRow)[0]?.message).toMatch(/^%resource is not available: .* declares with callerEnv/)
+    // The option takes a type's name in either form.
+    for (const inputType of ['Observation.component', 'FHIR.Observation.component']) {
+      expect(analyzeDto(ComponentRow, { inputType }).map(f => f.code)).toEqual(['unknown-variable'])
+    }
+    expect(analyzeDto(NameRow)[0]?.message).toMatch(/^%resource is not available: .* declares it in callerEnv/)
     for (const strict of [false, true]) {
       expect(() => ComponentRow.from(component, { strict })).toThrow('%resource is not available')
       expect(() => ComponentDto.from(component, { strict })).toThrow('%resource is not available')

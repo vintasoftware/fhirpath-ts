@@ -193,16 +193,15 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   against the root type
   ([#160](https://github.com/vintasoftware/fhirpath-ts/issues/160),
   [#172](https://github.com/vintasoftware/fhirpath-ts/issues/172)).
-- **Breaking:** on an engine with a model, reading `%resource` or
-  `%rootResource` throws when the input is JSON of an element, such as a
-  component or a `HumanName`, as it already did on a typed value with no owning
-  resource. FHIR defines `%resource` as the resource that contains the node, and
+- **Breaking:** reading `%resource` or `%rootResource` throws when the input is
+  JSON without a `resourceType`, such as a component or a `HumanName`, as it
+  already did on a typed value with no owning resource. FHIR defines `%resource` as the resource that contains the node, and
   JSON of an element does not say which one that is. Both were the element
   itself, while the TypeScript types and the checker read them as the owning
   resource, so in a view on `Observation.component`, `%resource.status` was
-  typed as the Observation's status and always empty. `analyzeDto()`,
-  `fhirpath-check`, the ESLint rule, and a precompiled build now report either
-  name in a DTO or view on an element as an `unknown-variable` error. To migrate,
+  typed as the Observation's status and always empty. `analyzeDto()`, the import
+  pass of `fhirpath-check`, and a precompiled build now report either name in a
+  DTO or view on an element as an `unknown-variable` error. To migrate,
   read the element directly (`code.text` for `%resource.code.text`), or declare
   the resource with `callerEnv: { resource: { type: 'Observation' } }` and pass
   it in the call's `env: { resource }`. A DTO column that only classes on the

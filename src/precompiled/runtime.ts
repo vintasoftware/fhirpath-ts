@@ -116,8 +116,8 @@ function asCollection(value: unknown): unknown[] {
 
 /**
  * Environment variables a precompiled projection cannot replace per call: the
- * columns were compiled for the projected JSON. A class that declares
- * `resource` or `rootResource` in `callerEnv` was compiled for that value.
+ * columns were compiled for the projected JSON. A class that declares one in
+ * `callerEnv` was compiled for the declared value.
  */
 const RESERVED_CALL_ENV: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
 
@@ -130,7 +130,7 @@ function collections(env: Record<string, unknown>, callerEnv?: readonly string[]
   const out: Record<string, unknown[]> = {}
   for (const [name, value] of Object.entries(env)) {
     const bare = bareName(name)
-    if (callerEnv !== undefined && RESERVED_CALL_ENV.has(bare) && (bare === 'context' || !callerEnv.includes(bare))) {
+    if (callerEnv !== undefined && RESERVED_CALL_ENV.has(bare) && !callerEnv.includes(bare)) {
       throw new FhirPathTypeError(`The env value %${bare} cannot be overridden on a precompiled class`)
     }
     const items = asCollection(value)
