@@ -579,7 +579,15 @@ describe('equivalence (~, !~)', () => {
     const largeLeft = [...Array.from({ length: 1_000 }, () => 2), 1.6, 1.6]
     const largeRight = [...Array.from({ length: 1_000 }, () => 2.0), 1.5, 1.5]
     expect(evaluate('%a ~ %b', undefined, { env: { a: largeLeft, b: largeRight } })).toEqual([true])
-    expect(performance.now() - started).toBeLessThan(3_000)
+    // Built so that each of the last items searches past many that reach nothing new. Comparing
+    // each pair in every search took 3 seconds.
+    const of = (value: number): number[] => Array.from({ length: 200 }, () => value)
+    const crafted = {
+      a: [...of(7), ...of(1.2), ...of(1), ...of(1.2)],
+      b: [...of(7), ...of(1.2), ...of(1.2), ...of(1.4)],
+    }
+    expect(evaluate('%a ~ %b', undefined, { env: crafted })).toEqual([true])
+    expect(performance.now() - started).toBeLessThan(2_000)
   })
 })
 

@@ -437,17 +437,34 @@ export function collectionEquals(left: TypedValue[], right: TypedValue[]): boole
   return hasEmpty ? undefined : true
 }
 
+/** Up to this many items, `collectionEquivalent` remembers each pair it compared: 16 MB at most. */
+const MAX_REMEMBERED_ITEMS = 4096
+
 /**
  * Collection `~`: whether every left item can take an equivalent right item of
  * its own, in any order. `~` is not transitive (`1.2 ~ 1`, `1 ~ 1.4`), so an item
  * may have to give up the one it took: when no free right item fits, a
  * breadth-first search finds a chain of such moves that ends at a free one.
+ *
+ * The searches compare each pair once. Without that, data built for it makes them
+ * compare a number of pairs that is cubic in the items: seconds for 800 items.
  */
 export function collectionEquivalent(left: TypedValue[], right: TypedValue[]): boolean {
   if (left.length !== right.length) {
     return false
   }
-  const fits = (from: number, to: number): boolean => pairEquivalent(left[from] as TypedValue, right[to] as TypedValue)
+  const size = right.length
+  const compare = (from: number, to: number): boolean =>
+    pairEquivalent(left[from] as TypedValue, right[to] as TypedValue)
+  /** By pair: 0 before it is compared, 1 when it is not equivalent, 2 when it is. */
+  let compared: Uint8Array | undefined
+  const fits = (from: number, to: number): boolean => {
+    if (size > MAX_REMEMBERED_ITEMS) {
+      return compare(from, to)
+    }
+    compared ??= new Uint8Array(size * size)
+    return (compared[from * size + to] ||= compare(from, to) ? 2 : 1) === 2
+  }
   const free = right.map((_item, index) => index)
   /** The left item that took each right item, and the right item each left item took. */
   const takenBy = new Map<number, number>()
@@ -455,24 +472,28 @@ export function collectionEquivalent(left: TypedValue[], right: TypedValue[]): b
   for (let start = 0; start < left.length; start++) {
     /** The left item that reached each right item in this search. */
     const reachedBy = new Map<number, number>()
-    let end = free.find(to => fits(start, to))
+    let end = free.find(to => compare(start, to))
     if (end !== undefined) {
       reachedBy.set(end, start)
     }
     const queue = [start]
+    let unreached = end === undefined ? right.map((_item, index) => index) : []
     for (let head = 0; head < queue.length && end === undefined; head++) {
       const from = queue[head] as number
-      for (let to = 0; to < right.length && end === undefined; to++) {
-        if (!reachedBy.has(to) && fits(from, to)) {
-          reachedBy.set(to, from)
-          const holder = takenBy.get(to)
-          if (holder === undefined) {
-            end = to
-          } else {
-            queue.push(holder)
-          }
-        }
+      const reached = unreached.filter(to => fits(from, to))
+      if (reached.length === 0) {
+        continue
       }
+      for (const to of reached) {
+        reachedBy.set(to, from)
+        const holder = takenBy.get(to)
+        if (holder === undefined) {
+          end = to
+          break
+        }
+        queue.push(holder)
+      }
+      unreached = unreached.filter(to => !reachedBy.has(to))
     }
     if (end === undefined) {
       return false
