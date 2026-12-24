@@ -255,6 +255,10 @@ that reads its DTO's `vars`, also from the DTO's own columns and vars. The
 engine reports the variable as undefined there, or reads a value of that name
 from the caller's env.
 
+A build refuses every class of an engine that declares `vars`, because the
+engine evaluates them on each caller's root. Declare the var in the classes that
+read it.
+
 A refused column fails the build with its class, field, and the reason. What
 `fhirpath-check` reports on a class comes first, and the compiler's own refusals
 once the class has no such error:
