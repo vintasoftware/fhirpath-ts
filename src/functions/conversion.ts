@@ -1,7 +1,7 @@
 import type { EvaluationContext } from '../engine/context.ts'
 import { FhirPathTypeError } from '../errors.ts'
 import type { AstNode } from '../parser/ast.ts'
-import { singleton, wrapBoolean } from '../values/collection.ts'
+import { singleton, valuedSingleton, wrapBoolean } from '../values/collection.ts'
 import { Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
 import { LONG_MAX, LONG_MIN } from '../values/numeric.ts'
@@ -38,30 +38,33 @@ function conversionPair(
   convert: Converter,
   formatted?: { kind: 'date' | 'dateTime'; type: string }
 ): void {
-  const converter = (
+  const convertItem = (
     name: string,
+    item: TypedValue,
     context: EvaluationContext,
     input: TypedValue[],
     args: AstNode[],
     evaluateNode: NodeEvaluator
-  ): Converter => {
-    if (formatted === undefined || args.length === 0) {
-      return convert
+  ): TypedValue | undefined => {
+    if (item.value === undefined) {
+      // A primitive present only through its _field sibling has no value to convert.
+      return undefined
     }
-    const format = singleton(evaluateNode(argAt(args, 0), context, input))
+    if (formatted === undefined || args.length === 0) {
+      return convert(item)
+    }
+    const format = valuedSingleton(evaluateNode(argAt(args, 0), context, input))
     if (format === undefined) {
-      return convert
+      return convert(item)
     }
     if (systemTypeOf(format) !== SYSTEM_STRING) {
       throw new FhirPathTypeError(`${name}() expects a String format, found ${format.type}`)
     }
-    return item => {
-      if (systemTypeOf(item) !== SYSTEM_STRING) {
-        return convert(item)
-      }
-      const value = compileDateFormat(name, format.value as string, formatted.kind).read(item.value as string)
-      return value === undefined ? undefined : { type: formatted.type, value }
+    if (systemTypeOf(item) !== SYSTEM_STRING) {
+      return convert(item)
     }
+    const value = compileDateFormat(name, format.value as string, formatted.kind).read(item.value as string)
+    return value === undefined ? undefined : { type: formatted.type, value }
   }
   const maxArity = formatted === undefined ? 0 : 1
   registerFunction(`to${typeName}`, {
@@ -72,7 +75,7 @@ function conversionPair(
       if (item === undefined) {
         return []
       }
-      const converted = converter(`to${typeName}`, context, input, args, evaluateNode)(item)
+      const converted = convertItem(`to${typeName}`, item, context, input, args, evaluateNode)
       return converted === undefined ? [] : [converted]
     },
   })
@@ -84,7 +87,7 @@ function conversionPair(
       if (item === undefined) {
         return []
       }
-      return wrapBoolean(converter(`convertsTo${typeName}`, context, input, args, evaluateNode)(item) !== undefined)
+      return wrapBoolean(convertItem(`convertsTo${typeName}`, item, context, input, args, evaluateNode) !== undefined)
     },
   })
 }
@@ -335,7 +338,7 @@ function quantityConverter(item: TypedValue): TypedValue | undefined {
 }
 
 const toQuantityImpl: FhirPathFunction['evaluate'] = (context, input, args, evaluateNode) => {
-  const item = singleton(input)
+  const item = valuedSingleton(input)
   if (item === undefined) {
     return []
   }

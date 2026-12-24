@@ -76,6 +76,23 @@ The manifest contains the exact case names and evidence. Entries marked
 `runtimeOnly` dispute an expected value, not a feature. The analyzer pass still
 runs those cases, because it checks diagnostics and not values.
 
+## Specification examples
+
+`src/spec-examples.test.ts` runs the examples of the FHIRPath 3.0.0 text: every
+code block that states a result, the `toString()` table, and the truth tables of
+the Boolean operators. `test-data/spec-examples/README.md` describes the format.
+An example that states no result must parse. This engine gives another result for
+nine examples, and the test names the reason for each:
+
+| Example | Specification | This engine | Reason |
+| --- | --- | --- | --- |
+| `'42L'.toDecimal()`, and its `convertsToDecimal()` | `42`, `true` | empty, `false` | The format in the prose, `(\+\|-)?\d+(\.\d+)?`, does not match `42L`. fhirpath.js agrees |
+| `@2014-01-01T08.lowBoundary(17)`, and its `highBoundary(17)` | no offset | `+14:00`, `-12:00` | The official suites expect the offsets |
+| `60 's' + 2 minutes`, `1 'wk' + 2 days` | calendar units | UCUM units, for an equal amount | The official suites expect UCUM units (`testSystemQuantity16`, `testQuantityArithmetic27`) |
+| `1 year + 12 months` | empty | `24 months` | The official suites expect `1 year + 6 months` to be `18 months` (`testQuantityArithmetic30`). fhirpath.js agrees |
+| `1 minute - 30 's'` | `0.5 minute` | `30 's'` | The prose handles subtraction as addition, in the smaller unit. fhirpath.js agrees |
+| `5.5 div 0.7` | `7`, a Decimal | `7`, an Integer | fhirpath.js gives an Integer too. A quotient outside the range of an Integer is empty, as in `5000000000.5 div 1` |
+
 ## Recorded terminology services
 
 Tests that need a terminology service replay recorded answers, so the suite runs
@@ -101,7 +118,7 @@ The package also runs tests from
 
 | Corpus | Passing | Skipped with a reason |
 | --- | ---: | ---: |
-| fhirpath.js cases plus fhirpath-py additions | 1,737 | 274 |
+| fhirpath.js cases plus fhirpath-py additions | 1,735 | 276 |
 
 The corpus's copies of the official suites (`fhir-r4.yaml` and `fhir-r5.yaml`)
 are left out: `official.test.ts` runs those suites directly, with their modes
@@ -113,7 +130,7 @@ Other cases disabled upstream run here. The skips, by category:
   alias. `%factory` is not in
   [FHIR R4's FHIRPath page](https://hl7.org/fhir/R4/fhirpath.html); FHIR R5 adds
   it in section 2.1.9.3, "Type Factory", as a draft (maturity 0).
-- 169 are intentional differences, including four disabled upstream whose
+- 171 are intentional differences, including four disabled upstream whose
   expected result is wrong.
 
 fhirpath.js's `{ base, expression }` cases run with the input typed by
@@ -246,6 +263,16 @@ literal reading makes `0.4 'Cel' ~ 273.15 'K'` true and `273.15 'K' ~ 0.4 'Cel'`
 false. To keep `~` symmetric, this engine converts the more precise operand into
 the less precise operand's unit (breaking equal-precision ties by converting
 into the offset unit), so both directions evaluate to `false`.
+
+Two times are compared to the millisecond, the step FHIRPath 3.0.0 lets an
+implementation use. `@2020-01-01T00:00:00.1234Z = @2020-01-01T00:00:00.1231Z` is
+true, and `<` and `>` between them are false, where fhirpath.js tells them apart.
+`toString()` keeps every digit.
+
+A calendar year or month and a smaller calendar unit do not compare:
+`1 year = 365 days` is empty, because `1 year = 12 months` and `1 month = 30 days`
+would make a year 360 days too. `toQuantity()` converts between them with the
+specification's factors, as in `(1 year).toQuantity('days')`.
 
 ## Property and differential tests
 

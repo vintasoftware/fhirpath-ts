@@ -193,6 +193,13 @@ r4.filter(observations, "value.ofType(Quantity).convertsToQuantity('kg')")
 r4.first("Observation.value.ofType(Quantity).toQuantity('kg').value", weight)
 ```
 
+`*` and `/` compose units as UCUM does, so a unit that cancels disappears:
+`5 'mg/kg' * 70 'kg'` is `350 'mg'`, and `100 'mg' / 20 'mg/mL'` is `5 'mL'`.
+Different units stay apart: `2 'mg/dL' * 3 'L'` is `6 'mg.L/dL'`, which
+`toQuantity('mg')` converts. `toQuantity()` also converts between calendar
+durations and UCUM time units, a calendar year as 365 days and a UCUM year as
+365.25: `(1 year).toQuantity('d')` is `365 'd'`.
+
 A FHIR Quantity with the UCUM system and a time code reads as a calendar
 duration, as FHIR's FHIRPath page maps it: a Quantity of 2 with code `a` is
 `2 years`. Any other FHIR Quantity's unit is its `code`, else its `unit` text,

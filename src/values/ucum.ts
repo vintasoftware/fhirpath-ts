@@ -237,6 +237,9 @@ interface ResolvedUnit {
   special?: UnitAtom['special']
 }
 
+/** An operator and its term. Brackets, braces, and parentheses may hold a `.` or `/` of their own. */
+const UNIT_TERM = /(^|[./])((?:\[[^[\]]*\]|\{[^{}]*\}|\([^()]*\)|[^./])*)/g
+
 /** Every unit symbol reduced to base dimensions, and whether it takes a prefix. */
 const UNITS = new Map<string, ResolvedUnit & { prefixable: boolean }>()
 for (const [key, atom] of Object.entries(ATOMS)) {
@@ -317,24 +320,60 @@ function withoutAnnotations(unit: string): string {
   return unit.replace(/(^|[./])\{[^{}]*\}/g, '$11').replace(/\{[^{}]*\}/g, '')
 }
 
-function eachComponent(unit: string, visit: (text: string, sign: 1 | -1, soleTerm: boolean) => boolean): boolean {
-  const expression = withoutAnnotations(unit)
-  const [numerator = '', ...denominators] = expression.split('/')
-  const numeratorParts = (numerator === '' && denominators.length > 0 ? '1' : numerator).split('.')
-  const soleTerm = denominators.length === 0 && numeratorParts.length === 1
-  for (const part of numeratorParts) {
-    if (!visit(part, 1, soleTerm)) {
-      return false
+/** One term of a unit, and whether the operator before it multiplies (1) or divides (-1). */
+interface UnitTerm {
+  text: string
+  sign: 1 | -1
+}
+
+/** The terms of a unit, which UCUM reads from left to right: `mg/kg.d` is `(mg/kg).d`. */
+function unitTerms(unit: string): UnitTerm[] {
+  const complete = unit.startsWith('/') ? `1${unit}` : unit
+  return Array.from(complete.matchAll(UNIT_TERM), ([, operator, text = '']) => ({
+    text,
+    sign: operator === '/' ? -1 : 1,
+  }))
+}
+
+/** The symbol, exponent, and annotation of a term such as `cm2{skin}`. A plain number does not match. */
+const TERM_PARTS = /^(.*?[^\d+-])([+-]?\d+)?(\{[^{}]*\})?$/
+
+/**
+ * The unit of a product or a quotient: the exponents of one symbol add up, so
+ * `cm` times `cm` is `cm2` and `mg/kg` times `kg` is `mg`. Different symbols
+ * stay apart, even for one dimension: `mg/dL` times `L` is `mg.L/dL`.
+ */
+export function composeUnits(operator: '*' | '/', a: string, b: string): string {
+  if (b === '1') {
+    return a
+  }
+  if (a === '1' && operator === '*') {
+    return b
+  }
+  const powers = new Map<string, { symbol: string; annotation: string; exponent: number }>()
+  const add = (unit: string, direction: 1 | -1): void => {
+    for (const { text, sign } of unitTerms(unit)) {
+      const [, symbol = text, exponent = '1', annotation = ''] = TERM_PARTS.exec(text) ?? []
+      const power = powers.get(symbol + annotation) ?? { symbol, annotation, exponent: 0 }
+      power.exponent += direction * sign * Number(exponent)
+      powers.set(symbol + annotation, power)
     }
   }
-  for (const denominator of denominators) {
-    for (const part of denominator.split('.')) {
-      if (!visit(part, -1, false)) {
-        return false
-      }
+  add(a, 1)
+  add(b, operator === '*' ? 1 : -1)
+  powers.delete('1')
+  let numerator = ''
+  let denominator = ''
+  for (const { symbol, annotation, exponent } of powers.values()) {
+    const size = Math.abs(exponent)
+    const term = `${symbol}${size === 1 ? '' : size}${annotation}`
+    if (exponent > 0) {
+      numerator += numerator === '' ? term : `.${term}`
+    } else if (exponent < 0) {
+      denominator += `/${term}`
     }
   }
-  return true
+  return numerator + denominator || '1'
 }
 
 /**
@@ -348,16 +387,19 @@ export function canonicalizeUnit(unit: string): CanonicalUnit | undefined {
   let factor = ONE
   let offset: Decimal | undefined
   const dimensions: Record<string, number> = {}
-  const ok = eachComponent(unit, (componentText, sign, soleTerm) => {
-    const component = parseComponent(componentText)
-    const special = component?.special
+  const terms = unitTerms(withoutAnnotations(unit))
+  for (const { text, sign } of terms) {
+    const component = parseComponent(text)
+    if (!component) {
+      return undefined
+    }
+    const { special } = component
     if (special !== undefined) {
       // 'Cel' converts; 'mCel', 'Cel/s', and every non-ratio unit do not.
-      if (special.kind !== 'offset' || !soleTerm || !(componentText in ATOMS)) return false
+      if (special.kind !== 'offset' || terms.length > 1 || !(text in ATOMS)) {
+        return undefined
+      }
       offset = Decimal.fromString(special.offset) as Decimal
-    }
-    if (!component) {
-      return false
     }
     factor = sign === 1 ? multiplyRational(factor, component.factor) : divideRational(factor, component.factor)
     for (const [dimension, power] of Object.entries(component.dimensions)) {
@@ -368,26 +410,16 @@ export function canonicalizeUnit(unit: string): CanonicalUnit | undefined {
         dimensions[dimension] = next
       }
     }
-    return true
-  })
-  if (!ok) {
-    return undefined
   }
   return offset === undefined ? { factor, dimensions } : { factor, offset, dimensions }
 }
 
 /** True when a UCUM expression references any of the given atom symbols (ignoring `{...}` annotations). */
 export function usesUnitAtom(unit: string, atoms: ReadonlySet<string>): boolean {
-  let found = false
-  eachComponent(unit, componentText => {
-    const symbol = parseComponent(componentText)?.symbol
-    if (symbol !== undefined && atoms.has(symbol)) {
-      found = true
-      return false
-    }
-    return true
+  return unitTerms(withoutAnnotations(unit)).some(({ text }) => {
+    const symbol = parseComponent(text)?.symbol
+    return symbol !== undefined && atoms.has(symbol)
   })
-  return found
 }
 
 function toBaseUnreduced(value: Decimal, unit: CanonicalUnit): Rational {

@@ -89,6 +89,10 @@ const SINGULAR_CALENDAR_UNITS: Readonly<Record<string, string>> = Object.fromEnt
   CALENDAR_UNIT_ENTRIES.map(([singular, unit]) => [unit.plural, singular])
 )
 
+const CALENDAR_UNIT_BY_UCUM: ReadonlyMap<string, CalendarUnit> = new Map(
+  CALENDAR_UNIT_ENTRIES.map(([, unit]) => [unit.ucum, unit])
+)
+
 /** UCUM time codes that do not align with calendar durations in `+` / `-` (`a`, `mo`). */
 const INEXACT_UCUM_TIME: ReadonlySet<string> = new Set(
   CALENDAR_UNIT_ENTRIES.filter(([, unit]) => unit.family === 'month').map(([, unit]) => unit.ucum)
@@ -211,6 +215,7 @@ export function normalizeCalendarUnit(unit: string): string {
   return SINGULAR_CALENDAR_UNITS[unit] ?? unit
 }
 
+/** The unit of `year`/`days`/...; undefined for UCUM codes such as `wk` or `mo`. */
 function calendarUnitOf(unit: string): CalendarUnit | undefined {
   return CALENDAR_UNITS[normalizeCalendarUnit(unit)]
 }
@@ -373,69 +378,43 @@ function asUcum(quantity: QuantityValue): QuantityValue {
   return { ...quantity, unit: unit.ucum, calendar: false }
 }
 
-/** True for `year`/`days`/... — never for UCUM codes like `wk` or `mo`. */
-function isCalendarWord(unit: string): boolean {
-  return calendarUnitOf(unit) !== undefined
-}
-
 /**
- * Convert to another unit. UCUM↔UCUM converts through base dimensions; calendar
- * words convert within their family (`12 months` → `1 year`, `1 week` → `7 days`)
- * and across year/month ↔ day/time via the spec conversion table (1 year = 365 days,
- * 1 month = 30 days), and week-and-below calendar words cross into UCUM through
- * their exact twins (`1 'wk'` → `7 days`). Calendar year/month never convert
- * directly to UCUM units. Undefined when no conversion exists.
+ * Convert to another unit. UCUM to UCUM converts through base dimensions.
+ * Calendar words convert by the spec's table: within a family (`12 months` →
+ * `1 year`), or through days between the families (1 year = 365 days, 1 month
+ * = 30 days). Undefined when no conversion exists.
+ *
+ * Between a calendar word and a UCUM unit, the spec converts within the
+ * source's own system and then swaps the unit for its twin ("Time-valued unit
+ * conversions"): `182.5 days` → `0.5 years` → `0.5 'a'`, and `1 'a'` →
+ * `365.25 'd'` → `365.25 days`.
  */
 export function convertQuantity(quantity: QuantityValue, targetUnit: string): QuantityValue | undefined {
-  if (quantity.unit === targetUnit && !quantity.calendar === !isCalendarWord(targetUnit)) {
+  const targetWord = calendarUnitOf(targetUnit)
+  if (quantity.unit === targetUnit && quantity.calendar === (targetWord !== undefined)) {
     return quantity
   }
-  const targetIsCalendar = isCalendarWord(targetUnit)
-  if (quantity.calendar || targetIsCalendar) {
-    return convertCalendar(quantity, targetUnit, targetIsCalendar)
+  const sourceWord = quantity.calendar ? calendarUnitOf(quantity.unit) : undefined
+  if (sourceWord !== undefined) {
+    // A UCUM unit without a calendar twin, such as `us`, converts from seconds.
+    const target = targetWord ?? CALENDAR_UNIT_BY_UCUM.get(targetUnit) ?? (CALENDAR_UNITS['second'] as CalendarUnit)
+    const [from, to] =
+      sourceWord.family === target.family ? [sourceWord.factor, target.factor] : [sourceWord.seconds, target.seconds]
+    const value = quantity.value.multiply(from).divide(to) as Decimal
+    return targetWord === undefined
+      ? convertQuantity({ value, unit: target.ucum, calendar: false }, targetUnit)
+      : { value, unit: targetUnit, calendar: true }
   }
   const source = canonicalizeUnit(quantity.unit)
-  const target = canonicalizeUnit(targetUnit)
+  const target = canonicalizeUnit(targetWord?.ucum ?? targetUnit)
   if (!(source && target && sameDimensions(source, target))) {
     return undefined
   }
-  return { value: convertUnitValue(quantity.value, source, target), unit: targetUnit, calendar: false }
-}
-
-function convertCalendar(
-  quantity: QuantityValue,
-  targetUnit: string,
-  targetIsCalendar: boolean
-): QuantityValue | undefined {
-  const sourceUnit = quantity.calendar ? calendarUnitOf(quantity.unit) : undefined
-  const target = targetIsCalendar ? calendarUnitOf(targetUnit) : undefined
-  if (quantity.calendar && targetIsCalendar) {
-    if (!(sourceUnit && target)) {
-      /* v8 ignore next 2 -- both sides are calendar words */
-      return undefined
-    }
-    const [sourceFactor, targetFactor] =
-      sourceUnit.family === target.family ? [sourceUnit.factor, target.factor] : [sourceUnit.seconds, target.seconds]
-    const converted = quantity.value.multiply(sourceFactor).divide(targetFactor)
-    return converted === undefined ? undefined : { value: converted, unit: targetUnit, calendar: true }
+  return {
+    value: convertUnitValue(quantity.value, source, target),
+    unit: targetUnit,
+    calendar: targetWord !== undefined,
   }
-  if (quantity.calendar) {
-    // Calendar → UCUM: only week-and-below are definite; year/month stay calendar-only.
-    if (sourceUnit?.family !== 'second') {
-      return undefined
-    }
-    return convertQuantity({ value: quantity.value, unit: sourceUnit.ucum, calendar: false }, targetUnit)
-  }
-  // UCUM → calendar word: cross through seconds; year/month targets are indefinite.
-  if (target?.family !== 'second') {
-    return undefined
-  }
-  const source = canonicalizeUnit(quantity.unit)
-  const secondsPerTarget = canonicalizeUnit(target.ucum) as NonNullable<ReturnType<typeof canonicalizeUnit>>
-  if (!(source && sameDimensions(source, secondsPerTarget))) {
-    return undefined
-  }
-  return { value: convertUnitValue(quantity.value, source, secondsPerTarget), unit: targetUnit, calendar: true }
 }
 
 /**
@@ -505,20 +484,6 @@ export function alignQuantities(
     return undefined
   }
   return { left: left.value, right: right.value, unit: targetUnit, calendar: false }
-}
-
-/** Compose the result unit of quantity multiplication or division. */
-export function composeUnits(operator: '*' | '/', a: string, b: string): string {
-  if (operator === '*') {
-    if (a === '1') {
-      return b
-    }
-    return b === '1' ? a : `${a}.${b}`
-  }
-  if (a === b) {
-    return '1'
-  }
-  return b === '1' ? a : `${a}/${b}`
 }
 
 const QUANTITY_STRING = /^([+-]?\d+(?:\.\d+)?)\s*(?:'([^']+)'|([a-zA-Z]+))?$/
