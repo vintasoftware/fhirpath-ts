@@ -14,10 +14,11 @@ import { asNumeric } from '../../values/numeric.ts'
 import {
   coerceQuantityPair,
   compareQuantities,
+  type EqualityKeys,
   hasComparator,
   promoteQuantity,
   quantitiesEquivalent,
-  quantityEqualityKey,
+  quantityEqualityKeys,
 } from '../../values/quantity.ts'
 import { compareTemporal, temporalEqualityKey } from '../../values/temporal-compare.ts'
 import {
@@ -98,7 +99,7 @@ export function itemEquals(a: TypedValue, b: TypedValue): boolean {
  * by unit conversion), so a lookup index keeps every item; only deduplication
  * drops one, through `add`. Every JSON-backed item answers in O(1) amortized
  * time: Strings and Booleans by value, temporals/quantities/valueless primitives
- * through `equalityKey`, and complex objects through `jsonEqualityKey` (split
+ * through `equalityKeys`, and complex objects through `jsonEqualityKey` (split
  * across all complex items and unkeyed complex items to preserve untyped-object
  * ↔ FHIR Quantity semantics). Only non-JSON values that cannot be keyed fall
  * back to linear `itemEquals` scans.
@@ -112,14 +113,12 @@ export class EqualityIndex {
   private readonly booleans = new Set<string>()
   /** Canonical JSON keys of every keyable complex item, keyed FHIR Quantities included. */
   private readonly jsonKeys = new Set<string>()
-  /** Canonical JSON keys of keyable complex items that have no `equalityKey`. */
+  /** Canonical JSON keys of keyable complex items that have no `equalityKeys`. */
   private readonly unkeyedJsonKeys = new Set<string>()
   /** Complex items that could not produce a canonical JSON key (non-JSON values or String/Boolean-typed objects). */
   private readonly unkeyableComplex: TypedValue[] = []
   /** Valueless primitives whose `_field` children could not produce a canonical JSON key. */
   private readonly unkeyableValueless: TypedValue[] = []
-  /** Calendar years and months, which no key can stand for: every lookup compares with each. */
-  private readonly unkeyableDurations: TypedValue[] = []
 
   constructor(items: Iterable<TypedValue> = []) {
     for (const item of items) {
@@ -133,9 +132,9 @@ export class EqualityIndex {
     if (plain !== undefined) {
       return plain.has(String(item.value))
     }
-    const key = equalityKey(item)
+    const keys = equalityKeys(item)
     const complex = isComplex(item)
-    return this.find(item, key, complex, complex ? complexJsonKey(item) : undefined)
+    return this.find(item, keys, complex, complex ? complexJsonKey(item) : undefined)
   }
 
   /** Inserts the item unless an item `=` to it is present; true when inserted. */
@@ -150,13 +149,13 @@ export class EqualityIndex {
       this.items.push(item)
       return true
     }
-    const key = equalityKey(item)
+    const keys = equalityKeys(item)
     const complex = isComplex(item)
     const jKey = complex ? complexJsonKey(item) : undefined
-    if (this.find(item, key, complex, jKey)) {
+    if (this.find(item, keys, complex, jKey)) {
       return false
     }
-    this.store(item, key, complex, jKey)
+    this.store(item, keys, complex, jKey)
     return true
   }
 
@@ -168,9 +167,9 @@ export class EqualityIndex {
       this.items.push(item)
       return
     }
-    const key = equalityKey(item)
+    const keys = equalityKeys(item)
     const complex = isComplex(item)
-    this.store(item, key, complex, complex ? complexJsonKey(item) : undefined)
+    this.store(item, keys, complex, complex ? complexJsonKey(item) : undefined)
   }
 
   /** The set a String or Boolean item's value is kept in; undefined for any other item. */
@@ -182,30 +181,21 @@ export class EqualityIndex {
     return plain === undefined ? undefined : plain === SYSTEM_STRING ? this.strings : this.booleans
   }
 
-  private find(item: TypedValue, key: string | undefined, complex: boolean, jKey: string | undefined): boolean {
-    if (isUnkeyableDuration(item, key)) {
-      return this.items.some(existing => itemEquals(existing, item))
-    }
-    return (
-      this.unkeyableDurations.some(existing => itemEquals(existing, item)) || this.findKeyed(item, key, complex, jKey)
-    )
-  }
-
-  private findKeyed(item: TypedValue, key: string | undefined, complex: boolean, jKey: string | undefined): boolean {
+  private find(item: TypedValue, keys: EqualityKeys | undefined, complex: boolean, jKey: string | undefined): boolean {
     if (item.value === undefined) {
-      if (key !== undefined) {
+      if (keys !== undefined) {
         return (
-          this.keys.has(key) ||
+          this.hasKey(keys) ||
           (this.unkeyableValueless.length > 0 && this.unkeyableValueless.some(existing => itemEquals(existing, item)))
         )
       }
       return this.items.some(existing => existing.value === undefined && itemEquals(existing, item))
     }
     if (!complex) {
-      return key !== undefined && this.keys.has(key)
+      return keys !== undefined && this.hasKey(keys)
     }
-    if (key !== undefined) {
-      if (this.keys.has(key)) {
+    if (keys !== undefined) {
+      if (this.hasKey(keys)) {
         return true
       }
       if (jKey !== undefined) {
@@ -225,23 +215,31 @@ export class EqualityIndex {
     return this.items.some(existing => isComplex(existing) && itemEquals(existing, item))
   }
 
-  private store(item: TypedValue, key: string | undefined, complex: boolean, jKey: string | undefined): void {
-    if (isUnkeyableDuration(item, key)) {
-      this.unkeyableDurations.push(item)
-    } else if (item.value === undefined) {
-      if (key !== undefined) {
-        this.keys.add(key)
+  private hasKey({ matches }: EqualityKeys): boolean {
+    return matches.some(key => this.keys.has(key))
+  }
+
+  private addKeys({ own }: EqualityKeys): void {
+    for (const key of own) {
+      this.keys.add(key)
+    }
+  }
+
+  private store(item: TypedValue, keys: EqualityKeys | undefined, complex: boolean, jKey: string | undefined): void {
+    if (item.value === undefined) {
+      if (keys !== undefined) {
+        this.addKeys(keys)
       } else {
         this.unkeyableValueless.push(item)
       }
     } else {
-      if (key !== undefined) {
-        this.keys.add(key)
+      if (keys !== undefined) {
+        this.addKeys(keys)
       }
       if (complex) {
         if (jKey !== undefined) {
           this.jsonKeys.add(jKey)
-          if (key === undefined) {
+          if (keys === undefined) {
             this.unkeyedJsonKeys.add(jKey)
           }
         } else {
@@ -266,36 +264,34 @@ export function distinctItems(input: Iterable<TypedValue>): TypedValue[] {
 }
 
 /**
- * A key that decides `itemEquals` on its own: two keyed items are equal exactly
- * when their keys are the same. A number takes the key of a Quantity with unit
+ * Keys that decide `itemEquals` on their own, for two keyed items (`EqualityKeys`).
+ * Only a duration has more than one. A number takes the key of a Quantity with unit
  * '1', which it equals. A valueless FHIR primitive takes the canonical JSON key
  * of its `_field` children. Undefined for complex values other than comparator-free
  * FHIR Quantities (which `EqualityIndex` indexes via `complexJsonKey`). A String
  * or Boolean item that holds a string or boolean never reaches it: `EqualityIndex`
  * keeps those by value.
  */
-function equalityKey(item: TypedValue): string | undefined {
+function equalityKeys(item: TypedValue): EqualityKeys | undefined {
   if (item.value === undefined) {
     const key = jsonEqualityKey(item.primitiveElement ?? NO_CHILDREN)
-    return key === undefined ? undefined : `v${key}`
+    return key === undefined ? undefined : sameKey(`v${key}`)
   }
   if (item.value instanceof Temporal) {
-    return `t${temporalEqualityKey(item.value)}`
+    return sameKey(`t${temporalEqualityKey(item.value)}`)
   }
   if (hasComparator(item)) {
     return undefined
   }
   const quantity = promoteQuantity(item)
   if (quantity) {
-    const key = quantityEqualityKey(quantity)
-    return key === undefined ? undefined : `q${key}`
+    return quantityEqualityKeys(quantity)
   }
   return undefined
 }
 
-/** True for a calendar year or month, given the item's `equalityKey`. */
-function isUnkeyableDuration(item: TypedValue, key: string | undefined): boolean {
-  return key === undefined && item.value !== undefined && !hasComparator(item) && promoteQuantity(item) !== undefined
+function sameKey(key: string): EqualityKeys {
+  return { own: [key], matches: [key] }
 }
 
 /**

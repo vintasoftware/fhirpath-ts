@@ -476,9 +476,10 @@ functions, so they cannot disagree on which properties are children.
 deduplicates by it; a rule added to `jsonEquals` goes into the key too.
 
 `=` between calendar years or months and other durations is not transitive
-(`1 year` equals `12 months` and `365 days`), so `quantityEqualityKey` gives a
-year or a month no key and `EqualityIndex` compares it with every item. Do not
-give it a key.
+(`1 year` equals `12 months` and `365 days`), so one key cannot stand for a
+duration. `quantityEqualityKeys` gives it a key for each way that
+`compareQuantities` compares it; change the two together. A scan in place of the
+keys made `distinct()` of 8,000 ages take 12 seconds.
 
 Input and `env` values are built by host code, which can hold what JSON
 cannot. A property that holds `undefined` is no child, as `JSON.stringify`

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { evaluate } from '../../api/evaluate.ts'
 import { FhirPathRuntimeError, FhirPathTypeError } from '../../errors.ts'
-import { r4Model } from '../../r4/index.ts'
+import { r4, r4Model } from '../../r4/index.ts'
 import { Decimal } from '../../values/decimal.ts'
 import { jsonEqualityKey, jsonEquals } from '../../values/json-equality.ts'
 import { EqualityIndex, itemEquals } from './equality.ts'
@@ -1251,6 +1251,55 @@ describe('ages and durations recorded in any UCUM time unit', () => {
     expect(count('(12 months | 365 days | 1 year).count()')).toEqual([2])
     expect(count('(365 days | 1 | 2).intersect(1 year | 2).count()')).toEqual([2])
     expect(count('365 days in (3 months | 1 year)')).toEqual([true])
+  })
+})
+
+describe('duplicates among durations', () => {
+  it('EqualityIndex answers as = does for every pair of duration kinds', () => {
+    // Amounts that are equal under one rule and not another: 365 and 365.25 days, 12 months and 360 days.
+    const amounts: [number, string, string][] = [
+      [1, 'year', 'a'],
+      [12, 'months', 'mo'],
+      [365, 'days', 'd'],
+      [365.25, 'days', 'd'],
+      [360, 'days', 'd'],
+      [31536000, 'seconds', 's'],
+      [2, 'weeks', 'wk'],
+      [14, 'days', 'd'],
+      [250, 'milliseconds', 'ms'],
+    ]
+    const items = amounts.flatMap(([value, word, code]) => {
+      const input = {
+        resourceType: 'Condition',
+        onsetAge: { value, unit: code, system: 'http://unitsofmeasure.org', code },
+      }
+      return [`${value} ${word}`, `${value} '${code}'`, 'onset'].flatMap(expression =>
+        r4
+          .evaluateTyped(`(${expression})`, input as never)
+          .map(item => ({ item, label: `${expression} (${value} ${code})` }))
+      )
+    })
+    expect(items).toHaveLength(amounts.length * 3)
+    for (const a of items) {
+      for (const b of items) {
+        expect(new EqualityIndex([a.item]).has(b.item), `${a.label} and ${b.label}`).toBe(itemEquals(a.item, b.item))
+      }
+    }
+  })
+
+  it('finds them among 20,000 ages without comparing every pair', () => {
+    const ages = (code: string): object => ({
+      resourceType: 'Bundle',
+      entry: Array.from({ length: 20_000 }, (_, index) => ({
+        resource: {
+          resourceType: 'Condition',
+          onsetAge: { value: index + 1, unit: code, system: 'http://unitsofmeasure.org', code },
+        },
+      })),
+    })
+    const distinct = 'entry.resource.onset.distinct().count()'
+    expect(evaluate(distinct, ages('a'), { model: r4Model })).toEqual([20_000])
+    expect(evaluate(distinct, ages('mo'), { model: r4Model })).toEqual([20_000])
   })
 })
 

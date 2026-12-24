@@ -255,30 +255,57 @@ export function compareQuantities(a: QuantityValue, b: QuantityValue): -1 | 0 | 
 }
 
 /**
- * Two quantities have the same key exactly when `compareQuantities` returns 0.
- * Undefined for a calendar year or month, whose `=` is not transitive, so no key
- * can stand for it. Smaller calendar words take their UCUM twin's key, as the
- * comparison does.
+ * Text keys that decide `=`: a value equals another exactly when one of its
+ * `matches` is among the other's `own` keys.
  */
-export function quantityEqualityKey(quantity: QuantityValue): string | undefined {
-  if (quantity.calendar) {
-    const unit = calendarUnitOf(quantity.unit) as CalendarUnit
-    if (unit.family === 'month') {
-      return undefined
-    }
-    // Every calendar word below a month has an exact UCUM twin.
-    return quantityEqualityKey({ value: quantity.value, unit: unit.ucum, calendar: false })
+export interface EqualityKeys {
+  readonly own: readonly string[]
+  readonly matches: readonly string[]
+}
+
+/** How `ucumEqualityKey` starts for a unit of time. */
+const UCUM_TIME_KEY = 'Us1|'
+
+/**
+ * Keys for `compareQuantities` returning 0. One key would do if `=` were
+ * transitive, but `1 year` equals `12 months` and `365 days`, which differ. So
+ * each way that two durations compare has a key of its own:
+ *
+ * - `M`: a year or month against another, in months;
+ * - `S` and `D`: a year or month against a smaller calendar unit, in seconds;
+ * - `T` and `X`: a year or month read from a UCUM code against a UCUM time unit;
+ * - the UCUM key: every other pair. Smaller calendar units use it too, because
+ *   each equals its UCUM twin.
+ */
+export function quantityEqualityKeys(quantity: QuantityValue): EqualityKeys {
+  const ucum = ucumEqualityKey(asUcum(quantity))
+  if (!quantity.calendar) {
+    return ucum.startsWith(UCUM_TIME_KEY)
+      ? { own: [ucum, `X${ucum}`], matches: [ucum, `T${ucum}`] }
+      : { own: [ucum], matches: [ucum] }
   }
-  const canonical = canonicalizeUnit(quantity.unit)
+  const unit = calendarUnitOf(quantity.unit) as CalendarUnit
+  const seconds = decimalKey(quantity.value.multiply(unit.seconds))
+  if (unit.family === 'second') {
+    return { own: [ucum, `D${seconds}`], matches: [ucum, `S${seconds}`] }
+  }
+  const months = `M${decimalKey(quantity.value.multiply(unit.factor))}`
+  return quantity.fromUcum === true
+    ? { own: [months, `S${seconds}`, `T${ucum}`], matches: [months, `D${seconds}`, `X${ucum}`] }
+    : { own: [months, `S${seconds}`], matches: [months, `D${seconds}`] }
+}
+
+function ucumEqualityKey({ value, unit }: QuantityValue): string {
+  const canonical = canonicalizeUnit(unit)
   if (canonical === undefined) {
     // An opaque unit compares only with the same spelling.
-    return `O${quantity.unit}|${decimalKey(quantity.value)}`
+    return `O${unit}|${decimalKey(value)}`
   }
   const dimensions = Object.entries(canonical.dimensions)
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([dimension, exponent]) => `${dimension}${exponent}`)
     .join('.')
-  return `U${dimensions}|${baseEqualityKey(quantity.value, canonical)}`
+  return `U${dimensions}|${baseEqualityKey(value, canonical)}`
 }
 
 function decimalKey(value: Decimal): string {
