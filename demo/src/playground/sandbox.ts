@@ -4,18 +4,18 @@
  * captures output. The static page has no server, credentials, or external data.
  */
 
-import { FhirPathEngine } from 'fhirpath-ts'
-import { analyzeExpression } from 'fhirpath-ts/analyzer'
-import { r4, r4Model } from 'fhirpath-ts/r4'
+import * as core from 'fhirpath-ts'
+import * as analyzer from 'fhirpath-ts/analyzer'
+import * as r4 from 'fhirpath-ts/r4'
 
 import { monaco } from './monaco.ts'
 import { errorText, executeJavaScript, type OutputLine } from './runtime.ts'
 
-/** The only modules the sandbox can import: the real bundled engine and analyzer. */
+/** The only modules the sandbox can import, with every export the editor's declarations list. */
 const MODULES: Record<string, Record<string, unknown>> = {
-  'fhirpath-ts': { FhirPathEngine },
-  'fhirpath-ts/r4': { r4, r4Model },
-  'fhirpath-ts/analyzer': { analyzeExpression },
+  'fhirpath-ts': core,
+  'fhirpath-ts/r4': r4,
+  'fhirpath-ts/analyzer': analyzer,
 }
 
 export type { OutputLevel, OutputLine } from './runtime.ts'

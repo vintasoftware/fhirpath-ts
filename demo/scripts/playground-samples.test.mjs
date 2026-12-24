@@ -4,12 +4,16 @@ import test from 'node:test'
 
 import ts from 'typescript'
 
-import { analyzeExpression, analyzeSite } from '../../src/analyzer/index.ts'
-import { FhirPathEngine } from '../../src/index.ts'
-import { r4, r4Model } from '../../src/r4/index.ts'
+import * as analyzer from '../../src/analyzer/index.ts'
+import * as core from '../../src/index.ts'
+import * as r4Entry from '../../src/r4/index.ts'
 import { createSiteFinder } from '../../src/sites/index.ts'
+import { TABS } from '../src/examples.ts'
 import { executeJavaScript } from '../src/playground/runtime.ts'
 import { SAMPLES } from '../src/playground/samples.ts'
+
+const { analyzeExpression, analyzeSite } = analyzer
+const { r4, r4Model } = r4Entry
 
 const DECLARATIONS = new Map([
   [
@@ -45,9 +49,9 @@ const PROJECT_ROW_VARIABLES = {
 }
 
 const MODULES = {
-  'fhirpath-ts': { FhirPathEngine },
-  'fhirpath-ts/r4': { r4, r4Model },
-  'fhirpath-ts/analyzer': { analyzeExpression },
+  'fhirpath-ts': core,
+  'fhirpath-ts/r4': r4Entry,
+  'fhirpath-ts/analyzer': analyzer,
 }
 
 const normalize = path => path.replaceAll('\\', '/')
@@ -129,5 +133,19 @@ test('runnable editor samples type-check, analyze, and run', () => {
     const outputs = executeJavaScript(js, MODULES)
     const throws = outputs.filter(output => output.level === 'throw')
     assert.deepEqual(throws, [], `${sample.id} threw while running:\n${throws.map(output => output.text).join('\n')}`)
+  }
+})
+
+test('explorer examples show what their tab says', () => {
+  for (const tab of TABS) {
+    for (const { expr } of tab.examples) {
+      const diagnostics = analyzeExpression(expr, { model: r4Model, inputType: tab.resourceType })
+      if (tab.id === 'catch') {
+        assert.notEqual(diagnostics.length, 0, `the analyzer reports nothing for ${expr}`)
+      } else {
+        assert.deepEqual(diagnostics, [], `the analyzer reports ${expr}`)
+        assert.notEqual(r4.evaluate(expr, tab.resource).length, 0, `${expr} gives no value`)
+      }
+    }
   }
 })

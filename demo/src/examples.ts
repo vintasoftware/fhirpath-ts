@@ -58,7 +58,7 @@ export const TABS: Tab[] = [
       { expr: "Patient.name.where(use = 'official').family", note: 'Filter, then keep going.' },
       { expr: "Patient.telecom.where(system = 'phone').value", note: 'One value out of many.' },
       { expr: 'Patient.name.given.count()', note: 'Aggregate down to a single Integer.' },
-      { expr: 'Patient.birthDate', note: 'A partial-precision date, kept exact.' },
+      { expr: 'Patient.birthDate', note: 'A date, kept exact.' },
     ],
   },
   {
@@ -83,6 +83,7 @@ export const TABS: Tab[] = [
     blurb: 'Each of these is wrong. The analyzer says why before you ever run it.',
     examples: [
       { expr: 'Observation.valueQuantity', note: 'Choice-key misuse — use Observation.value instead.' },
+      { expr: 'Observation.value > 70', note: "A plain number has no unit, so 71.4 'kg' never matches it." },
       { expr: 'Observation.bodySite.given', note: 'given is not an element of CodeableConcept.' },
       {
         expr: 'Observation.identifier.value.substring(0, 4)',
