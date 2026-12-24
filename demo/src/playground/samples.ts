@@ -105,7 +105,7 @@ const rows = r4.project(patients, {
   // %rowIndex is typed, so this fallback needs no explicit result declaration:
   key: '(Patient.id | %rowIndex.toString()).first()',
   name: "(Patient.name.first().family + ' ' + Patient.name.first().given.join(' ')).trim()",
-  // as: 'Date' coerces to JS Dates; the partial birthDate becomes June 1:
+  // as: 'Date' gives JS Dates, at midnight in your timezone; the partial birthDate becomes June 1:
   born: { path: 'Patient.birthDate', as: 'Date' },
   // default fills an empty result — and types the column string, not string | undefined:
   gender: { path: 'Patient.gender', default: 'unknown' },
@@ -114,6 +114,7 @@ const rows = r4.project(patients, {
 })
 
 console.log(rows)
+console.log('born:', rows.map(row => row.born?.toLocaleDateString()))
 `,
   },
   {

@@ -128,7 +128,7 @@ function renderResults(
   resultEl.className = 'result'
   if (!results || results.length === 0) {
     resultCountEl.textContent = '0 values'
-    resultEl.innerHTML = `<p class="empty">No values. The path matched nothing in this resource.</p>`
+    resultEl.innerHTML = `<p class="empty">No values. The result is empty for this resource.</p>`
     return
   }
   resultCountEl.textContent = `${results.length} ${results.length === 1 ? 'value' : 'values'}`

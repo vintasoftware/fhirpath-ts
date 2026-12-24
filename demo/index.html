@@ -34,7 +34,7 @@
       <div class="spec-labels" aria-hidden="true">
         <span>R4 model</span>
         <span>zero deps</span>
-        <span>§11 analyzer</span>
+        <span>static analyzer</span>
       </div>
       <nav class="masthead-nav">
         <a href="https://github.com/vintasoftware/fhirpath-ts">GitHub</a>
@@ -104,10 +104,10 @@
         <h2 class="proof-title">What you just used</h2>
         <div class="proof-grid">
           <article>
-            <h3>The analyzer, spec §11</h3>
+            <h3>The analyzer</h3>
             <p>
-              Unknown elements, wrong types, singleton misuse, and equalities that can never hold —
-              flagged statically. Runs in CI two ways: the <code>fhirpath-check</code> CLI, or the
+              Unknown elements, wrong types, singleton misuse, missing units, and equalities that can
+              never hold — flagged statically. Runs in CI two ways: the <code>fhirpath-check</code> CLI, or the
               <code>fhirpath/no-invalid-expressions</code> ESLint rule.
             </p>
           </article>
@@ -180,17 +180,19 @@ given.evaluate(patient)[0].toFixed(1)   // won't compile: it's a string</pre>
           </div>
           <div class="layer-body">
             <pre class="layer-code">analyzeExpression('Observation.valueQuantity', opts)
-// Element 'valueQuantity' is not defined on FHIR.Observation
+// Element 'valueQuantity' is not defined on FHIR.Observation;
+// choice elements use their stem name
 
 analyzeExpression('Patient.name.given.substring(1)', opts)
-// substring() expects a collection with a single item as input (spec §11)</pre>
+// substring() expects a single item as input, but this is a collection
+// — narrow it to one item with first(), last(), or single()</pre>
             <p class="layer-note">
               Typos, choice-key misuse, singleton misuse, equality that can never hold — the whole
-              class TypeScript's type system can't express. The §11 analyzer reads the expression
+              class TypeScript's type system can't express. The analyzer reads the expression
               against the FHIR model and reports them without touching data. It ships two ways to run:
               <code>fhirpath-check</code>, a CLI that scans your <code>.ts</code>/<code>.js</code> files
-              for FHIRPath literals (tags, <code>compile()</code>, <code>evaluate()</code>) and exits
-              non-zero on any finding — drop it into a CI step; and
+              for FHIRPath literals (tags, <code>compile()</code>, <code>evaluate()</code>), checks
+              your exported DTO classes, and exits non-zero on an error — drop it into a CI step; and
               <code>fhirpath/no-invalid-expressions</code>, an ESLint flat-config rule that flags the
               same literals inline in your editor and fails <code>eslint</code>. This is the layer the
               playground above runs live.
@@ -210,8 +212,9 @@ analyzeExpression('Patient.name.given.substring(1)', opts)
               <code>evaluate()</code> does not run static analysis by default. A path step that finds nothing
               returns <code>[]</code>, so the typo in <code>namee</code> gives the same result as
               valid data that happens to be absent. The fhirpath-check CLI / ESLint rule above
-              catches it before this line runs. Invalid function calls, unconvertible units, and
-              cardinality violations still throw at runtime.
+              catches it before this line runs, and <code>strict: true</code> makes this call throw.
+              Invalid function calls and cardinality violations always throw. Units that do not convert
+              give <code>[]</code>, as the specification says.
             </p>
           </div>
         </article>

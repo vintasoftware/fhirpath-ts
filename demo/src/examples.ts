@@ -58,7 +58,8 @@ export const TABS: Tab[] = [
       { expr: "Patient.name.where(use = 'official').family", note: 'Filter, then keep going.' },
       { expr: "Patient.telecom.where(system = 'phone').value", note: 'One value out of many.' },
       { expr: 'Patient.name.given.count()', note: 'Aggregate down to a single Integer.' },
-      { expr: 'Patient.birthDate', note: 'A partial-precision date, kept exact.' },
+      { expr: 'Patient.birthDate', note: 'A date, kept at the precision it was written with.' },
+      { expr: 'Patient.birthDate.yearOf()', note: 'A date is not a string — read a part by name.' },
     ],
   },
   {
@@ -72,7 +73,8 @@ export const TABS: Tab[] = [
       { expr: 'Observation.value.ofType(Quantity).value', note: 'Narrow the choice, read the number.' },
       { expr: 'Observation.code.coding.display', note: 'Reach into a nested coding.' },
       { expr: '0.1 + 0.2 = 0.3', note: 'Exact decimal arithmetic — this is true here.' },
-      { expr: "Observation.value.ofType(Quantity) > 70 'kg'", note: 'Unit-aware comparison.' },
+      { expr: "Observation.value.ofType(Quantity) > 150 '[lb_av]'", note: 'Recorded in kg, compared in pounds.' },
+      { expr: 'Observation.effective.ofType(dateTime).toDate()', note: 'Drop the time, keep the day as written.' },
     ],
   },
   {
@@ -83,6 +85,7 @@ export const TABS: Tab[] = [
     blurb: 'Each of these is wrong. The analyzer says why before you ever run it.',
     examples: [
       { expr: 'Observation.valueQuantity', note: 'Choice-key misuse — use Observation.value instead.' },
+      { expr: 'Observation.value > 70', note: "A plain number has no unit, so 71.4 'kg' never matches it." },
       { expr: 'Observation.bodySite.given', note: 'given is not an element of CodeableConcept.' },
       {
         expr: 'Observation.identifier.value.substring(0, 4)',

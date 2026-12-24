@@ -58,9 +58,10 @@ The static output is written to `demo/dist`.
 
 ## Browser check before a release
 
-`npm test` compiles the samples and `npm run typecheck` checks the demo code. No
-test drives the page itself. Before a release, build the demo and check it in a
-headless browser, for example with puppeteer-core and a local Chrome:
+`npm test` compiles and runs the samples and checks the explorer's examples, and
+`npm run typecheck` checks the demo code. No test drives the page itself. Before a
+release, build the demo and check it in a headless browser, for example with
+puppeteer-core and a local Chrome:
 
 ```bash
 npm run build
