@@ -296,6 +296,14 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   that returns values, such as `$this.combine(contained).subject.text`. The
   TypeScript inference gives `unknown[]` there, where it named the Account's
   type only.
+- **Breaking (types):** TypeScript infers `unknown[]` for a path after a call to
+  a registered DTO column that holds a datatype, such as `officialName().family`
+  over `officialName = this.column("name.where(use = 'official').first()")`. It
+  inferred `string[]`. The column's TypeScript type stands for every FHIR type of
+  that form, `Element` among them, and an element that only some of those types
+  have no longer gets a type. Name the type to keep the inference:
+  `officialName().ofType(HumanName).family`. The values and the checkers are
+  unchanged, and a column that holds a primitive or a resource keeps its type.
 
 - **Breaking:** a name in an expression function's own `env` always reads that
   value in the function's body, and TypeScript and the checkers type it so. A

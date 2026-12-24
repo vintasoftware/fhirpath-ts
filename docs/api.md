@@ -1310,6 +1310,9 @@ The new engine's type includes the registered functions, so calls to them are
 typed in engine calls and in the columns of DTOs and views defined on it. A
 TypeScript `string` column may hold any FHIR type represented as a string, so its
 call result is the union of those types; `ofType(code)` keeps the value. A column
+that holds a datatype, such as a `HumanName`, also stands for every FHIR type of
+that TypeScript form, so a path after the call infers `unknown[]` until
+`ofType()` names the type: `officialName().ofType(HumanName).family`. A column
 whose value no FHIR type represents, such as a lookup-table row, keeps an
 `unknown[]` call result.
 
