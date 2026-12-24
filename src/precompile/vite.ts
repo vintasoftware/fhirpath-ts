@@ -10,13 +10,13 @@
  */
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync, realpathSync, statSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { DEFAULT_DTO_GLOB } from '../cli/dto-check.ts'
 import type { UnsupportedExpression } from './dto.ts'
-import { type FileVersion, matchedFiles, type PrecompiledModules, RUNTIME_SPECIFIER } from './modules.ts'
+import { type FileVersion, matchedFiles, type PrecompiledModules, RUNTIME_SPECIFIER, vitePath } from './modules.ts'
 
 export interface PrecompileOptions {
   /**
@@ -98,9 +98,11 @@ export interface PrecompilePlugin {
 const ENGINE_SPECIFIERS: ReadonlySet<string> = new Set(['fhirpath-ts', 'fhirpath-ts/r4'])
 
 /** Internal path to the precompiled runtime entry, resolved next to this plugin. */
-const RUNTIME_ENTRY = fileURLToPath(
-  /* v8 ignore next -- the tests run the source; `pnpm check:package` runs the built plugin */
-  new URL(import.meta.url.endsWith('.ts') ? '../precompiled/index.ts' : '../precompiled/index.js', import.meta.url)
+const RUNTIME_ENTRY = vitePath(
+  fileURLToPath(
+    /* v8 ignore next -- the tests run the source; `pnpm check:package` runs the built plugin */
+    new URL(import.meta.url.endsWith('.ts') ? '../precompiled/index.ts' : '../precompiled/index.js', import.meta.url)
+  )
 )
 
 /** A module id without the query a bundler may add. */
@@ -189,6 +191,17 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
   // only constructs the engine: a class defined on the real engine cannot take
   // compiled columns.
   let modules = new Map<string, string>()
+  let moduleNames = new Set<string>()
+  /**
+   * What the build appends to the module of this id; undefined for a module that
+   * is not compiled. It finds the file itself, because Windows spells one path in
+   * several ways, and a bundler's may not be Node's: `C:/` for `c:/`, and
+   * `RUNNER~1` for `runneradmin`. The name rules out nearly every other module.
+   */
+  const appendixOf = (id: string): string | undefined => {
+    const file = fileOf(id)
+    return moduleNames.has(basename(file)) && existsSync(file) ? modules.get(realpathSync.native(file)) : undefined
+  }
   let serving = false
   let dependencies: PrecompiledModules['dependencies'] = {}
   let serializedAliases: SerializedAlias[] = []
@@ -203,7 +216,7 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
     for (const specifier of ENGINE_SPECIFIERS) {
       const resolved = await context.resolve(specifier, from, { skipSelf: true })
       if (resolved !== null) {
-        files.add(fileOf(resolved.id))
+        files.add(vitePath(fileOf(resolved.id)))
       }
     }
     return files
@@ -228,8 +241,8 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
       }
       warn(`${message}\nEvery DTO module stays on the engine.`)
     }
-    // A bundler names a module by its real path.
-    modules = new Map(Object.entries(result.modules).map(([file, appendix]) => [realpathSync(file), appendix]))
+    modules = new Map(Object.entries(result.modules).map(([file, code]) => [realpathSync.native(file), code]))
+    moduleNames = new Set(Array.from(modules.keys(), file => basename(file)))
     dependencies = result.dependencies
     engineFiles = undefined
   }
@@ -258,7 +271,7 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
           compile(message => {
             config.logger?.warn(message)
           })
-          config.configFileDependencies?.push(...Object.keys(dependencies))
+          config.configFileDependencies?.push(...Object.keys(dependencies).map(vitePath))
         }
       },
     },
@@ -276,7 +289,7 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
             // The running server learns of the new files too: they may not compile
             // yet, and it then keeps running until one of them changes.
             const known = server.config.configFileDependencies
-            const added = files.map(file => realpathSync(file)).filter(file => !known.includes(file))
+            const added = files.map(file => vitePath(realpathSync(file))).filter(file => !known.includes(file))
             known.push(...added)
             return added.length > 0 ? server.restart() : undefined
           })
@@ -299,7 +312,7 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
       if (source === RUNTIME_SPECIFIER) {
         return RUNTIME_ENTRY
       }
-      if (importer === undefined || !modules.has(fileOf(importer)) || keepsEngine(resolveOptions)) {
+      if (importer === undefined || keepsEngine(resolveOptions) || appendixOf(importer) === undefined) {
         return null
       }
       if (!ENGINE_SPECIFIERS.has(source)) {
@@ -307,15 +320,15 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
           return null
         }
         engineFiles ??= resolvedEngineFiles(this, importer)
-        if (!(await engineFiles).has(fileOf(source))) {
+        // An alias holds the path as the config writes it, with `\` where `path.resolve()` built it on Windows.
+        if (!(await engineFiles).has(vitePath(fileOf(source)))) {
           return null
         }
       }
       return RUNTIME_ENTRY
     },
     transform(code, id, transformOptions) {
-      const file = fileOf(id)
-      const appendix = keepsEngine(transformOptions) ? undefined : modules.get(file)
+      const appendix = keepsEngine(transformOptions) ? undefined : appendixOf(id)
       if (serving && appendix !== undefined) {
         // A restart may be off, fail to compile, or merge with one that already read the files.
         const changed = Object.entries(dependencies).find(([name, version]) => !isCurrent(name, version))?.[0]

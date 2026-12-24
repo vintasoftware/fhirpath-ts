@@ -6,7 +6,7 @@ import { build, createLogger, createServer, type Plugin, type ViteDevServer } fr
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { tempDirectory } from '../testing/temp-directory.ts'
-import { precompileDtoModules } from './modules.ts'
+import { precompileDtoModules, vitePath } from './modules.ts'
 import { precompileDtos, type PrecompileOptions } from './vite.ts'
 
 const ENGINE_MODULE = [
@@ -158,7 +158,7 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     expect(interpreted.code).toContain('evaluateNode')
     expect(compiled.code).not.toContain('evaluateNode')
     expect(compiled.code).not.toContain('tokenize')
-    expect(compiled.code.length).toBeLessThan(interpreted.code.length / 15)
+    expect(compiled.code.length).toBeLessThan(interpreted.code.length / 14)
   })
 
   it('redirects engine imports that the build aliases to files', async () => {
@@ -471,7 +471,7 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
     expect(plugin.transform.call(context, 'export {}', `${file}?v=1`)?.code).toContain(
       '$fp_defineCompiled(PatientRow, '
     )
-    const expectedRuntime = resolve(import.meta.dirname, '../precompiled/index.ts')
+    const expectedRuntime = vitePath(resolve(import.meta.dirname, '../precompiled/index.ts'))
     await expect(plugin.resolveId.call(context, 'fhirpath-ts', `${file}?v=1`)).resolves.toBe(expectedRuntime)
     await expect(plugin.resolveId.call(context, 'fhirpath-ts/r4', file)).resolves.toBe(expectedRuntime)
     await expect(plugin.resolveId.call(context, 'virtual:fhirpath-ts/precompiled', file)).resolves.toBe(expectedRuntime)

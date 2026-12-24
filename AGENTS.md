@@ -865,6 +865,14 @@ engine is in the output.
   returns a temporal as its text was written: `zeroOffsets` in
   `src/values/datetime.ts` keeps a `+00:00` or `-00:00` offset out of
   `Temporal`'s public API, preserved via `rebuildTemporal`.
+- A primitive that has only its `_name` sibling is an `Absent` item
+  (`primitives` in `src/precompiled/helpers.ts`), because the engine counts it,
+  and `exists()` is true of it. A helper that reads a value reads it as empty,
+  `same` compares its children, and `plain` leaves it out of a row and of what a
+  native function receives. It says whether the element is a Boolean, since
+  any other item is true where a Boolean is expected. A row that has the element
+  does not look for the sibling, unless the element repeats: keep that lookup out
+  of the path of a value.
 - A decimal element is read as the engine reads it (`decimals` in
   `src/precompiled/helpers.ts`): the `Decimal` of the text `parseFhirJson()`
   kept, or else the JavaScript number, which equals the engine's `Decimal` of
@@ -993,6 +1001,12 @@ engine is in the output.
   makes share one, and it is not in the module's scope. Env values,
   functions, and data are read at run time through `$.e`, `$.f`, and the
   context, never written into the source.
+- The plugin finds the module of an id by the file it names (`appendixOf`), never
+  by comparing paths as text. Windows spells one path in several ways, and Vite's
+  may not be Node's: `/` for `\`, `c:` for `C:`, `RUNNER~1` for `runneradmin`. A
+  module it does not find stays on the engine, and the build says nothing. CI
+  does not run on Windows: `src/precompile/vite-windows.test.ts` runs the plugin
+  on such paths, and a change here is worth one run of `vite.test.ts` there.
 - What the runtime refuses is found by running it, never by reading source. A
   source check cannot tell which code the bundler drops or which value a name
   holds, so it fails builds that run. Do not load the compiled modules in the build
@@ -1074,6 +1088,20 @@ Each cache rests on one rule:
   `defineVariable()` call under it. A function that writes `context.variables`
   must be counted there as well. The scoping cases in
   `src/functions/functions-advanced.test.ts` pin this.
+
+## Values the specification fixes
+
+`src/spec-examples.test.ts` runs every example of the FHIRPath text. When a change
+alters one of its results, follow the text, or record what the engine gives
+(`engine`) with a `reason` that names the evidence: an official suite case, or
+prose that contradicts the example. Quantity and calendar rules in particular
+come from this table, not from the case that failed last.
+
+A primitive without a value (`_birthDate` alone) is an item whose `value` is
+undefined. A function that reads a value takes it through `valuedSingleton`, not
+`singleton`. `src/functions/absent-value.test.ts` runs every registered function
+on one, so a new function that throws or answers there fails until it is
+listed.
 
 ## Upstream test corpora and drift watch
 

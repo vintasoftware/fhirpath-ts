@@ -1,5 +1,5 @@
 import { FhirPathTypeError } from '../errors.ts'
-import { singleton } from '../values/collection.ts'
+import { singleton, valuedSingleton } from '../values/collection.ts'
 import { daysInMonth, rebuildTemporal, Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
 import { withCalendarWord } from '../values/quantity.ts'
@@ -115,7 +115,7 @@ function boundaryFunction(name: string, edge: Edge): void {
     minArity: 0,
     maxArity: 1,
     evaluate: (context, input, args, evaluateNode) => {
-      const item = singleton(input)
+      const item = valuedSingleton(input)
       if (item === undefined) {
         return []
       }
@@ -185,7 +185,7 @@ registerFunction('precision', {
   minArity: 0,
   maxArity: 0,
   evaluate: (_context, input) => {
-    const item = singleton(input)
+    const item = valuedSingleton(input)
     if (item === undefined) {
       return []
     }

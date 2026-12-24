@@ -4,7 +4,7 @@ import { wrapBoolean } from '../values/collection.ts'
 import { SYSTEM_BOOLEAN, systemTypeOf } from '../values/typed-value.ts'
 import { argAt, registerFunction } from './registry.ts'
 
-function booleanAggregate(name: string, fold: (values: boolean[]) => boolean) {
+function booleanAggregate(name: string, fold: (values: (boolean | undefined)[]) => boolean) {
   registerFunction(name, {
     minArity: 0,
     maxArity: 0,
@@ -13,17 +13,18 @@ function booleanAggregate(name: string, fold: (values: boolean[]) => boolean) {
         if (systemTypeOf(item) !== SYSTEM_BOOLEAN) {
           throw new FhirPathTypeError(`${name}() expects a collection of booleans, found ${item.type}`)
         }
-        return item.value as boolean
+        // Undefined for a primitive present only through its _field sibling: neither true nor false.
+        return item.value as boolean | undefined
       })
       return wrapBoolean(fold(values))
     },
   })
 }
 
-booleanAggregate('allTrue', values => values.every(value => value))
-booleanAggregate('anyTrue', values => values.some(value => value))
-booleanAggregate('allFalse', values => values.every(value => !value))
-booleanAggregate('anyFalse', values => values.some(value => !value))
+booleanAggregate('allTrue', values => values.every(value => value === true))
+booleanAggregate('anyTrue', values => values.some(value => value === true))
+booleanAggregate('allFalse', values => values.every(value => value === false))
+booleanAggregate('anyFalse', values => values.some(value => value === false))
 
 registerFunction('isDistinct', {
   minArity: 0,

@@ -1,9 +1,10 @@
 /**
  * What compiled DTO columns call (see `src/precompile`). A collection is an
- * array of the JSON values themselves, with two exceptions: a number whose
- * text `parseFhirJson()` kept is the interpreter's `Decimal`, and
- * `toQuantity()` gives a `SystemQuantity`. `plain()` turns both into what a
- * row holds, and a native host function receives.
+ * array of the JSON values themselves, with three exceptions: a number whose
+ * text `parseFhirJson()` kept is the interpreter's `Decimal`, `toQuantity()`
+ * gives a `SystemQuantity`, and a primitive without a value is an `Absent`.
+ * `plain()` turns them into what a row holds, and a native host function
+ * receives.
  *
  * Most functions and operators are the interpreter's own
  * (`src/values/shared-functions.ts`), which read and build these values through
@@ -32,58 +33,133 @@ type Tri = boolean | undefined
 
 // Navigation
 
-const isAbsent = (value: unknown): boolean => value === undefined || value === null
-
 /**
- * One element of each item, arrays flattened. An item writes a choice element
- * under one of several keys: `key`, or else one of `others`. `read` gives what
- * an object or an array holds at a key.
+ * A primitive without a value, present only through its `_name` sibling, which
+ * holds its `id` and extensions, such as a data-absent-reason. It counts as an
+ * item, and every helper that reads a value reads it as empty.
  */
-function navigate(
-  items: Items,
-  key: string,
-  others: readonly string[] | undefined,
-  read: (holder: object, key: string | number) => unknown
-): Items {
+export class Absent {
+  readonly children: unknown
+  /** Whether the element is a Boolean: an item of any other type is true where a Boolean is expected. */
+  readonly boolean: boolean
+
+  constructor(children: unknown, boolean: boolean) {
+    this.children = children
+    this.boolean = boolean
+  }
+}
+
+/** Reads what an object or an array holds at a key. */
+type Reader = (holder: object, key: string | number) => unknown
+
+const property: Reader = (holder, key) => (holder as Record<string | number, unknown>)[key]
+
+const isMissing = (value: unknown): value is undefined | null => value === undefined || value === null
+
+/** What an item holds under `key`, or else under one of `others`: the keys of a choice element. */
+function valueAt(item: object, key: string, others: readonly string[] | undefined, read: Reader): unknown {
+  let value = read(item, key)
+  for (let index = 0; others !== undefined && isMissing(value) && index < others.length; index++) {
+    value = read(item, others[index] as string)
+  }
+  return value
+}
+
+/** A complex element of each item, arrays flattened. */
+export function nav(items: Items, key: string, others?: readonly string[]): Items {
   const out: unknown[] = []
   for (const item of items) {
     if (typeof item !== 'object' || item === null) {
       continue
     }
-    let value = read(item, key)
-    for (let index = 0; others !== undefined && isAbsent(value) && index < others.length; index++) {
-      value = read(item, others[index] as string)
-    }
+    const value = valueAt(item, key, others, property)
     if (Array.isArray(value)) {
-      for (let index = 0; index < value.length; index++) {
-        const element = read(value, index)
-        if (!isAbsent(element)) {
+      for (const element of value) {
+        if (!isMissing(element)) {
           out.push(element)
         }
       }
-    } else if (!isAbsent(value)) {
+    } else if (!isMissing(value)) {
       out.push(value)
     }
   }
   return out
 }
 
-const property = (holder: object, key: string | number): unknown => (holder as Record<string | number, unknown>)[key]
+/** Each `_name` key, built once: a new string would be slow to look up. */
+const siblingKeys = new Map<string, string>()
 
-/** An element of each item. */
-export const nav = (items: Items, key: string, others?: readonly string[]): Items =>
-  navigate(items, key, others, property)
+function siblingKey(key: string): string {
+  let sibling = siblingKeys.get(key)
+  if (sibling === undefined) {
+    sibling = `_${key}`
+    siblingKeys.set(key, sibling)
+  }
+  return sibling
+}
+
+function readPrimitives(
+  items: Items,
+  key: string,
+  others: readonly string[] | undefined,
+  boolean: string | undefined,
+  read: Reader
+): Items {
+  const out: unknown[] = []
+  for (const item of items) {
+    if (typeof item !== 'object' || item === null) {
+      continue
+    }
+    const value = valueAt(item, key, others, read)
+    if (!isMissing(value) && !Array.isArray(value)) {
+      out.push(value)
+      continue
+    }
+    // Only an element without a value, or one that repeats, needs its sibling.
+    let name = key
+    let sibling = property(item, siblingKey(name))
+    for (let index = 0; others !== undefined && isMissing(sibling) && index < others.length; index++) {
+      name = others[index] as string
+      sibling = property(item, siblingKey(name))
+    }
+    if (isMissing(value) && isMissing(sibling)) {
+      continue
+    }
+    const values: unknown[] = isMissing(value) ? [] : value
+    const siblings: unknown[] = Array.isArray(sibling) ? sibling : isMissing(value) ? [sibling] : []
+    // The two arrays align by index, and either may be the longer one.
+    for (let index = 0; index < values.length || index < siblings.length; index++) {
+      const element = read(values, index)
+      if (!isMissing(element)) {
+        out.push(element)
+      } else if (!isMissing(siblings[index])) {
+        out.push(new Absent(siblings[index], name === boolean))
+      }
+    }
+  }
+  return out
+}
+
+/** `nav()` for an element that is, or may be, a primitive. `boolean` is the key that holds a Boolean. */
+export const primitives = (items: Items, key: string, others?: readonly string[], boolean?: string): Items =>
+  readPrimitives(items, key, others, boolean, property)
 
 /** A decimal is never negative zero in the interpreter, which holds it as a `Decimal`. */
 export const unsigned = (value: unknown): unknown => (value === 0 ? 0 : value)
 
 /**
- * `nav()` for an element that may be a decimal. The interpreter reads the value
- * under the key `decimal` with the text `parseFhirJson()` kept, and a value
+ * `primitives()` for an element that may be a decimal. The interpreter reads the
+ * value under the key `decimal` with the text `parseFhirJson()` kept, and a value
  * under any other key as it is. Only an element of one type repeats.
  */
-export const decimals = (items: Items, key: string, others?: readonly string[], decimal = key): Items =>
-  navigate(items, key, others, (holder, name) =>
+export const decimals = (
+  items: Items,
+  key: string,
+  others?: readonly string[],
+  decimal = key,
+  boolean?: string
+): Items =>
+  readPrimitives(items, key, others, boolean, (holder, name) =>
     name === decimal || typeof name === 'number' ? unsigned(jsonValue(holder, name)) : property(holder, name)
   )
 
@@ -116,18 +192,31 @@ export class SystemQuantity {
   }
 }
 
+/** An item as a row holds it; undefined for a primitive without a value. */
 function plainItem(item: unknown): unknown {
+  if (typeof item !== 'object') {
+    return item
+  }
   if (item instanceof Decimal) {
     return item.toNumber()
   }
-  return item instanceof SystemQuantity ? { value: item.value.toNumber(), unit: item.unit } : item
+  if (item instanceof SystemQuantity) {
+    return { value: item.value.toNumber(), unit: item.unit }
+  }
+  return item instanceof Absent ? undefined : item
 }
 
-/** The items as a row holds them and a native host function receives them, in an array of their own. */
-export const plain = (items: Items): unknown[] => items.map(plainItem)
+/**
+ * The items as a row holds them and a native host function receives them, in an
+ * array of their own. A primitive without a value gives none.
+ */
+export function plain(items: Items): unknown[] {
+  const values = items.map(plainItem)
+  return values.includes(undefined) ? values.filter(value => value !== undefined) : values
+}
 
 export function collection(value: unknown): unknown[] {
-  if (isAbsent(value)) {
+  if (isMissing(value)) {
     return []
   }
   return Array.isArray(value) ? value.flatMap(collection) : [value]
@@ -160,7 +249,10 @@ export function singleton(items: Items): unknown {
 /** The one item as a Boolean: any item that is not one is true. */
 function truth(items: Items): Tri {
   const value = singleton(items)
-  return value === undefined || typeof value === 'boolean' ? value : true
+  if (value === undefined || typeof value === 'boolean') {
+    return value
+  }
+  return value instanceof Absent && value.boolean ? undefined : true
 }
 
 /** The one Boolean of a criteria column: false when the result is empty. */
@@ -185,7 +277,14 @@ function compareDecimals(a: unknown, b: unknown): number | undefined {
 
 /** `=` between two items. A string or an identical value needs no walk. */
 function same(a: unknown, b: unknown): boolean {
-  return a === b || (typeof a !== 'string' && (compareDecimals(a, b) === 0 || jsonEquals(a, b)))
+  if (a === b || typeof a === 'string') {
+    return a === b
+  }
+  // Two primitives without a value compare by their ids and extensions, and equal no other item.
+  if (a instanceof Absent || b instanceof Absent) {
+    return a instanceof Absent && b instanceof Absent && jsonEquals(a.children, b.children)
+  }
+  return compareDecimals(a, b) === 0 || jsonEquals(a, b)
 }
 
 function equals(left: Items, right: Items): Tri {
@@ -224,23 +323,29 @@ export const json: Representation<unknown> = {
   boolean: truth,
   string: (items, expected) => {
     const value = singleton(items)
-    if (value !== undefined && typeof value !== 'string') {
-      throw new FhirPathTypeError(expected)
+    if (value === undefined || typeof value === 'string') {
+      return value
     }
-    return value
+    if (value instanceof Absent) {
+      return undefined
+    }
+    throw new FhirPathTypeError(expected)
   },
   integer: items => {
     const value = singleton(items)
-    if (value !== undefined && typeof value !== 'number') {
-      throw new FhirPathRuntimeError('Expected a value of type System.Integer')
+    if (value === undefined || typeof value === 'number') {
+      return value
     }
-    return value
+    if (value instanceof Absent) {
+      return undefined
+    }
+    throw new FhirPathRuntimeError('Expected a value of type System.Integer')
   },
   // The compiler orders two strings or two numbers only.
   compare: (left, right) => {
     const a = singleton(left)
     const b = singleton(right)
-    return a === undefined || b === undefined
+    return a === undefined || b === undefined || a instanceof Absent || b instanceof Absent
       ? undefined
       : (compareDecimals(a, b) ?? ((a as string) < (b as string) ? -1 : (a as string) > (b as string) ? 1 : 0))
   },
@@ -279,7 +384,7 @@ export function plus(left: Items, right: Read): Items {
 /** `toString()`. A number prints as a `Decimal` does, in plain digits. */
 export function toString(items: Items): Items {
   const value = singleton(items)
-  if (value === undefined) {
+  if (value === undefined || value instanceof Absent) {
     return []
   }
   // Only a number with an exponent prints differently, so the others need no Decimal.

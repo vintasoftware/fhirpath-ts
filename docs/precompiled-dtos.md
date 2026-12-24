@@ -75,7 +75,10 @@ it too.
 The plugin imports the matched modules in a separate Node process, as the
 [`fhirpath-check` DTO scan](static-checking.md#dto-discovery) does, honoring
 `tsconfig.json` `paths` and Vite's `resolve.alias`. The project needs `typescript`
-installed.
+installed. Vite's `import.meta.env` does not exist in that process, so a matched
+module, or one it imports, that reads it as it loads fails the build with
+`Cannot read properties of undefined`. Read it inside a function or a getter,
+which runs in the browser, or in a module that no matched module imports.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -172,6 +175,8 @@ The compiler refuses:
   `signature.result`, and a `callerEnv` name without a type, give one;
 - arithmetic on numbers, and a decimal where FHIRPath takes an Integer, such as
   the count of `take()` or an index;
+- a number literal that JavaScript writes in another way, such as `7.0`, `0.50`,
+  or `1e3`. Write `value >= 7` for `value >= 7.0`: the comparison is the same;
 - `combine()` with `preserveOrder`: the engine always keeps the order, so leave
   the argument out;
 - `is`, `as`, regular expression functions, and any other function not listed
@@ -285,8 +290,6 @@ types. These cases differ:
 - A decimal too large for a JavaScript number, such as `1e999`, parses to
   `Infinity`. The engine gives that value no type: its `toString()` is empty
   and it equals nothing. A compiled column reads it as the number.
-- An element that has only its `_name` sibling, with no value, is absent. The
-  engine reads it as a valueless primitive that carries extensions.
 - A view on an abstract type such as `Resource` projects a subject whose
   `resourceType` the model does not define, and a `callerEnv` name declared as
   such a type takes that value. The engine refuses both.

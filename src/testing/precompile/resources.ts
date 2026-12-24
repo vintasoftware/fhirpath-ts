@@ -6,7 +6,8 @@ import type { Root } from './programs.ts'
  * Generated resources for the precompiler's differential test. They hold the
  * shapes that a compiled column could read differently from the engine:
  * decimals with trailing zeros, Quantities that are equal in different units,
- * primitives with a `_name` sibling, and extensions with every kind of value.
+ * primitives with a `_name` sibling, with and without a value, and extensions
+ * with every kind of value.
  * The values come from small sets, so that equal ones meet.
  */
 
@@ -15,10 +16,47 @@ export const EXTENSION_URLS = ['http://example.org/a', 'http://example.org/b']
 /** Marks a number that the text of a resource holds exactly as written; `resourceText` writes it. */
 const decimalText = (text: string): string => `#${text}#`
 
+/** Marks a primitive without a value, which `resourceText` writes as its `_name` sibling. Two kinds, so that some are not equal. */
+const ABSENT: ReadonlyMap<unknown, object> = new Map([
+  ['absent-a', { extension: [{ url: 'http://example.org/a', valueCode: 'a' }] }],
+  ['absent-b', { id: 'b' }],
+])
+
+/** The JSON of an object whose fields may be marked absent. A sibling the object has already keeps its place. */
+function placeSiblings(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(placeSiblings)
+  }
+  if (typeof value !== 'object' || value === null) {
+    return value
+  }
+  const out: Record<string, unknown> = {}
+  for (const [key, child] of Object.entries(value)) {
+    if (Array.isArray(child) && child.some(item => ABSENT.has(item))) {
+      const own = (value as Record<string, unknown>)[`_${key}`]
+      const siblings = Array.isArray(own) ? own : []
+      out[key] = child.map(item => (ABSENT.has(item) ? null : item))
+      out[`_${key}`] = child.map((item, index) => siblings[index] ?? ABSENT.get(item) ?? null)
+    } else if (ABSENT.has(child)) {
+      out[`_${key}`] ??= ABSENT.get(child)
+    } else {
+      out[key] ??= placeSiblings(child)
+    }
+  }
+  return out
+}
+
 /** Resources as JSON text, which both `JSON.parse` and `parseFhirJson` can read. */
 export function resourceText(value: unknown): string {
-  return JSON.stringify(value).replace(/"#([^"#]*)#"/g, '$1')
+  return JSON.stringify(placeSiblings(value)).replace(/"#([^"#]*)#"/g, '$1')
 }
+
+/** An element's value, at times absent. A subject or an env value of its own always has one. */
+const element = <T>(value: fc.Arbitrary<T>): fc.Arbitrary<T> =>
+  fc.oneof(
+    { weight: 8, arbitrary: value },
+    { weight: 1, arbitrary: fc.constantFrom(...ABSENT.keys()) as unknown as fc.Arbitrary<T> }
+  )
 
 function optional<T extends object>(fields: { [Key in keyof T]: fc.Arbitrary<T[Key]> }): fc.Arbitrary<Partial<T>> {
   return fc.record(fields, { requiredKeys: [] }) as unknown as fc.Arbitrary<Partial<T>>
@@ -48,13 +86,21 @@ const quantityArb: fc.Arbitrary<object> = fc.oneof(
     { value: decimalText('2.0'), unit: 'kg', ...UCUM, code: 'kg' },
     { value: decimalText('2000'), unit: 'g', ...UCUM, code: 'g' }
   ),
-  optional({ value: decimalArb, unit: stringArb, system: fc.constant(UCUM.system), code: fc.constantFrom('kg', 'g') })
+  optional({
+    value: element(decimalArb),
+    unit: element(stringArb),
+    system: fc.constant(UCUM.system),
+    code: fc.constantFrom('kg', 'g'),
+  })
 )
 const conceptArb = optional({
-  text: stringArb,
-  coding: fc.array(optional({ code: codeArb, system: fc.constant('http://loinc.org'), display: stringArb }), {
-    maxLength: 2,
-  }),
+  text: element(stringArb),
+  coding: fc.array(
+    optional({ code: element(codeArb), system: fc.constant('http://loinc.org'), display: element(stringArb) }),
+    {
+      maxLength: 2,
+    }
+  ),
 })
 
 /** What the `_name` sibling of a primitive holds: its `id` and `extension`. */
@@ -68,26 +114,12 @@ function withRepeating(
   name: string,
   extension: fc.Arbitrary<unknown>
 ): fc.Arbitrary<object> {
-  const itemArb = fc.record({ value: stringArb, beside: fc.option(sibling(extension)) })
+  const itemArb = fc.record({ value: element(stringArb), beside: fc.option(sibling(extension)) })
   return fc.tuple(objects, fc.array(itemArb, { maxLength: 3 })).map(([object, items]) => ({
     ...object,
     ...(items.length > 0 && { [name]: items.map(({ value }) => value) }),
     ...(items.some(({ beside }) => beside !== null) && { [`_${name}`]: items.map(({ beside }) => beside) }),
   }))
-}
-
-/**
- * Drops the sibling of a primitive that has no value: a compiled column reads
- * such an element as absent and the engine as a primitive with extensions, as
- * `docs/precompiled-dtos.md` says. `_state` stays, because no expression reads
- * `state`: only a comparison of whole addresses sees it.
- */
-function withoutValueless(value: object): object {
-  return Object.fromEntries(
-    Object.entries(value).filter(
-      ([name]) => !name.startsWith('_') || name === '_state' || Object.hasOwn(value, name.slice(1))
-    )
-  )
 }
 
 const {
@@ -101,16 +133,16 @@ const {
       fc.constantFrom(...EXTENSION_URLS),
       fc.oneof(
         { depthIdentifier: 'extension', maxDepth: 1 },
-        fc.record({ valueString: stringArb }),
-        fc.record({ valueCode: codeArb }),
-        fc.record({ valueInteger: integerArb }),
+        fc.record({ valueString: element(stringArb) }),
+        fc.record({ valueCode: element(codeArb) }),
+        fc.record({ valueInteger: element(integerArb) }),
         fc.record({ valuePositiveInt: fc.constantFrom(1, 2) }),
-        fc.record({ valueDecimal: decimalArb }),
-        fc.record({ valueBoolean: fc.boolean() }),
+        fc.record({ valueDecimal: element(decimalArb) }),
+        fc.record({ valueBoolean: element(fc.boolean()) }),
         fc.record({ valueQuantity: quantityArb }),
         fc.record({ valueAge: quantityArb }),
         fc.record({ valueDuration: quantityArb }),
-        fc.record({ valueDateTime: dateTimeArb }),
+        fc.record({ valueDateTime: element(dateTimeArb) }),
         fc.record({ valueUri: fc.constantFrom('http://example.org/a', 'a') }),
         fc.record({ valueCodeableConcept: conceptArb }),
         fc.record({ valueHumanName: tie('name') })
@@ -119,19 +151,19 @@ const {
     .map(([url, value]) => ({ url, ...value })),
   name: withRepeating(
     optional({
-      family: stringArb,
+      family: element(stringArb),
       _family: sibling(tie('extensions')),
-      use: codeArb,
-      text: stringArb,
+      use: element(codeArb),
+      text: element(stringArb),
       extension: tie('extensions'),
-    }).map(withoutValueless),
+    }),
     'given',
     tie('extensions')
   ),
 }))
 
 const addressArb = withRepeating(
-  optional({ city: stringArb, use: codeArb, _state: sibling(extensionsArb) }),
+  optional({ city: element(stringArb), use: element(codeArb), _state: sibling(extensionsArb) }),
   'line',
   extensionsArb
 )
@@ -140,21 +172,21 @@ const flatPatientArb = fc
   .tuple(
     optional({
       id: fc.constantFrom('a', 'p1'),
-      active: fc.boolean(),
-      gender: codeArb,
+      active: element(fc.boolean()),
+      gender: element(codeArb),
       _gender: sibling(extensionsArb),
       birthDate: fc.constantFrom('2020-01-01', '2020'),
       _birthDate: sibling(extensionsArb),
       name: fc.array(nameArb, { maxLength: 3 }),
       address: fc.array(addressArb, { maxLength: 3 }),
       telecom: fc.array(
-        optional({ rank: fc.constantFrom(1, 2), value: stringArb, system: fc.constantFrom('phone', 'url') }),
+        optional({ rank: fc.constantFrom(1, 2), value: element(stringArb), system: fc.constantFrom('phone', 'url') }),
         { maxLength: 2 }
       ),
       extension: extensionsArb,
-    }).map(withoutValueless),
-    oneKeyOf({ multipleBirthInteger: integerArb, multipleBirthBoolean: fc.boolean() }),
-    oneKeyOf({ deceasedBoolean: fc.boolean(), deceasedDateTime: dateTimeArb })
+    }),
+    oneKeyOf({ multipleBirthInteger: element(integerArb), multipleBirthBoolean: element(fc.boolean()) }),
+    oneKeyOf({ deceasedBoolean: element(fc.boolean()), deceasedDateTime: element(dateTimeArb) })
   )
   .map(([fields, ...choices]): object => Object.assign({ resourceType: 'Patient' }, fields, ...choices) as object)
 
@@ -171,10 +203,10 @@ const valueArb = oneKeyOf({
   valueQuantity: fc
     .tuple(quantityArb, optional({ extension: extensionsArb }))
     .map(([quantity, extension]) => ({ ...quantity, ...extension })),
-  valueString: stringArb,
-  valueInteger: integerArb,
-  valueBoolean: fc.boolean(),
-  valueDateTime: dateTimeArb,
+  valueString: element(stringArb),
+  valueInteger: element(integerArb),
+  valueBoolean: element(fc.boolean()),
+  valueDateTime: element(dateTimeArb),
   valueCodeableConcept: conceptArb,
 })
 
@@ -189,10 +221,12 @@ const observationArb: fc.Arbitrary<object> = fc
         fc.tuple(fc.record({ code: conceptArb }), valueArb).map(([code, value]) => ({ ...code, ...value })),
         { maxLength: 3 }
       ),
-      referenceRange: fc.array(optional({ low: quantityArb, high: quantityArb, text: stringArb }), { maxLength: 2 }),
+      referenceRange: fc.array(optional({ low: quantityArb, high: quantityArb, text: element(stringArb) }), {
+        maxLength: 2,
+      }),
     }),
     valueArb,
-    oneKeyOf({ effectiveDateTime: dateTimeArb, effectivePeriod: fc.constant({ start: '2026' }) })
+    oneKeyOf({ effectiveDateTime: element(dateTimeArb), effectivePeriod: fc.constant({ start: '2026' }) })
   )
   .map(([required, ...others]) => Object.assign({}, required, ...others) as object)
 
@@ -200,8 +234,8 @@ const observationArb: fc.Arbitrary<object> = fc
 const conditionArb: fc.Arbitrary<object> = fc
   .tuple(
     fc.record({ resourceType: fc.constant('Condition'), subject: fc.constant({}) }),
-    oneKeyOf({ onsetAge: quantityArb, onsetDateTime: dateTimeArb }),
-    oneKeyOf({ abatementAge: quantityArb, abatementString: stringArb })
+    oneKeyOf({ onsetAge: quantityArb, onsetDateTime: element(dateTimeArb) }),
+    oneKeyOf({ abatementAge: quantityArb, abatementString: element(stringArb) })
   )
   .map(([required, ...others]) => Object.assign({}, required, ...others) as object)
 

@@ -37,8 +37,19 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   projection passes. The class's rows read them, and a column called as a function
   does not, so a call to a column that reads one is reported.
 
+- `fhirpath-check` expands a glob that the shell passes on, as the quoted
+  `"src/**/*.ts"` of the documentation. It failed with `ENOENT`.
+
 ### Changed
 
+- **Breaking:** `toQuantity(unit)` and `convertsToQuantity(unit)` convert years
+  and months between the calendar and UCUM systems, per FHIRPath 3.0.0
+  ("Time-valued unit conversions"): `(1 year).toQuantity('a')` is `1 'a'`,
+  `(1 'mo').toQuantity('month')` is `1 month`, and `(182.5 days).toQuantity('a')`
+  is `0.5 'a'`. The first two were empty, and the third gave `0.4997 'a'`.
+- **Breaking:** the static checkers report a function that an expression function's
+  body calls and nothing declares, as they report an unbound `%name` there. The
+  call threw when it ran.
 - Evaluation and DTO projection are faster. With the R4 model, `evaluate()`
   takes about a third of the time, and projecting a row of a DTO or view
   between a quarter and a third.
@@ -277,6 +288,18 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ### Fixed
 
+- **Breaking:** `*` and `/` between quantities compose units as UCUM does.
+  `10 'm/s' * 10 's'` is `100 'm'`, `5 'mg/kg' * 70 'kg'` is `350 'mg'`, and
+  `12 'cm' * 3 'cm'` has the unit `cm2`. The units were joined as text, `m/s.s`,
+  and read with everything after a `/` as the denominator, so the first equaled
+  `100 'm/s2'` and the second compared with nothing. A unit written as `mg/kg.d`
+  is now `(mg/kg).d`, as UCUM reads it from left to right.
+- A primitive without a value, such as a `_birthDate` that holds a
+  data-absent-reason, no longer makes a function throw a `TypeError` or read as
+  `false`. `birthDate.toDateTime()`, `birthDate.lowBoundary()`,
+  `birthDate.precision()`, and `active.toInteger()` are empty, the `convertsTo`
+  functions are `false`, and `allFalse()` and `anyFalse()` no longer count it as
+  `false`.
 - `analyzeDto()` and `analyzeEngineDtos()` check a column with the engine's
   function when their `functions` option declares one of the same name. That is
   the function the column runs with; the option used to replace it.

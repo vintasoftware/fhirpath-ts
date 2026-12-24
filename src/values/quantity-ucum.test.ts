@@ -80,6 +80,11 @@ describe('unit canonicalization', () => {
     expect(canonicalizeUnit('m-100000000')).toBeUndefined()
     expect(canonicalizeUnit('kg10')).toBeUndefined()
     expect(performance.now() - started).toBeLessThan(50)
+    // A unit is free text in FHIR data, so a long one must not take long to read either.
+    for (const text of ['[', '{', '(', 'm1', '1', '/', '{a']) {
+      evaluate(`1 '${text.repeat(50_000)}' * 1 '${text.repeat(50_000)}x'`)
+    }
+    expect(performance.now() - started).toBeLessThan(2000)
     // The realistic range keeps working.
     expect(canonicalizeUnit('m9')?.dimensions).toEqual({ m: 9 })
     expect(evaluate("5 'kg100000000' = 5 'kg'")).toEqual([])
@@ -245,11 +250,42 @@ describe('cross-unit quantity semantics', () => {
   it('multiplication and division compose units', () => {
     expect(evaluate("4.0 'g' / 2.0 'm'")).toEqual([{ value: 2, unit: 'g/m' }])
     expect(evaluate("4 'g' / 2 'g'")).toEqual([{ value: 2, unit: '1' }])
-    expect(evaluate("2 'm' * 3 'm'")).toEqual([{ value: 6, unit: 'm.m' }])
+    expect(evaluate("2 'm' * 3 'm'")).toEqual([{ value: 6, unit: 'm2' }])
     expect(evaluate("2 'm' * 3 '1'")).toEqual([{ value: 6, unit: 'm' }])
     expect(evaluate("2 '1' * 3 'm'")).toEqual([{ value: 6, unit: 'm' }])
     expect(evaluate("6 'm' / 3 '1'")).toEqual([{ value: 2, unit: 'm' }])
     expect(evaluate("4 'g' / 0 'm'")).toEqual([])
+  })
+
+  it.each([
+    // The exponents of one symbol add up, and terms that cancel disappear.
+    ["5 'mg/kg' * 70 'kg'", 350, 'mg'],
+    ["1 'mg/dL' * 2 'dL'", 2, 'mg'],
+    ["100 'mg' / 20 'mg/mL'", 5, 'mL'],
+    ["6 'm3' / 2 'm'", 3, 'm2'],
+    ["6 'm' / 2 'm3'", 3, '/m2'],
+    ["2 'm.s-1' * 3 's'", 6, 'm'],
+    ["2 '10*3/uL' * 3 '10*3'", 6, '10*6/uL'],
+    ["8 '/min' / 2 '/min'", 4, '1'],
+    // Different symbols stay apart, whatever they measure.
+    ["2 'mg/dL' * 3 'L'", 6, 'mg.L/dL'],
+    ["10 'mg/kg/d' * 70 'kg'", 700, 'mg/d'],
+    // An annotation is part of its symbol.
+    ["2 '{tablet}/d' * 10 'd'", 20, '{tablet}'],
+    ["2 'mg{dose}' * 3 'mg{dose}'", 6, 'mg2{dose}'],
+    ["6 '/100{WBC}' * 2 '100{WBC}'", 12, '1'],
+    // A unit the engine does not know, or that brackets hide, composes by its text.
+    ["2 'puffs/d' * 3 'd'", 6, 'puffs'],
+    ["2 'mg/(kg.d)' * 3 '(kg.d)'", 6, 'mg'],
+  ])('%s = %d %s', (expression, value, unit) => {
+    expect(evaluate(expression)).toEqual([{ value, unit }])
+  })
+
+  it('reads a unit from left to right, as UCUM does', () => {
+    expect(evaluate("1 'm/s.kg' = 1 'm.kg/s'")).toEqual([true])
+    expect(evaluate("1 'm/s.kg' = 1 'm/s/kg'")).toEqual([])
+    expect(canonicalizeUnit('.m')).toBeUndefined()
+    expect(canonicalizeUnit('m/')).toBeUndefined()
   })
 
   it('composed units compare through canonicalization', () => {
@@ -273,9 +309,29 @@ describe('cross-unit quantity semantics', () => {
     // Same-family year/month conversion stays exact (12 months), not 365/30.
     expect(evaluate("(1 year).toQuantity('months')")).toEqual([{ value: 12, unit: 'months' }])
     expect(evaluate("(12 months).toQuantity('year')")).toEqual([{ value: 1, unit: 'year' }])
-    // Calendar year/month still does not cross directly to UCUM units; chain through seconds first.
-    expect(evaluate("(1 year).toQuantity('s')")).toEqual([])
-    expect(evaluate("(1 year).toQuantity('seconds').toQuantity('s')")).toEqual([{ value: 31536000, unit: 's' }])
+  })
+
+  it.each([
+    // Between the systems, the source's own system does the conversion: a calendar year is 365 days.
+    ["(1 year).toQuantity('a')", 1, 'a'],
+    ["(1 year).toQuantity('mo')", 12, 'mo'],
+    ["(1 year).toQuantity('d')", 365, 'd'],
+    ["(1 month).toQuantity('d')", 30, 'd'],
+    ["(1 year).toQuantity('s')", 31536000, 's'],
+    ["(1 minute).toQuantity('us')", 60000000, 'us'],
+    // A UCUM year is 365.25 days.
+    ["(1 'a').toQuantity('year')", 1, 'year'],
+    ["(1 'a').toQuantity('months')", 12, 'months'],
+    ["(1 'a').toQuantity('days')", 365.25, 'days'],
+    ["(1 'mo').toQuantity('month')", 1, 'month'],
+  ])('%s is %d %s', (expression, value, unit) => {
+    expect(evaluate(expression)).toEqual([{ value, unit }])
+  })
+
+  it('converts no duration to another dimension', () => {
+    expect(evaluate("(1 year).toQuantity('m')")).toEqual([])
+    expect(evaluate("(1 day).convertsToQuantity('kg')")).toEqual([false])
+    expect(evaluate("(1 'm').toQuantity('year')")).toEqual([])
   })
 
   it('converts blood pressure between millimeters of mercury and kilopascals exactly', () => {

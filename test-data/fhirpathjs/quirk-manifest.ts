@@ -138,7 +138,7 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
   {
     name: 'fhir-quantity-year-month-mapping',
     evidence:
-      'FHIR R4 "Use of FHIR Quantity" (https://hl7.org/fhir/R4/fhirpath.html) maps a FHIR Quantity with UCUM code \'a\' or \'mo\' to the calendar duration keyword year or month. Once mapped to a calendar duration, FHIRPath 3.0.0 makes equality/addition with UCUM \'a\'/\'mo\', division of or by a calendar duration ("/ (division)"), and direct toQuantity(\'a\')/\'mo\' empty (and date arithmetic with an empty duration returns empty rather than throwing). fhirpath.js also retains the original UCUM code on FHIR-origin quantities in those operations.',
+      'FHIR R4 "Use of FHIR Quantity" (https://hl7.org/fhir/R4/fhirpath.html) maps a FHIR Quantity with UCUM code \'a\' or \'mo\' to the calendar duration keyword year or month. Once mapped to a calendar duration, FHIRPath 3.0.0 makes equality/addition with UCUM \'a\'/\'mo\' and division of or by a calendar duration ("/ (division)") empty (and date arithmetic with an empty duration returns empty rather than throwing). fhirpath.js also retains the original UCUM code on FHIR-origin quantities in those operations.',
     keys: [
       "6.6_math.yaml||Observation.value / 185 'mo'",
       "fhir-quantity.yaml||1 'km'/Observation.value = 1 'km'/1 'a'",
@@ -146,11 +146,20 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
       "fhir-quantity.yaml||@2025 + (Observation.value - 0 'a') = @2026",
       "fhir-quantity.yaml||Observation.value + 1 'a' = 2 'a'",
       "fhir-quantity.yaml||Observation.value = 1 'a'",
-      "fhir-quantity.yaml||Observation.value.toQuantity('a') = 1 'a'",
-      "fhir-quantity.yaml||Observation.value.toQuantity('mo') = 12 'mo'",
       "fhir-quantity.yaml||QuestionnaireResponse.item[0].answer.value != 2 'a'",
       "fhir-quantity.yaml||QuestionnaireResponse.item[0].answer.value = 2 'a'",
-      "fhir-quantity.yaml||QuestionnaireResponse.item[0].answer.value.toQuantity('a') = 2 'a'",
+    ],
+  },
+  {
+    name: 'explicit-year-month-conversion',
+    evidence:
+      'FHIRPath 3.0.0 "Time-valued unit conversions" converts a duration explicitly between the calendar and UCUM systems, years and months included: "182.5 days.toQuantity(\'a\') // 182.5 days → 0.5 year → 0.5 \'a\'", and "Quantity Equality" gives "1 year.toQuantity(\'a\') = 1 \'a\' // true ; intentionally converting to UCUM units". fhirpath.js returns empty for every such conversion.',
+    keys: [
+      "5.5_conversion.yaml||'1 \\'mo\\''.toQuantity('month')",
+      "fhir-quantity.yaml||(1 'a').toQuantity('year').empty()",
+      "fhir-quantity.yaml||(1 year).toQuantity('a').empty()",
+      "fhir-quantity.yaml||(1 'a').toQuantity('month').empty()",
+      "fhir-quantity.yaml||(1 year).toQuantity('mo').empty()",
     ],
   },
   {

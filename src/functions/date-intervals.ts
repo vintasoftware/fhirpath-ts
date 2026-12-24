@@ -1,5 +1,5 @@
 import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
-import { singleton } from '../values/collection.ts'
+import { valuedSingleton } from '../values/collection.ts'
 import { GREGORIAN_UTC_YEAR_OFFSET, Temporal, type TemporalKind } from '../values/datetime.ts'
 import { SYSTEM_INTEGER, SYSTEM_STRING, systemTypeOf, type TypedValue } from '../values/typed-value.ts'
 import { argAt, registerFunction } from './registry.ts'
@@ -56,9 +56,9 @@ function intervalFunction(
     minArity: 2,
     maxArity: 2,
     evaluate: (context, input, args, evaluateNode) => {
-      const start = temporalOperand(name, 'input', singleton(input))
-      const end = temporalOperand(name, 'value argument', singleton(evaluateNode(argAt(args, 0), context, input)))
-      const precisionItem = singleton(evaluateNode(argAt(args, 1), context, input))
+      const start = temporalOperand(name, 'input', valuedSingleton(input))
+      const end = temporalOperand(name, 'value argument', valuedSingleton(evaluateNode(argAt(args, 0), context, input)))
+      const precisionItem = valuedSingleton(evaluateNode(argAt(args, 1), context, input))
       if (start === undefined || end === undefined || precisionItem === undefined) {
         return []
       }

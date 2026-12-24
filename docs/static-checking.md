@@ -113,6 +113,10 @@ it to read source and load DTO modules.
 pnpm exec fhirpath-check "src/**/*.ts"
 ```
 
+Quote a glob, so that the command expands it on every shell. It skips
+`node_modules`, `dist`, `build`, and `coverage`, and a glob that selects no file is
+an error.
+
 The command checks two sources:
 
 1. expression literals found in the selected TypeScript files;
@@ -200,7 +204,9 @@ Warnings, such as possible regular expression backtracking, do not fail the run.
 For a pre-commit hook, check only staged source files with `--no-import`. Run
 every source file and the DTO import pass in CI, where module initialization is
 expected. A staged file may evaluate an expression compiled in a file that is not
-staged, and the CI run is where that file is checked.
+staged, and the CI run is where that file is checked. The hook reports a name that
+only the engine's options declare, in a file that also constructs that engine; see
+[Source-only limits](#source-only-limits).
 
 ```json
 {
@@ -269,6 +275,14 @@ cannot run. Export the class to enable the full check.
 Source analysis avoids a diagnostic when the source does not contain enough
 information to prove an error.
 
+- The source pass does not read the `env` and `functions` that a file passes to
+  `new FhirPathEngine()`. When a call in that file reads one of them, as in
+  `engine.evaluate('%limit', patient)`, it reports
+  `Undefined environment variable %limit` or `Unrecognized function`, although the
+  code is right. The CLI knows these names once a `*.dto.ts` module it imports
+  constructs or imports the engine. So construct the engine in such a module, or
+  in one that such a module imports, and leave out `--no-import`; or declare the
+  names in a call's `env` or `functions`.
 - A DTO column may receive a `%name` from its class, a base class, the engine, or
   `project()`, so on a DTO site source-only checks do not report an unknown
   variable, and know the types of `%rowIndex` and `%rowTotal` only. A path from

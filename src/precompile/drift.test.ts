@@ -145,31 +145,6 @@ describe('every element of every type an R4 resource holds', () => {
 })
 
 describe('every expression of the reference corpora', () => {
-  /** Whether a value has every primitive that its `_name` sibling describes. */
-  const holds = (value: unknown, sibling: unknown): boolean =>
-    Array.isArray(value)
-      ? !value.includes(null) && !(Array.isArray(sibling) && sibling.length > value.length)
-      : value !== undefined && value !== null
-
-  /**
-   * The resource without the primitives that only their `_name` sibling gives,
-   * which a build reads as absent (docs/precompiled-dtos.md).
-   */
-  function withoutValueless(value: unknown): unknown {
-    if (Array.isArray(value)) {
-      return value.filter(item => item !== null).map(withoutValueless)
-    }
-    if (typeof value !== 'object' || value === null) {
-      return value
-    }
-    const own = value as Record<string, unknown>
-    return Object.fromEntries(
-      Object.entries(own)
-        .filter(([key, child]) => !key.startsWith('_') || holds(own[key.slice(1)], child))
-        .map(([key, child]) => [key, withoutValueless(child)])
-    )
-  }
-
   /** Each fixture read twice: by `JSON.parse`, and by `parseFhirJson()`, which keeps the text of a decimal. */
   const fixtures = new Map<string, { file: string; inputs: unknown[] }[]>()
   for (const directory of ['official/r4/fixtures', 'official/r5/fixtures', 'fhirpathjs/resources']) {
@@ -177,10 +152,9 @@ describe('every expression of the reference corpora', () => {
       const text = readFileSync(testDataPath(`${directory}/${file}`), 'utf8')
       const resource = JSON.parse(text) as { resourceType?: unknown }
       if (typeof resource.resourceType === 'string') {
-        const input = withoutValueless(resource)
-        const kept = parseFhirJson(isDeepStrictEqual(input, resource) ? text : JSON.stringify(input))
         const others = fixtures.get(resource.resourceType) ?? []
-        fixtures.set(resource.resourceType, [...others, { file: `${directory}/${file}`, inputs: [input, kept] }])
+        const inputs = [resource, parseFhirJson(text)]
+        fixtures.set(resource.resourceType, [...others, { file: `${directory}/${file}`, inputs }])
       }
     }
   }

@@ -363,15 +363,25 @@ class Compiler {
 
   /**
    * Reads each item's element of these types. An item writes a choice element
-   * under the key of its type, and the interpreter reads a decimal, but no
-   * other number, with the text `parseFhirJson()` kept.
+   * under the key of its type. The interpreter reads a primitive that has only
+   * its `_name` sibling as an item without a value, and a decimal, but no other
+   * number, with the text `parseFhirJson()` kept.
    */
   private navigate(focus: string, name: string, isChoice: boolean, types: readonly string[]): string {
     const keys = types.map(type => JSON.stringify(isChoice ? choiceKey(name, type) : name))
     const [key, ...others] = keys as [string, ...string[]]
-    const decimal = keys[types.findIndex(type => kindOfType(type) === 'Decimal')]
-    const rest = others.length > 0 ? [`[${others.join(', ')}]`, ...(decimal === undefined ? [] : [decimal])] : []
-    return this.invoke(decimal === undefined ? 'nav' : 'decimals', focus, key, ...rest)
+    const keyOf = (kind: Kind): string | undefined => keys[types.findIndex(type => kindOfType(type) === kind)]
+    const decimal = keyOf('Decimal')
+    const helper = decimal !== undefined ? 'decimals' : types.some(isPrimitiveType) ? 'primitives' : 'nav'
+    const rest = [
+      others.length > 0 ? `[${others.join(', ')}]` : undefined,
+      ...(decimal === undefined ? [] : [decimal === key ? undefined : decimal]),
+      keyOf('Boolean'),
+    ]
+    while (rest.length > 0 && rest.at(-1) === undefined) {
+      rest.pop()
+    }
+    return this.invoke(helper, focus, key, ...rest.map(argument => argument ?? 'undefined'))
   }
 
   /**

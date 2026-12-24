@@ -56,6 +56,9 @@ let loads: MessagePort | undefined
 /** This package's own modules, which are not the project's. */
 const PACKAGE = fileURLToPath(new URL('..', import.meta.url))
 
+/** A path as Vite writes it: with `/`, on Windows too. */
+export const vitePath = (file: string): string => file.replaceAll(sep, '/')
+
 /** The modules matching `patterns` under `cwd`, by absolute path, in a fixed order. */
 export async function matchedFiles(patterns: readonly string[], cwd: string): Promise<string[]> {
   const files: string[] = []

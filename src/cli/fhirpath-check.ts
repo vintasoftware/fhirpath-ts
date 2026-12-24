@@ -5,10 +5,10 @@
  * exit status. Use `--no-import` for source only and `--dtos` to change the DTO
  * module glob.
  *
- * Usage: fhirpath-check [--dtos <glob>]... [--no-import] [--local-imports] [--strict] <file...>
+ * Usage: fhirpath-check [--dtos <glob>]... [--no-import] [--local-imports] [--strict] <file or glob...>
  */
 /* v8 ignore file -- covered end-to-end as a subprocess in fhirpath-check.test.ts */
-import { readFileSync } from 'node:fs'
+import { existsSync, globSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 
 import ts from 'typescript'
@@ -22,6 +22,7 @@ import {
   type DtoCheckResult,
   type DtoFinding,
   EngineMergeError,
+  IGNORED,
 } from './dto-check.ts'
 
 interface Args {
@@ -56,9 +57,23 @@ function parseArgs(argv: readonly string[]): Args {
   return args
 }
 
+/** The files a glob selects, for a shell that passes the pattern on, as it does a quoted one. */
+function filesOf(argument: string): string[] {
+  if (existsSync(argument)) {
+    return [argument]
+  }
+  const files = globSync(argument, { exclude: IGNORED }).sort()
+  if (files.length === 0) {
+    console.error(`fhirpath-check: no file matches ${argument}`)
+    process.exit(2)
+  }
+  return files
+}
+
 const args = parseArgs(process.argv.slice(2))
+args.files = args.files.flatMap(filesOf)
 if (args.files.length === 0 && !args.imports) {
-  console.error('usage: fhirpath-check [--dtos <glob>]... [--no-import] [--local-imports] [--strict] <file...>')
+  console.error('usage: fhirpath-check [--dtos <glob>]... [--no-import] [--local-imports] [--strict] <file or glob...>')
   process.exit(2)
 }
 const dtoGlobs = args.dtoGlobs.length > 0 ? args.dtoGlobs : [DEFAULT_DTO_GLOB]

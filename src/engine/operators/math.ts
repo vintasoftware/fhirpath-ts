@@ -4,13 +4,7 @@ import { valuedSingleton } from '../../values/collection.ts'
 import { Temporal } from '../../values/datetime.ts'
 import type { Decimal } from '../../values/decimal.ts'
 import { asNumeric, numericResult, widerKind } from '../../values/numeric.ts'
-import {
-  addQuantities,
-  coerceQuantity,
-  composeUnits,
-  promoteQuantity,
-  withCalendarWord,
-} from '../../values/quantity.ts'
+import { addQuantities, coerceQuantity, promoteQuantity, withCalendarWord } from '../../values/quantity.ts'
 import { addDuration } from '../../values/temporal-arithmetic.ts'
 import {
   type QuantityValue,
@@ -19,7 +13,7 @@ import {
   systemTypeOf,
   type TypedValue,
 } from '../../values/typed-value.ts'
-import { canonicalizeUnit, isSpecialUnit, toBase } from '../../values/ucum.ts'
+import { canonicalizeUnit, composeUnits, isSpecialUnit, toBase } from '../../values/ucum.ts'
 import type { BinaryOperatorTable, UnaryOperatorImpl } from './index.ts'
 
 type ArithmeticOperator = '+' | '-' | '*' | '/' | 'div' | 'mod'
