@@ -288,8 +288,10 @@ calendar duration, as FHIR's FHIRPath page says. When it is itself an operand of
 comparison, it also compares by its code, and so does one with the code `wk` or
 `ms`: an `onsetAge` of `40 'a'` answers both `onset > 18 years` and
 `onset > 18 'a'`, and one of `30 'wk'` answers `onset < 2 years`. fhirpath.js answers
-all of these too. A value computed from the element is a plain calendar duration, so
-`onset + 0 years > 18 'a'` is empty. The literals `1 year` and `1 'a'` do not compare,
+all of these too. A value computed from the element has one reading. For the six
+codes it is a plain calendar duration, so `onset + 0 years > 18 'a'` is empty. For
+`wk` and `ms` it is the UCUM quantity, so `onset * 1 < 2 years` is empty for
+`30 'wk'`. The literals `1 year` and `1 'a'` do not compare,
 as the specification says.
 
 `sum()`, `avg()`, `min()`, and `max()` accept Integers, Longs, and Decimals together.

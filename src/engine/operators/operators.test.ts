@@ -1239,6 +1239,7 @@ describe('ages and durations recorded in any UCUM time unit', () => {
     expect(evaluate('onset < 2 years', input, { model: r4Model })).toEqual([true])
     expect(evaluate("onset < 2 'a'", input, { model: r4Model })).toEqual([true])
     expect(evaluate('onset > 6 months', input, { model: r4Model })).toEqual([true])
+    expect(evaluate("onset.comparable(2 years) and onset.comparable(2 'a')", input, { model: r4Model })).toEqual([true])
   })
 
   it("keeps 'wk' a UCUM unit in arithmetic and as text", () => {
@@ -1246,6 +1247,15 @@ describe('ages and durations recorded in any UCUM time unit', () => {
     expect(evaluate("onset / 1 'wk'", input, { model: r4Model })).toEqual([{ value: 30, unit: '1' }])
     expect(evaluate("onset * 2 'mg/wk'", input, { model: r4Model })).toEqual([{ value: 60, unit: 'mg' }])
     expect(evaluate('onset.toString()', input, { model: r4Model })).toEqual(["30 'wk'"])
+    expect(evaluate('onset * 1 < 2 years', input, { model: r4Model })).toEqual([])
+  })
+
+  it('reads a code from another system as no duration', () => {
+    const input = {
+      resourceType: 'Condition',
+      onsetAge: { value: 30, unit: 'wk', system: 'http://example.org/units', code: 'wk' },
+    }
+    expect(evaluate('onset < 2 years', input, { model: r4Model })).toEqual([])
   })
 
   it('reads only the element itself by its code, so a computed age answers alike however it was computed', () => {
@@ -1279,6 +1289,10 @@ describe('duplicates among durations', () => {
       [365.25, 'days', 'd'],
       [360, 'days', 'd'],
       [31536000, 'seconds', 's'],
+      // Both are 2190 days, and they differ.
+      [6, 'years', 'a'],
+      [73, 'months', 'mo'],
+      [2190, 'days', 'd'],
       [2, 'weeks', 'wk'],
       [14, 'days', 'd'],
       [250, 'milliseconds', 'ms'],
