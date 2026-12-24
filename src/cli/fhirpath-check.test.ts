@@ -791,7 +791,9 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
     expect(result.output).toContain(
       `${join('packages', 'one', 'src', 'source.ts')}:3:19 [unknown-element] Element 'oneTypo'`
     )
-    expect(result.output).toContain("packages/two/src/source.ts:3:19 [unknown-element] Element 'twoTypo'")
+    expect(result.output).toContain(
+      `${join('packages', 'two', 'src', 'source.ts')}:3:19 [unknown-element] Element 'twoTypo'`
+    )
     expect(result.output).not.toContain('[warning:skipped]')
   })
 
