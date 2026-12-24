@@ -2136,19 +2136,6 @@ describe('classes the compiler refuses', () => {
     expect(reasons(Row)).toEqual([expect.stringContaining(`the checker reports: In 'reportStatus()', ${unavailable}`)])
   })
 
-  it('a call to a column that reads an element the view has no value for', () => {
-    class ConceptDto extends r4.defineDto('CodeableConcept') {
-      codings = this.column('%context.coding')
-    }
-    class Row extends r4.register(ConceptDto).defineView('Observation.component') {
-      codings = this.column('code.codings()')
-    }
-    expect(reasons(Row)).toEqual([
-      "the checker reports: Column 'codings()' is always empty here: " +
-        "Element 'coding' is not defined on FHIR.Observation.component",
-    ])
-  })
-
   it('an engine with vars', () => {
     const engine = new FhirPathEngine({ model: r4Model, vars: { first: 'name.first()' } })
     class Row extends engine.defineView('Patient') {

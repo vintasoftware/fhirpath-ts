@@ -2171,11 +2171,10 @@ describe('analyzeDto', () => {
     expect(analyzeDto(OrderRow, { model: r4Model, variables: { reports: {} } })).toEqual([])
   })
 
-  it('checks DTO env and vars over same-name engine and caller variables, as projection binds them', () => {
+  it('checks DTO env and vars over a same-name engine env, engine declaration, and caller variable, as projection binds them', () => {
     const engine = new FhirPathEngine({
       model: r4Model,
       env: { label: 5 },
-      vars: { report: "'engine'" },
       varTypes: { report: { type: 'string' } },
     })
     class OrderRow extends engine.defineView('ServiceRequest', {
@@ -2304,24 +2303,14 @@ describe('analyzeDto', () => {
     })
   })
 
-  it.each([
-    { reads: 'an earlier DTO var', engine: { b: "'e'" }, own: { a: "'d'", b: '%a' }, yields: 'd' },
-    { reads: 'a later engine var', engine: { b: "'e'", c: "'c'" }, own: { a: '%c', b: '%a' }, yields: 'c' },
-    { reads: 'the DTO var from an engine var', engine: { x: "'e'", b: '%x' }, own: { a: "'d'", x: '%a' }, yields: 'd' },
-    { reads: 'an earlier DTO var in a function', engine: { b: "'e'" }, own: { a: "'d'", b: 'readA()' }, yields: 'd' },
-  ])('binds a DTO var over an engine var of its name: $reads', ({ engine: vars, own, yields }) => {
-    const engine = new FhirPathEngine({
-      model: r4Model,
-      vars: vars as Record<string, string>,
-      functions: { readA: { expression: '%a' } },
-    })
-    class Row extends engine.defineView('Patient', { vars: own as Record<string, string> }) {
-      value = this.column('%b')
-    }
-    expect(analyzeDto(Row)).toEqual([])
-    for (const options of [{}, { strict: true }, { vars: { other: '%b' } }]) {
-      expect({ ...Row.from({ resourceType: 'Patient' }, options) }).toEqual({ value: yields })
-    }
+  it("refuses a name of the engine's vars in a DTO's or view's vars, env, and callerEnv", () => {
+    const engine = new FhirPathEngine({ model: r4Model, vars: { patientName: 'name.first().text' } })
+    const refusal = "'patientName' is one of the engine's vars, which every row binds; rename it"
+    expect(() => engine.defineDto('Patient', { vars: { patientName: "'mine'" } })).toThrow(
+      `defineDto('Patient'): ${refusal}`
+    )
+    expect(() => engine.defineView('Patient', { env: { '%patientName': 'mine' } })).toThrow(refusal)
+    expect(() => engine.defineView('Patient', { callerEnv: ['patientName'] })).toThrow(refusal)
   })
 
   it.each([undefined, { unrelated: "'e'" }])("binds a call's var before the DTO var that reads it", vars => {
@@ -2333,30 +2322,16 @@ describe('analyzeDto', () => {
     expect({ ...row }).toEqual({ value: 'c' })
   })
 
-  it.each([
-    { hidden: "a call's var", engine: {}, own: { title: 'label()' }, call: { fallback: "'call'" } },
-    { hidden: 'an engine var', engine: { title: "'e'", fallback: '%title' }, own: { title: 'label()' }, call: {} },
-  ])("keeps a function's own env value when $hidden has the name", ({ engine: vars, own, call }) => {
+  it("keeps a function's own env value when a call's var has the name", () => {
     const engine = new FhirPathEngine({
       model: r4Model,
-      vars: vars as Record<string, string>,
       functions: { label: { expression: '%fallback', env: { fallback: 'own env' } } },
     })
-    class Row extends engine.defineView('Patient', { vars: own }) {
+    class Row extends engine.defineView('Patient', { vars: { title: 'label()' } }) {
       title = this.column('%title')
     }
-    expect({ ...Row.from({ resourceType: 'Patient' }, { vars: call as Record<string, string> }) }).toEqual({
-      title: 'own env',
-    })
-  })
-
-  it('does not bind a later DTO var early for one that has the name of an engine var', () => {
-    const engine = new FhirPathEngine({ model: r4Model, vars: { b: "'e'" } })
-    class Row extends engine.defineView('Patient', { vars: { b: '%later', later: "'d'" } }) {
-      value = this.column('%b')
-    }
-    expect(analyzeDto(Row).map(f => f.code)).toEqual(['unknown-variable'])
-    expect(() => Row.from({ resourceType: 'Patient' })).toThrow('Undefined environment variable %later')
+    const row = Row.from({ resourceType: 'Patient' }, { vars: { fallback: "'call'" } })
+    expect({ ...row }).toEqual({ title: 'own env' })
   })
 
   it('propagates typed caller environment through DTO vars into columns', () => {
@@ -2684,49 +2659,27 @@ describe('%resource in a class rooted at an element', () => {
 describe('a called column that reads its caller context', () => {
   const component = { code: { text: 'Systolic' }, valueQuantity: { value: 120 } }
 
-  it('reports a call that is always empty, because the caller has no value for what its column reads', () => {
+  it('is accepted at a call whose caller lacks what the column reads, which strict evaluation refuses', () => {
     class ConceptDto extends r4.defineDto('CodeableConcept') {
       codings = this.column('%context.coding')
-      viaVariable = this.column("defineVariable('c', %context).select(%c.coding)")
-      nested = this.column('$this.codings()')
       typo = this.column('codingg')
-      // These have a value whatever the caller is.
       isCoded = this.criteria("%context.coding.code = 'x'")
-      hasCoding = this.criteria('%context.coding')
       codingOrText = this.column('coalesce(%context.coding.code, text)')
-      guarded = this.column("iif(%context is CodeableConcept, %context.coding.code, 'component')")
     }
     const engine = r4.register(ConceptDto)
     class ComponentRow extends engine.defineView('Observation.component') {
       codings = this.column('code.codings()')
-      viaVariable = this.column('code.viaVariable()')
-      nested = this.column('code.nested()')
       typo = this.column('code.typo()')
       coded = this.column('code.isCoded()')
-      hasCoding = this.column('code.hasCoding()')
       codingOrText = this.column('code.codingOrText()')
-      guarded = this.column('code.guarded()')
     }
-    const missing = (column: string) =>
-      `Column '${column}()' is always empty here: Element 'coding' is not defined on FHIR.Observation.component`
-    expect(analyzeDto(ComponentRow).map(finding => [finding.member, finding.code, finding.message])).toEqual([
-      ['codings', 'unknown-element', missing('codings')],
-      ['viaVariable', 'unknown-element', missing('viaVariable')],
-      ['nested', 'unknown-element', `Column 'nested()' is always empty here: ${missing('codings')}`],
-    ])
-    expect({ ...ComponentRow.from(component) }).toEqual({
-      coded: false,
-      hasCoding: false,
-      codingOrText: 'Systolic',
-      guarded: 'component',
-    })
+    expect(analyzeDto(ComponentRow)).toEqual([])
+    expect({ ...ComponentRow.from(component) }).toEqual({ coded: false, codingOrText: 'Systolic' })
     // The class reports its own mistake.
     expect(analyzeDto(ConceptDto).map(finding => finding.member)).toEqual(['typo'])
-    // The engine's strict evaluation refuses the same call.
     class CodingRow extends engine.defineView('Observation.component') {
       codings = this.column('code.codings()')
     }
-    expect(CodingRow.from(component)).toEqual({ codings: undefined })
     expect(() => CodingRow.from(component, { strict: true })).toThrow(/unknown-element.*codings/)
   })
 
@@ -2739,19 +2692,6 @@ describe('a called column that reads its caller context', () => {
     }
     expect(Row.from({ resourceType: 'Patient', id: 'p1', name: [{ family: 'Shaw' }] })).toEqual({ owner: 'Patient/p1' })
     expect(analyzeDto(Row)).toEqual([])
-  })
-
-  it('reads a called body as the type it is called on when it decides that a call is always empty', () => {
-    class MomentDto extends r4.defineDto('dateTime') {
-      dayOnly = this.column('iif($this is date, $this, %resource.nope)')
-    }
-    class Row extends r4.register(MomentDto).defineView('Patient') {
-      born = this.column('birthDate.dayOnly()')
-      died = this.column('deceased.ofType(dateTime).dayOnly()')
-    }
-    const patient = { resourceType: 'Patient', birthDate: '2000-01-01', deceasedDateTime: '2020-01-01' } as const
-    expect({ ...Row.from(patient) }).toEqual({ born: '2000-01-01', died: undefined })
-    expect(analyzeDto(Row).map(finding => [finding.member, finding.code])).toEqual([['died', 'unknown-element']])
   })
 
   it('accepts a call after ofType() that the caller leaves empty', () => {
@@ -2782,65 +2722,5 @@ describe('a called column that reads its caller context', () => {
     }
     expect(Row.from(observation)).toEqual({ owner: 'Patient/o1' })
     expect(analyzeDto(Row)).toEqual([])
-    class First extends r4.register(ConceptDto, NameDto).defineView('Observation') {
-      owner = this.column('value.ofType(CodeableConcept).owner()')
-    }
-    expect(First.from(observation)).toEqual({ owner: undefined })
-    expect(analyzeDto(First).map(finding => finding.code)).toEqual(['unknown-element'])
-  })
-
-  it('accepts a call on one contained resource, whose element other resources repeat', () => {
-    class MedicationDto extends r4.defineDto('Medication') {
-      codeText = this.column('code.text')
-    }
-    class Row extends r4.register(MedicationDto).defineView('MedicationRequest') {
-      codeText = this.column('contained.first().codeText().upper()')
-    }
-    const medication = { resourceType: 'Medication', status: 'active', code: { text: 'aspirin' } }
-    const request = { resourceType: 'MedicationRequest', contained: [medication] } as const
-    expect(Row.from(request, { strict: true })).toEqual({ codeText: 'ASPIRIN' })
-    expect(analyzeDto(Row)).toEqual([])
-  })
-
-  it('keeps the type of one item that dispatch admits without it being the type the column is for', () => {
-    class AgeDto extends r4.defineDto('Age') {
-      shown = this.column('iif($this is Age, code, $this)')
-      quantity = this.column('iif($this is Age, %resource.birthDate, $this)')
-    }
-    class Row extends r4.register(AgeDto).defineView('Observation') {
-      unit = this.column('value.ofType(Quantity).shown().unit')
-      quantity = this.column('value.ofType(Quantity).quantity().unit')
-    }
-    const observation = { resourceType: 'Observation', valueQuantity: { value: 5, unit: 'mg' } } as const
-    expect({ ...Row.from(observation) }).toEqual({ unit: 'mg', quantity: 'mg' })
-    expect(analyzeDto(Row)).toEqual([])
-
-    // The declaration names the supertype too, so an Organization runs the body.
-    const stamp = {
-      expression: 'iif($this is Patient, gender, meta)',
-      signature: { input: { types: ['Resource', 'Patient'] } },
-    }
-    const engine = new FhirPathEngine({ model: r4Model, functions: { stamp } })
-    const meta = { lastUpdated: '2026-01-01T00:00:00Z' }
-    const contained = [{ resourceType: 'Organization', meta }]
-    expect(
-      engine.evaluate(
-        'Group.contained.first().stamp().lastUpdated',
-        { resourceType: 'Group', contained },
-        { strict: true }
-      )
-    ).toEqual([meta.lastUpdated])
-  })
-
-  it('reports it for an expression function that a called column runs', () => {
-    const engine = new FhirPathEngine({ model: r4Model, functions: { codingOf: { expression: '%context.coding' } } })
-    class ConceptDto extends engine.defineDto('CodeableConcept') {
-      codings = this.column('codingOf()')
-    }
-    class Row extends engine.register(ConceptDto).defineView('Observation.component') {
-      codings = this.column('code.codings()')
-    }
-    expect(analyzeDto(ConceptDto)).toEqual([])
-    expect(analyzeDto(Row).map(finding => [finding.member, finding.code])).toEqual([['codings', 'unknown-element']])
   })
 })

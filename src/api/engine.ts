@@ -57,7 +57,6 @@ import {
   type DtoProjection,
   type DtoProjectionInput,
   isDtoClass,
-  orderedVars,
   type RegisteredDtoClass,
   type RegisteredOptions,
   subjectMatchesDto,
@@ -710,15 +709,13 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
   }
 
   /**
-   * `merged(dtoCallOptions(dto, options))`, with the vars in the order they can
-   * be bound. No `varTypes` entry types a var of the DTO's own: the merge by name
+   * `merged(dtoCallOptions(dto, options))`. No `varTypes` entry types a var of the DTO's own: the merge by name
    * brings the engine's back, so they are dropped after it.
    */
   private mergedForDto(dto: DtoClass, options: EvaluateOptions): AsyncEvaluateOptions {
     const merged = this.merged(dtoCallOptions(dto, options, this.compileCached))
     const { vars } = dtoDefinition(dto)
-    if (vars !== undefined && merged.vars !== undefined) {
-      merged.vars = orderedVars(merged.vars, vars, merged.functions ?? {}, this.compileCached)
+    if (vars !== undefined) {
       merged.varTypes = withoutNames(merged.varTypes, vars)
     }
     return merged

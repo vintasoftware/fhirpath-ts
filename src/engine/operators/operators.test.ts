@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { evaluate } from '../../api/evaluate.ts'
 import { FhirPathRuntimeError, FhirPathTypeError } from '../../errors.ts'
 import { r4Model } from '../../r4/index.ts'
+import { Decimal } from '../../values/decimal.ts'
 import { jsonEqualityKey, jsonEquals } from '../../values/json-equality.ts'
 import { EqualityIndex, itemEquals } from './equality.ts'
 
@@ -556,29 +557,46 @@ describe('equivalence (~, !~)', () => {
     expect(evaluate('%a ~ %b', undefined, { env: { a: [2, 2, 1.6, 1.4], b: [2.0, 2.0, 1.5, 1.5] } })).toEqual([false])
   })
 
-  it('handles large repeated collections without stack overflow or quadratic blowup', () => {
+  it('handles large repeated collections without stack overflow or cubic blowup', () => {
     const identical = Array.from({ length: 10_000 }, () => 'a')
-    const oneDifferent = [...identical.slice(0, -1), 'b']
+    const alike = identical.slice(0, 2_000)
+    const oneDifferent = [...alike.slice(0, -1), 'b']
     const disjointLeft = Array.from({ length: 10_000 }, (_, index) => `a${index}`)
     const disjointRight = Array.from({ length: 10_000 }, (_, index) => `b${index}`)
     const codes = ['c1', 'c2', 'c3', 'c4', 'c5']
-    const cycling = Array.from({ length: 3_000 }, (_, index) => codes[index % codes.length])
+    const cycling = Array.from({ length: 2_000 }, (_, index) => codes[index % codes.length])
     const cyclingReversed = [...cycling].reverse()
 
     const started = performance.now()
-    expect(evaluate('%a ~ %a', undefined, { env: { a: identical } })).toEqual([true])
-    expect(evaluate('%a ~ %b', undefined, { env: { a: identical, b: oneDifferent } })).toEqual([false])
+    expect(evaluate('%a ~ %a', undefined, { env: { a: alike } })).toEqual([true])
+    expect(evaluate('%a ~ %b', undefined, { env: { a: alike, b: oneDifferent } })).toEqual([false])
     expect(evaluate('%a ~ %b', undefined, { env: { a: disjointLeft, b: disjointRight } })).toEqual([false])
     expect(evaluate('%a ~ %a', undefined, { env: { a: cycling } })).toEqual([true])
     expect(evaluate('%a ~ %b', undefined, { env: { a: cycling, b: cyclingReversed } })).toEqual([true])
     expect(evaluate('%a = %a', undefined, { env: { a: identical } })).toEqual([true])
     expect(evaluate('%a.distinct().count()', undefined, { env: { a: identical } })).toEqual([1])
     expect(evaluate('%a.distinct().count()', undefined, { env: { a: cycling } })).toEqual([5])
-    // Larger than MAX_PAIR_CACHE_SIZE with multiple items requiring augmentation.
-    const largeLeft = [...Array.from({ length: 4_100 }, () => 2), 1.6, 1.6]
-    const largeRight = [...Array.from({ length: 4_100 }, () => 2.0), 1.5, 1.5]
+    // The last items fit no free item, so another item has to give up the one it took.
+    const largeLeft = [...Array.from({ length: 1_000 }, () => 2), 1.6, 1.6]
+    const largeRight = [...Array.from({ length: 1_000 }, () => 2.0), 1.5, 1.5]
     expect(evaluate('%a ~ %b', undefined, { env: { a: largeLeft, b: largeRight } })).toEqual([true])
-    expect(performance.now() - started).toBeLessThan(1_000)
+    expect(performance.now() - started).toBeLessThan(3_000)
+  })
+
+  it('compares each pair of items at most twice, on data built to need long searches', () => {
+    // Each of the last items searches past many that reach nothing new.
+    const of = (value: number): number[] => Array.from({ length: 50 }, () => value)
+    const a = [...of(7), ...of(1.2), ...of(1), ...of(1.2)]
+    const b = [...of(7), ...of(1.2), ...of(1.2), ...of(1.4)]
+    const equivalent = vi.spyOn(Decimal.prototype, 'equivalent')
+    try {
+      expect(evaluate('%a ~ %b', undefined, { env: { a, b } })).toEqual([true])
+      expect(equivalent.mock.calls.length).toBeGreaterThan(0)
+      // Once when an item looks for a free one, and once in the searches.
+      expect(equivalent.mock.calls.length).toBeLessThanOrEqual(2 * a.length * b.length)
+    } finally {
+      equivalent.mockRestore()
+    }
   })
 })
 

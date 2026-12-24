@@ -256,13 +256,13 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   it in the call's `env: { resource }`. A DTO column that only classes on the
   resource call declares it too, and those classes need no `env`
   ([#185](https://github.com/vintasoftware/fhirpath-ts/issues/185)).
-- **Breaking:** `analyzeDto()` and `fhirpath-check` report a call to a DTO column
-  that is always empty, because the column reads an element that the caller's
-  `%resource`, `%rootResource`, or `%context` does not have. In a view on
-  `Observation.component`, a call `code.codings()` to a `CodeableConcept` column
-  `%context.coding` is an `unknown-element` error, and a precompiled build
-  refuses it. Strict evaluation already threw. A column that still gives a value
-  there, such as `coalesce(%context.coding.code, text)`, is not reported.
+- **Breaking:** `defineDto()` and `defineView()` refuse a name of the engine's
+  `vars` in the class's `env`, `vars`, or `callerEnv`. A DTO var replaced an
+  engine var of its name, which could change what another engine var gave, and a
+  DTO `env` or `callerEnv` name made every row throw. Rename one of the two. The
+  vars of a row now bind in one order: the engine's, the call's, then the DTO's.
+  So a DTO var can read a var that the call passes, and a call's var no longer
+  reads a DTO's.
 - An element read from a mix that includes `Resource`, such as
   `(Account | Account.contained).subject`, has every type a contained resource
   may give it. The checker reported `unknown-element` or `always-empty` on a path
@@ -323,9 +323,6 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   `%loinc` with its built-in type, because the class may bind the name itself. A
   valid column could be reported. `analyzeDto()` and the CLI import pass check
   these names.
-- A DTO var that has the name of an engine var can read an earlier var of the
-  DTO. Every row threw `Undefined environment variable`, though `analyzeDto()`
-  accepted the class. A DTO var can also read a var the projecting call passes.
 - `toQuantity()` and `convertsToQuantity()` convert between calendar
   year/month units and day/time calendar words using the FHIRPath 3.0.0
   conversion table (`1 year = 365 days`, `1 month = 30 days`):

@@ -229,7 +229,7 @@ export function forEachDtoExpression(
         projected: true,
         variables: {
           ...callerNames,
-          ...context.variables,
+          ...withoutNames(context.variables, definition.vars),
           ...declared,
           ...PROJECT_ROW_VARIABLES,
         },

@@ -617,8 +617,6 @@ class Analyzer {
   private typingBody = false
   /** The reports, at a call, of a variable a called column does not see, so a call to that call keeps the message. */
   private readonly variableReads = new WeakSet<AnalyzerDiagnostic>()
-  /** Whether the column body being walked has read `%context`, `%resource`, or `%rootResource`, which its caller sets. */
-  private readsCallContext = false
   /** Inside repeatedItems()'s exploratory walks, which read an unknown element as empty, as the runtime does. */
   private exploringRepeat = 0
   private readonly reportUnchecked: boolean
@@ -783,7 +781,6 @@ class Analyzer {
    * analyzer (AnalyzeOptions is the place this will grow).
    */
   private walkExternal(node: AstNode & { kind: 'external' }, scope: VariableScope): StaticState {
-    this.readsCallContext ||= CALL_CONTEXT_NAMES.has(node.name)
     const defined = scope.vars.get(node.name)
     if (defined !== undefined) {
       return defined
@@ -970,11 +967,6 @@ class Analyzer {
           'error',
           node.name
         )
-        // A called column's caller may have no value for the element, and the body goes on without it.
-        // The engine reads `resourceType` from JSON, though no resource type defines it.
-        if (this.inColumnBody && node.name !== 'resourceType') {
-          return singleState([])
-        }
       }
       if (this.exploringRepeat > 0) {
         return { types: [], single: true, ordered: true }
@@ -1310,7 +1302,7 @@ class Analyzer {
       functionScope.vars.delete(name)
     }
     const diagnosticCount = this.diagnostics.length
-    const { functions: callerFunctions, bodyEnv: callerEnv, inColumnBody, inPossibleBody, readsCallContext } = this
+    const { functions: callerFunctions, bodyEnv: callerEnv, inColumnBody, inPossibleBody } = this
     // Both lie over the caller's, which a function the body calls reads too (`bodyContext`).
     this.functions = overlaid(callerFunctions, ownFunctions)
     this.inColumnBody = inColumnBody || ownVariables
@@ -1323,7 +1315,6 @@ class Analyzer {
     })
     this.bodyEnv = overlaid(callerEnv, new Map(typedNames))
     this.inPossibleBody = inPossibleBody || !reportsUnbound
-    this.readsCallContext = false
     let result = UNKNOWN
     this.activeExpressionFunctions.add(declaration)
     this.frames.push(input)
@@ -1339,11 +1330,7 @@ class Analyzer {
           diagnostic.message = `Custom function '${name}': ${diagnostic.message}`
         }
       } else {
-        // A call on an empty focus, as `%resource.ofType(Observation).label()` may be, is empty
-        // by the caller's choice, whatever its body reads.
-        const dropped = this.diagnostics
-          .splice(diagnosticCount)
-          .filter(({ code }) => code !== 'unknown-element' || input.types?.length !== 0)
+        const dropped = this.diagnostics.splice(diagnosticCount)
         // One report for each name, however often the body reads it.
         const once = (code: string): AnalyzerDiagnostic[] => [
           ...new Map(dropped.filter(found => found.code === code).map(found => [found.message, found])).values(),
@@ -1355,23 +1342,19 @@ class Analyzer {
           // The focus did not choose this declaration, so its body may never run.
         } else if (!ownVariables && this.activeExpressionFunctions.size > 1) {
           // Another body makes this call, so the call to that body reports what this one reads.
-          this.diagnostics.push(...unknown, ...dropped.filter(({ code }) => code === 'unknown-element'))
+          this.diagnostics.push(...unknown)
         } else if (!ownVariables || unowned.length > 0) {
           for (const { code, message, name: read } of ownVariables ? unowned : unknown) {
             this.report(code, `In '${name}()', ${message}`, node.span, 'error', read)
           }
         } else {
           this.reportUnboundColumnName(node, declaration[COLUMN_NAMES], unbound, callerScope)
-          if (result.types?.length === 0 && this.readsCallContext) {
-            this.reportEmptyColumn(node, declaration, dropped)
-          }
         }
       }
       this.frames.pop()
       this.activeExpressionFunctions.delete(declaration)
       this.inColumnBody = inColumnBody
       this.inPossibleBody = inPossibleBody
-      this.readsCallContext ||= readsCallContext
     }
   }
 
@@ -1434,34 +1417,6 @@ class Analyzer {
         )
         return
       }
-    }
-  }
-
-  /**
-   * Reports a call to a DTO column that is always empty, because its body reads
-   * an element that the caller's `%context`, `%resource`, or `%rootResource`
-   * does not have. The column's class is right to read it, because another
-   * caller's value may have it. A criteria column gives `false`, not empty, and
-   * an empty focus runs the first declaration of the name, whichever the static
-   * focus selects.
-   */
-  private reportEmptyColumn(
-    node: AstNode & { kind: 'call' },
-    declaration: Declaration,
-    dropped: readonly AnalyzerDiagnostic[]
-  ): void {
-    if (declaration.criteria === true || declaration !== declarations(this.functions, node.name)[0]) {
-      return
-    }
-    const missing = dropped.find(diagnostic => diagnostic.code === 'unknown-element')
-    if (missing !== undefined) {
-      this.report(
-        'unknown-element',
-        `Column '${node.name}()' is always empty here: ${missing.message}`,
-        node.span,
-        'error',
-        missing.name
-      )
     }
   }
 
@@ -2294,9 +2249,6 @@ const NARROW_HINT = ' — narrow it to one item with first(), last(), or single(
 function isCollection(state: StaticState): boolean {
   return state.types !== undefined && state.single === false
 }
-
-/** The variables that read the subject a projection runs on; a called DTO column reads its caller's. */
-export const CALL_CONTEXT_NAMES: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
 
 /** A host declaration as the analyzer reads it: the host's own object, or several of one name merged. */
 export type Declaration = SingleDeclaredFunction & {
