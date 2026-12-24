@@ -106,8 +106,8 @@
           <article>
             <h3>The analyzer</h3>
             <p>
-              Unknown elements, wrong types, singleton misuse, missing units, and equalities that can
-              never hold — flagged statically. Runs in CI two ways: the <code>fhirpath-check</code> CLI, or the
+              Unknown elements, wrong types, singleton misuse, and equalities that can never hold —
+              flagged statically. Runs in CI two ways: the <code>fhirpath-check</code> CLI, or the
               <code>fhirpath/no-invalid-expressions</code> ESLint rule.
             </p>
           </article>
@@ -184,8 +184,8 @@ given.evaluate(patient)[0].toFixed(1)   // won't compile: it's a string</pre>
 // choice elements use their stem name
 
 analyzeExpression('Patient.name.given.substring(1)', opts)
-// substring() expects a single item as input, but this is a collection
-// — narrow it to one item with first(), last(), or single()</pre>
+// substring() expects a single item as input, but this is a collection (FHIRPath
+// strict evaluation) — narrow it to one item with first(), last(), or single()</pre>
             <p class="layer-note">
               Typos, choice-key misuse, singleton misuse, equality that can never hold — the whole
               class TypeScript's type system can't express. The analyzer reads the expression
@@ -213,8 +213,7 @@ analyzeExpression('Patient.name.given.substring(1)', opts)
               returns <code>[]</code>, so the typo in <code>namee</code> gives the same result as
               valid data that happens to be absent. The fhirpath-check CLI / ESLint rule above
               catches it before this line runs, and <code>strict: true</code> makes this call throw.
-              Invalid function calls and cardinality violations always throw. Units that do not convert
-              give <code>[]</code>, as the specification says.
+              Invalid function calls and cardinality violations still throw at runtime.
             </p>
           </div>
         </article>

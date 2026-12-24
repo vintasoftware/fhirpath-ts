@@ -18,7 +18,7 @@ export const SAMPLES: Sample[] = [
     id: 'analyze',
     label: 'analyze',
     runnable: false,
-    code: `import { r4 } from 'fhirpath-ts/r4'
+    code: `import { r4, r4Model } from 'fhirpath-ts/r4'
 import { analyzeExpression } from 'fhirpath-ts/analyzer'
 
 const patient = {
@@ -42,7 +42,7 @@ r4.evaluate('Patient.name.given', weight)
 r4.evaluate('Patient.namee.given', patient)
 
 // The analyzer is callable directly, too:
-analyzeExpression('Observation.valueQuantity', { inputType: 'Observation' })
+analyzeExpression('Observation.valueQuantity', { model: r4Model, inputType: 'Observation' })
 `,
   },
   {
@@ -105,16 +105,15 @@ const rows = r4.project(patients, {
   // %rowIndex is typed, so this fallback needs no explicit result declaration:
   key: '(Patient.id | %rowIndex.toString()).first()',
   name: "(Patient.name.first().family + ' ' + Patient.name.first().given.join(' ')).trim()",
-  // as: 'Date' gives JS Dates, at midnight in your timezone; the partial birthDate becomes June 1:
+  // as: 'Date' coerces to JS Dates, at midnight in your timezone; the partial birthDate becomes June 1:
   born: { path: 'Patient.birthDate', as: 'Date' },
-  // default fills an empty result — and types the column string, not string | undefined:
+  // default fills an empty result — and takes undefined out of the column's type:
   gender: { path: 'Patient.gender', default: 'unknown' },
   // test columns are boolean criteria (empty → false), like r4.test():
   named: { test: 'Patient.name.exists()' },
 })
 
 console.log(rows)
-console.log('born:', rows.map(row => row.born?.toLocaleDateString()))
 `,
   },
   {
