@@ -8,6 +8,20 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-24
+
+This release adds `precompileDtos()`, a Vite plugin that compiles DTO and view
+columns to JavaScript, so a browser bundle leaves out the engine and the R4
+model. Evaluation and projection take about a third of the time. Quantities and
+durations compare, convert, and multiply by the rules of FHIRPath 3.0.0 and
+UCUM, and a declaration in `envTypes` or `callerEnv` types the value it names.
+Many changes are breaking: see the entries marked in **Changed** and **Fixed**.
+The largest are that an `env` value must fit its declaration, engine defaults
+are frozen, a DTO column called as a function no longer reads its caller's
+variables, `%resource` throws on JSON of an element, an unqualified type name
+resolves in the model first, and `=` on complex values compares the `id` and
+`extension` of the primitives inside them.
+
 ### Added
 
 - `fhirpath-ts/vite` exports `precompileDtos()`, a build plugin that compiles
