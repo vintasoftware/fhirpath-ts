@@ -174,7 +174,7 @@ function evaluate() {
 
   readoutEl.dataset.state = state
   if (diagnostics.length === 0) {
-    readoutLineEl.textContent = 'No problems. Safe to run against a real resource.'
+    readoutLineEl.textContent = 'No problems.'
   } else {
     const n = diagnostics.length
     readoutLineEl.textContent = `${n} ${n === 1 ? 'problem' : 'problems'} found before running:`
