@@ -4,7 +4,7 @@ import { RUNTIME_SPECIFIER } from './modules.ts'
 import { precompileDtos } from './vite.ts'
 
 /** The plugin with the paths Node gives on Windows. The worker's answer is fixed, as its process runs on this system. */
-const FILE = String.raw`C:\app\src\patient.dto.ts`
+const FILE = String.raw`C:\Users\RUNNER~1\app\patient.dto.ts`
 
 vi.mock('node:path', async importOriginal => {
   const path = await importOriginal<typeof import('node:path')>()
@@ -12,7 +12,9 @@ vi.mock('node:path', async importOriginal => {
 })
 vi.mock('node:fs', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs')>()
-  return { ...fs, realpathSync: { native: (file: string) => file } }
+  const native = (file: string): string =>
+    file.replaceAll('/', '\\').replace('c:', 'C:').replace('RUNNER~1', 'runneradmin')
+  return { ...fs, existsSync: () => true, realpathSync: Object.assign((file: string) => file, { native }) }
 })
 vi.mock('node:child_process', () => ({
   spawnSync: () => ({
@@ -36,11 +38,15 @@ const context = {
   resolve: () => Promise.resolve(null),
 }
 
-it('finds a compiled module by the id Vite gives it on Windows', async () => {
-  const plugin = precompileDtos({ cwd: String.raw`C:\app` })
+it.each([
+  'C:/Users/RUNNER~1/app/patient.dto.ts',
+  'C:/Users/runneradmin/app/patient.dto.ts',
+  'c:/Users/runneradmin/app/patient.dto.ts',
+])('finds a compiled module by the id %s', async id => {
+  const plugin = precompileDtos({ cwd: String.raw`C:\Users\RUNNER~1\app` })
   plugin.buildStart.call(context)
-  const id = 'C:/app/src/patient.dto.ts'
   expect(plugin.transform.call(context, 'source;', id)?.code).toBe('source;/* columns */')
+  expect(plugin.transform.call(context, 'source;', id.replace('/app/', '/other/'))).toBeNull()
   const runtime = await plugin.resolveId.call(context, 'fhirpath-ts', id)
   expect(runtime).toMatch(/\/precompiled\/index\.ts$/)
   expect(await plugin.resolveId.call(context, RUNTIME_SPECIFIER, undefined)).toBe(runtime)
@@ -49,7 +55,7 @@ it('finds a compiled module by the id Vite gives it on Windows', async () => {
 it('names the files Vite restarts its server for as Vite does', () => {
   vi.stubEnv('VITEST', undefined)
   const configFileDependencies: string[] = []
-  precompileDtos({ cwd: String.raw`C:\app` }).configResolved.handler({ command: 'serve', configFileDependencies })
+  precompileDtos({ cwd: 'C:/' }).configResolved.handler({ command: 'serve', configFileDependencies })
   vi.unstubAllEnvs()
-  expect(configFileDependencies).toEqual(['C:/app/src/patient.dto.ts'])
+  expect(configFileDependencies).toEqual(['C:/Users/RUNNER~1/app/patient.dto.ts'])
 })

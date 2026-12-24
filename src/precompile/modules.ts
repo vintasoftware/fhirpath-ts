@@ -3,7 +3,6 @@
  * imports them to check them. The result holds, for each module, the source to
  * append to it so the classes run on the precompiled runtime.
  */
-import { realpathSync } from 'node:fs'
 import { glob, readFile } from 'node:fs/promises'
 import { register } from 'node:module'
 import { resolve, sep } from 'node:path'
@@ -57,10 +56,8 @@ let loads: MessagePort | undefined
 /** This package's own modules, which are not the project's. */
 const PACKAGE = fileURLToPath(new URL('..', import.meta.url))
 
-/** The id a bundler gives a file: its real path, which Vite writes with `/` on Windows too. */
-export function moduleId(file: string): string {
-  return realpathSync.native(file).replaceAll(sep, '/')
-}
+/** A path as Vite writes it: with `/`, on Windows too. */
+export const vitePath = (file: string): string => file.replaceAll(sep, '/')
 
 /** The modules matching `patterns` under `cwd`, by absolute path, in a fixed order. */
 export async function matchedFiles(patterns: readonly string[], cwd: string): Promise<string[]> {
