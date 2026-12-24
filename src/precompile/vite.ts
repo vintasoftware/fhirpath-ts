@@ -10,13 +10,13 @@
  */
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync, realpathSync, statSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { DEFAULT_DTO_GLOB } from '../cli/dto-check.ts'
 import type { UnsupportedExpression } from './dto.ts'
-import { type FileVersion, matchedFiles, type PrecompiledModules, RUNTIME_SPECIFIER } from './modules.ts'
+import { type FileVersion, matchedFiles, moduleId, type PrecompiledModules, RUNTIME_SPECIFIER } from './modules.ts'
 
 export interface PrecompileOptions {
   /**
@@ -98,9 +98,11 @@ export interface PrecompilePlugin {
 const ENGINE_SPECIFIERS: ReadonlySet<string> = new Set(['fhirpath-ts', 'fhirpath-ts/r4'])
 
 /** Internal path to the precompiled runtime entry, resolved next to this plugin. */
-const RUNTIME_ENTRY = fileURLToPath(
-  /* v8 ignore next -- the tests run the source; `pnpm check:package` runs the built plugin */
-  new URL(import.meta.url.endsWith('.ts') ? '../precompiled/index.ts' : '../precompiled/index.js', import.meta.url)
+const RUNTIME_ENTRY = moduleId(
+  fileURLToPath(
+    /* v8 ignore next -- the tests run the source; `pnpm check:package` runs the built plugin */
+    new URL(import.meta.url.endsWith('.ts') ? '../precompiled/index.ts' : '../precompiled/index.js', import.meta.url)
+  )
 )
 
 /** A module id without the query a bundler may add. */
@@ -228,8 +230,7 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
       }
       warn(`${message}\nEvery DTO module stays on the engine.`)
     }
-    // A bundler names a module by its real path.
-    modules = new Map(Object.entries(result.modules).map(([file, appendix]) => [realpathSync(file), appendix]))
+    modules = new Map(Object.entries(result.modules).map(([file, appendix]) => [moduleId(file), appendix]))
     dependencies = result.dependencies
     engineFiles = undefined
   }
@@ -258,7 +259,7 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
           compile(message => {
             config.logger?.warn(message)
           })
-          config.configFileDependencies?.push(...Object.keys(dependencies))
+          config.configFileDependencies?.push(...Object.keys(dependencies).map(moduleId))
         }
       },
     },
@@ -276,7 +277,7 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
             // The running server learns of the new files too: they may not compile
             // yet, and it then keeps running until one of them changes.
             const known = server.config.configFileDependencies
-            const added = files.map(file => realpathSync(file)).filter(file => !known.includes(file))
+            const added = files.map(moduleId).filter(file => !known.includes(file))
             known.push(...added)
             return added.length > 0 ? server.restart() : undefined
           })

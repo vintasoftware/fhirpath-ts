@@ -674,6 +674,62 @@ describe('precompiled columns give the engine result', () => {
     })
   })
 
+  describe('a primitive with only its `_name` sibling, such as a data-absent-reason', () => {
+    const unknown = { extension: [{ url: 'http://example.org/reason', valueCode: 'unknown' }] }
+    const absent = {
+      resourceType: 'Patient',
+      _active: unknown,
+      _gender: unknown,
+      _birthDate: { id: 'b' },
+      _multipleBirthInteger: unknown,
+      name: [{ _family: unknown, given: [null, 'Amy', null], _given: [unknown, null, null, { id: 'g' }] }],
+    }
+    const read = (expression: string): unknown[] => {
+      const { engine, precompiled } = both(single('Patient', expression))
+      const rows = [outcome(precompiled.Row, absent), outcome(engine.Row, absent)]
+      return rows.map(row => (row as { value: unknown }).value)
+    }
+
+    it.each<[string, unknown[]]>([
+      // It is an item, with no value for a row.
+      ['birthDate', []],
+      ['birthDate.exists()', [true]],
+      ["iif(gender.exists(), 'known', 'missing')", ['known']],
+      ['name.given.count()', [3]],
+      ['name.given', ['Amy']],
+      ['name.given.first()', []],
+      ['name.given.distinct().count()', [3]],
+      ['name.where(family.exists()).count()', [1]],
+      ['multipleBirth.exists()', [true]],
+      ['multipleBirth.ofType(boolean).exists()', [false]],
+      // It equals another by its id and extensions, and no value.
+      ['gender = gender', [true]],
+      ['gender = name.first().family', [true]],
+      ['birthDate.toString() = gender', []],
+      ["gender = 'male'", [false]],
+      ["gender != 'male'", [true]],
+      ["gender in ('male' | 'female')", [false]],
+      // It reads as empty where a function needs a value.
+      ['gender.upper()', []],
+      ["gender & 'x'", ['x']],
+      ["name.given.join('-')", ['Amy']],
+      ['multipleBirth.ofType(integer) > 1', []],
+      ["'abc'.substring(multipleBirth.ofType(integer))", []],
+      ['birthDate.toString()', []],
+      ['gender.convertsToQuantity()', [false]],
+      // Any item but a Boolean is true where a Boolean is expected.
+      ['active and true', []],
+      ['active or true', [true]],
+      ['gender and true', [true]],
+      ['active.not()', []],
+      ['gender.not()', [false]],
+      // A native function receives values only.
+      ['gender.size()', [0]],
+    ])('%s', (expression, expected) => {
+      expect(read(expression)).toEqual([expected, expected])
+    })
+  })
+
   it('the text of an integer is not kept beside a decimal of the same choice', () => {
     const { engine, precompiled } = both(lib => {
       class Row extends lib.r4.defineView('ValueSet') {
