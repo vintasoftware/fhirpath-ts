@@ -1001,10 +1001,12 @@ engine is in the output.
   makes share one, and it is not in the module's scope. Env values,
   functions, and data are read at run time through `$.e`, `$.f`, and the
   context, never written into the source.
-- The plugin names a file as the bundler does, through `moduleId`: Vite writes
-  `/` on Windows, where Node gives `\`. A map keyed by Node's path finds no module
-  there, and the build then ships the engine without a word.
-  `src/precompile/vite-windows.test.ts` runs the plugin on Windows paths.
+- The plugin finds the module of an id by the file it names (`appendixOf`), never
+  by comparing paths as text. Windows spells one path in several ways, and Vite's
+  may not be Node's: `/` for `\`, `c:` for `C:`, `RUNNER~1` for `runneradmin`. A
+  module it does not find stays on the engine, and the build says nothing. CI
+  does not run on Windows: `src/precompile/vite-windows.test.ts` runs the plugin
+  on such paths, and a change here is worth one run of `vite.test.ts` there.
 - What the runtime refuses is found by running it, never by reading source. A
   source check cannot tell which code the bundler drops or which value a name
   holds, so it fails builds that run. Do not load the compiled modules in the build
