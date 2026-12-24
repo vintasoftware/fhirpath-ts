@@ -3,7 +3,7 @@ import { childValue } from '../fhir/element-origin.ts'
 import { extensionArraysOf } from '../fhir/extensions.ts'
 import { validateNarrative } from '../fhir/html-checks.ts'
 import { singleton, wrapBoolean } from '../values/collection.ts'
-import { compareQuantities, promoteQuantity } from '../values/quantity.ts'
+import { compareQuantities, quantityOperand } from '../values/quantity.ts'
 import { SYSTEM_QUANTITY, SYSTEM_STRING, systemTypeOf, type TypedValue } from '../values/typed-value.ts'
 import { argAt, registerFunction } from './registry.ts'
 
@@ -111,8 +111,8 @@ registerFunction('comparable', {
   evaluate: (context, input, args, evaluateNode) => {
     const left = singleton(input)
     const right = singleton(evaluateNode(argAt(args, 0), context, input))
-    const a = left === undefined ? undefined : promoteQuantity(left)
-    const b = right === undefined ? undefined : promoteQuantity(right)
+    const a = left === undefined ? undefined : quantityOperand(left)
+    const b = right === undefined ? undefined : quantityOperand(right)
     if (a === undefined || b === undefined) {
       return []
     }

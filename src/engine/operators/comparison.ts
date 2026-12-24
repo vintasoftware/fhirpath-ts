@@ -1,7 +1,7 @@
 import { FhirPathTypeError } from '../../errors.ts'
 import { Temporal } from '../../values/datetime.ts'
 import { asNumeric } from '../../values/numeric.ts'
-import { coerceQuantityPair, compareQuantities } from '../../values/quantity.ts'
+import { compareQuantities, quantityOperands } from '../../values/quantity.ts'
 import { compareTemporal } from '../../values/temporal-compare.ts'
 import { SYSTEM_STRING, systemTypeOf, type TypedValue } from '../../values/typed-value.ts'
 
@@ -37,7 +37,7 @@ export function compareValues(a: TypedValue, b: TypedValue): number | undefined 
     }
     return comparison
   }
-  const quantityPair = coerceQuantityPair(a, b)
+  const quantityPair = quantityOperands(a, b)
   if (quantityPair) {
     return compareQuantities(quantityPair[0], quantityPair[1])
   }

@@ -14,7 +14,7 @@ import { Decimal } from './decimal.ts'
  */
 
 /** Base dimensions; every known unit reduces to a product of these. */
-type Dimension = 'g' | 'm' | 's' | 'mol' | 'K' | '1'
+type Dimension = 'g' | 'm' | 's' | 'mol' | 'K' | 'eq' | 'osm' | 'By' | '1'
 
 interface UnitAtom {
   dimension: Dimension
@@ -57,6 +57,13 @@ const ATOMS: Readonly<Record<string, UnitAtom>> = {
   Cel: { dimension: 'K', factor: '1.8', prefixable: true, special: { kind: 'offset', offset: '273.15' } },
   '[degF]': { dimension: 'K', factor: '1', prefixable: false, special: { kind: 'offset', offset: '459.67' } },
   '[degRe]': { dimension: 'K', factor: '2.25', prefixable: false, special: { kind: 'offset', offset: '218.52' } },
+  // UCUM defines both as the mole, but how many a mole gives depends on the substance:
+  // 1 mmol of calcium is 2 meq. Each converts only to its own prefixed forms.
+  eq: { dimension: 'eq', factor: '1', prefixable: true },
+  osm: { dimension: 'osm', factor: '1', prefixable: true },
+  // Apart from the numbers: UCUM reads a byte as 8, so `1 'By' = 8` would be true.
+  By: { dimension: 'By', factor: '1', prefixable: true },
+  bit: { dimension: 'By', factor: '0.125', prefixable: true },
   '1': { dimension: '1', factor: '1', prefixable: false },
   '%': { dimension: '1', factor: '0.01', prefixable: false },
   // UCUM's "the number ten for arbitrary powers": `10*3` is 10^3 once the exponent applies.
@@ -85,16 +92,33 @@ const ATOMS: Readonly<Record<string, UnitAtom>> = {
 
 /**
  * Units UCUM defines from other units, as its table writes them: the value and
- * the unit it is measured in. These are the force and pressure units that
- * blood-pressure conversions need. All are metric, so they take prefixes. Each
- * reduces once, in table order, so a definition may name an earlier entry.
+ * the unit it is measured in. These are the pressure, energy, and enzyme units
+ * of clinical results, and the US volumes of doses. Each reduces once, in table
+ * order, so a definition may name an earlier entry. UCUM's bracketed customary
+ * units (`customary`) take no prefix; the others do.
  */
-const DERIVED: Readonly<Record<string, { factor: string; unit: string }>> = {
+const DERIVED: Readonly<Record<string, { factor: string; unit: string; customary?: true }>> = {
   Hz: { factor: '1', unit: '1/s' },
   N: { factor: '1', unit: 'kg.m/s2' },
   Pa: { factor: '1', unit: 'N/m2' },
   // UCUM defines the meter of mercury column as 133.3220 kPa.
   'm[Hg]': { factor: '133.322', unit: 'kPa' },
+  'm[H2O]': { factor: '9.80665', unit: 'kPa' },
+  bar: { factor: '100000', unit: 'Pa' },
+  J: { factor: '1', unit: 'N.m' },
+  W: { factor: '1', unit: 'J/s' },
+  cal: { factor: '4.184', unit: 'J' },
+  '[Cal]': { factor: '1', unit: 'kcal', customary: true },
+  kat: { factor: '1', unit: 'mol/s' },
+  U: { factor: '1', unit: 'umol/min' },
+  '[gal_us]': { factor: '231', unit: '[in_i]3', customary: true },
+  '[qt_us]': { factor: '0.25', unit: '[gal_us]', customary: true },
+  '[pt_us]': { factor: '0.5', unit: '[qt_us]', customary: true },
+  '[cup_us]': { factor: '0.5', unit: '[pt_us]', customary: true },
+  '[foz_us]': { factor: '0.125', unit: '[cup_us]', customary: true },
+  '[tbs_us]': { factor: '0.5', unit: '[foz_us]', customary: true },
+  // A third of a tablespoon, written in cubic inches to stay an exact decimal.
+  '[tsp_us]': { factor: '0.30078125', unit: '[in_i]3', customary: true },
 }
 
 /** Units that are volumes even though their atom row reduces through meters. */
@@ -113,6 +137,7 @@ const PREFIXES: Readonly<Record<string, string>> = {
   u: '0.000001',
   n: '0.000000001',
   p: '0.000000000001',
+  f: '0.000000000000001',
 }
 
 /** Every spelling of a special unit, prefixed ones included, derived from `ATOMS`. */
@@ -252,14 +277,14 @@ for (const [key, atom] of Object.entries(ATOMS)) {
     ...(atom.special !== undefined && { special: atom.special }),
   })
 }
-for (const [key, { factor, unit }] of Object.entries(DERIVED)) {
+for (const [key, { factor, unit, customary }] of Object.entries(DERIVED)) {
   // Every definition reduces; a table error fails here, when the module loads.
   const definition = canonicalizeUnit(unit) as CanonicalUnit
   UNITS.set(key, {
     symbol: key,
     factor: multiplyRational(definition.factor, decimalStringToRational(factor)),
     dimensions: definition.dimensions,
-    prefixable: true,
+    prefixable: customary !== true,
   })
 }
 

@@ -429,6 +429,10 @@ Set `collection: true` for an array. Other options are:
 | `collection` | Return all results instead of one scalar |
 | `required` | DTO columns only: the input must carry this path; see [Required columns](#required-columns) |
 
+`as: 'Date'` reads a date without a time as midnight in the host's timezone, so
+`getDate()` and `toLocaleDateString()` give the day as written. `toISOString()`
+may then give another day; keep the string when you need its text.
+
 `type` is a TypeScript declaration. The runtime does not validate it, and a call
 to a registered column does not take its type from it
 ([Registering DTOs](#registering-dtos)). Use the
@@ -901,7 +905,7 @@ replace engine defaults, except `env`, `envTypes`, `vars`, `varTypes`, and
 | `envTypes` | Declared types of `env` values, applied when they are bound; see [Type context declarations](#type-context-declarations) |
 | `vars` | FHIRPath bindings evaluated against the input |
 | `varTypes` | Static declarations or explicit overrides for `vars` |
-| `now` | Clock for `now()`, `today()`, and `timeOfDay()` |
+| `now` | Clock for `now()`, `today()`, and `timeOfDay()`, read in the host's timezone |
 | `trace` | Sink for `trace()` calls |
 | `functions` | Host or expression-defined functions |
 | `regex` | Regular expression implementation |

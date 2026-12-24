@@ -12,12 +12,12 @@ import {
 import { jsonValue } from '../../values/json-numbers.ts'
 import { asNumeric } from '../../values/numeric.ts'
 import {
-  coerceQuantityPair,
   compareQuantities,
   hasComparator,
-  promoteQuantity,
   quantitiesEquivalent,
-  quantityEqualityKey,
+  quantityEqualityKeys,
+  quantityOperand,
+  quantityOperands,
 } from '../../values/quantity.ts'
 import { compareTemporal, temporalEqualityKey } from '../../values/temporal-compare.ts'
 import {
@@ -62,7 +62,7 @@ export function pairEquals(a: TypedValue, b: TypedValue): boolean | undefined {
     }
     return comparison === 0
   }
-  const quantityPair = coerceQuantityPair(a, b)
+  const quantityPair = quantityOperands(a, b)
   if (quantityPair) {
     const comparison = compareQuantities(quantityPair[0], quantityPair[1])
     return comparison === undefined ? undefined : comparison === 0
@@ -98,7 +98,7 @@ export function itemEquals(a: TypedValue, b: TypedValue): boolean {
  * by unit conversion), so a lookup index keeps every item; only deduplication
  * drops one, through `add`. Every JSON-backed item answers in O(1) amortized
  * time: Strings and Booleans by value, temporals/quantities/valueless primitives
- * through `equalityKey`, and complex objects through `jsonEqualityKey` (split
+ * through `equalityKeys`, and complex objects through `jsonEqualityKey` (split
  * across all complex items and unkeyed complex items to preserve untyped-object
  * ↔ FHIR Quantity semantics). Only non-JSON values that cannot be keyed fall
  * back to linear `itemEquals` scans.
@@ -112,7 +112,7 @@ export class EqualityIndex {
   private readonly booleans = new Set<string>()
   /** Canonical JSON keys of every keyable complex item, keyed FHIR Quantities included. */
   private readonly jsonKeys = new Set<string>()
-  /** Canonical JSON keys of keyable complex items that have no `equalityKey`. */
+  /** Canonical JSON keys of keyable complex items that have no `equalityKeys`. */
   private readonly unkeyedJsonKeys = new Set<string>()
   /** Complex items that could not produce a canonical JSON key (non-JSON values or String/Boolean-typed objects). */
   private readonly unkeyableComplex: TypedValue[] = []
@@ -131,9 +131,9 @@ export class EqualityIndex {
     if (plain !== undefined) {
       return plain.has(String(item.value))
     }
-    const key = equalityKey(item)
+    const keys = equalityKeys(item)
     const complex = isComplex(item)
-    return this.find(item, key, complex, complex ? complexJsonKey(item) : undefined)
+    return this.find(item, keys, complex, complex ? complexJsonKey(item) : undefined)
   }
 
   /** Inserts the item unless an item `=` to it is present; true when inserted. */
@@ -148,13 +148,13 @@ export class EqualityIndex {
       this.items.push(item)
       return true
     }
-    const key = equalityKey(item)
+    const keys = equalityKeys(item)
     const complex = isComplex(item)
     const jKey = complex ? complexJsonKey(item) : undefined
-    if (this.find(item, key, complex, jKey)) {
+    if (this.find(item, keys, complex, jKey)) {
       return false
     }
-    this.store(item, key, complex, jKey)
+    this.store(item, keys, complex, jKey)
     return true
   }
 
@@ -166,9 +166,9 @@ export class EqualityIndex {
       this.items.push(item)
       return
     }
-    const key = equalityKey(item)
+    const keys = equalityKeys(item)
     const complex = isComplex(item)
-    this.store(item, key, complex, complex ? complexJsonKey(item) : undefined)
+    this.store(item, keys, complex, complex ? complexJsonKey(item) : undefined)
   }
 
   /** The set a String or Boolean item's value is kept in; undefined for any other item. */
@@ -180,21 +180,26 @@ export class EqualityIndex {
     return plain === undefined ? undefined : plain === SYSTEM_STRING ? this.strings : this.booleans
   }
 
-  private find(item: TypedValue, key: string | undefined, complex: boolean, jKey: string | undefined): boolean {
+  private find(
+    item: TypedValue,
+    keys: readonly string[] | undefined,
+    complex: boolean,
+    jKey: string | undefined
+  ): boolean {
     if (item.value === undefined) {
-      if (key !== undefined) {
+      if (keys !== undefined) {
         return (
-          this.keys.has(key) ||
+          this.hasKey(keys) ||
           (this.unkeyableValueless.length > 0 && this.unkeyableValueless.some(existing => itemEquals(existing, item)))
         )
       }
       return this.items.some(existing => existing.value === undefined && itemEquals(existing, item))
     }
     if (!complex) {
-      return key !== undefined && this.keys.has(key)
+      return keys !== undefined && this.hasKey(keys)
     }
-    if (key !== undefined) {
-      if (this.keys.has(key)) {
+    if (keys !== undefined) {
+      if (this.hasKey(keys)) {
         return true
       }
       if (jKey !== undefined) {
@@ -214,21 +219,36 @@ export class EqualityIndex {
     return this.items.some(existing => isComplex(existing) && itemEquals(existing, item))
   }
 
-  private store(item: TypedValue, key: string | undefined, complex: boolean, jKey: string | undefined): void {
+  private hasKey(keys: readonly string[]): boolean {
+    return keys.some(key => this.keys.has(key))
+  }
+
+  private addKeys(keys: readonly string[]): void {
+    for (const key of keys) {
+      this.keys.add(key)
+    }
+  }
+
+  private store(
+    item: TypedValue,
+    keys: readonly string[] | undefined,
+    complex: boolean,
+    jKey: string | undefined
+  ): void {
     if (item.value === undefined) {
-      if (key !== undefined) {
-        this.keys.add(key)
+      if (keys !== undefined) {
+        this.addKeys(keys)
       } else {
         this.unkeyableValueless.push(item)
       }
     } else {
-      if (key !== undefined) {
-        this.keys.add(key)
+      if (keys !== undefined) {
+        this.addKeys(keys)
       }
       if (complex) {
         if (jKey !== undefined) {
           this.jsonKeys.add(jKey)
-          if (key === undefined) {
+          if (keys === undefined) {
             this.unkeyedJsonKeys.add(jKey)
           }
         } else {
@@ -253,28 +273,28 @@ export function distinctItems(input: Iterable<TypedValue>): TypedValue[] {
 }
 
 /**
- * A key that decides `itemEquals` on its own: two keyed items are equal exactly
- * when their keys are the same. A number takes the key of a Quantity with unit
- * '1', which it equals. A valueless FHIR primitive takes the canonical JSON key
- * of its `_field` children. Undefined for complex values other than comparator-free
+ * Keys that decide `itemEquals` on their own: two keyed items are equal exactly
+ * when they share one. Only a duration has more than one. A number takes the key
+ * of a Quantity with unit '1', which it equals. A valueless FHIR primitive takes
+ * the canonical JSON key of its `_field` children. Undefined for complex values other than comparator-free
  * FHIR Quantities (which `EqualityIndex` indexes via `complexJsonKey`). A String
  * or Boolean item that holds a string or boolean never reaches it: `EqualityIndex`
  * keeps those by value.
  */
-function equalityKey(item: TypedValue): string | undefined {
+function equalityKeys(item: TypedValue): readonly string[] | undefined {
   if (item.value === undefined) {
     const key = jsonEqualityKey(item.primitiveElement ?? NO_CHILDREN)
-    return key === undefined ? undefined : `v${key}`
+    return key === undefined ? undefined : [`v${key}`]
   }
   if (item.value instanceof Temporal) {
-    return `t${temporalEqualityKey(item.value)}`
+    return [`t${temporalEqualityKey(item.value)}`]
   }
   if (hasComparator(item)) {
     return undefined
   }
-  const quantity = promoteQuantity(item)
+  const quantity = quantityOperand(item)
   if (quantity) {
-    return `q${quantityEqualityKey(quantity)}`
+    return quantityEqualityKeys(quantity)
   }
   return undefined
 }
@@ -315,7 +335,7 @@ export function pairEquivalent(a: TypedValue, b: TypedValue): boolean {
   if (a.value instanceof Temporal && b.value instanceof Temporal) {
     return compareTemporal(a.value, b.value) === 0
   }
-  const quantityPair = coerceQuantityPair(a, b)
+  const quantityPair = quantityOperands(a, b)
   if (quantityPair) {
     return quantitiesEquivalent(quantityPair[0], quantityPair[1])
   }
@@ -343,17 +363,27 @@ export function pairEquivalent(a: TypedValue, b: TypedValue): boolean {
   return false
 }
 
-/** FHIR equivalence for Coding: system and code only (display and id do not matter). */
+/**
+ * FHIR equivalence for Coding: system and code only (display and id do not
+ * matter). Two Codings without a code have nothing to match by, so they compare
+ * by all their children, as other complex values do.
+ */
 function codingEquivalent(a: unknown, b: unknown): boolean {
   const codingA = a as { system?: unknown; code?: unknown }
   const codingB = b as { system?: unknown; code?: unknown }
+  if (codingA.code === undefined && codingB.code === undefined) {
+    return deepEquivalent(a, b)
+  }
   return codingA.system === codingB.system && codingA.code === codingB.code
 }
 
-/** FHIR equivalence for CodeableConcept: any pair of equivalent codings. */
+/** FHIR equivalence for CodeableConcept: any pair of equivalent codings, or all children when neither has a coding. */
 function codeableConceptEquivalent(a: unknown, b: unknown): boolean {
   const codingsA = ((a as { coding?: unknown[] }).coding ?? []) as unknown[]
   const codingsB = ((b as { coding?: unknown[] }).coding ?? []) as unknown[]
+  if (codingsA.length === 0 && codingsB.length === 0) {
+    return deepEquivalent(a, b)
+  }
   return codingsA.some(one => codingsB.some(other => codingEquivalent(one, other)))
 }
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { evaluate } from '../api/evaluate.ts'
 import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
-import { r4Model } from '../r4/index.ts'
+import { r4, r4Model } from '../r4/index.ts'
 
 describe('math functions', () => {
   it.each([
@@ -217,16 +217,32 @@ describe('aggregate and convenience aggregates', () => {
   })
 
   it('rejects mixed item types', () => {
-    // FHIRPath 3.0.0 "Aggregates"; rh testSum5, testMin10, testMax10.
-    expect(() => evaluate('(1 | 2.0).sum()')).toThrow(
-      'sum() expects items of one type, found System.Integer and System.Decimal'
+    // FHIRPath 3.0.0 "Aggregates".
+    expect(() => evaluate("(1 | 2 'mg').sum()")).toThrow(
+      'sum() expects items of one type, found System.Integer and System.Quantity'
     )
-    expect(() => evaluate('(1 | 2.0).min()')).toThrow(FhirPathTypeError)
-    expect(() => evaluate('(1 | 2.0).max()')).toThrow(FhirPathTypeError)
-    expect(() => evaluate('(1 | 2.0).avg()')).toThrow(FhirPathTypeError)
-    expect(() => evaluate('(1 | 2L).sum()')).toThrow(FhirPathTypeError)
-    expect(() => evaluate("(1 | 2 'mg').sum()")).toThrow(FhirPathTypeError)
+    expect(() => evaluate("(2 'mg' | 1.5).max()")).toThrow(FhirPathTypeError)
     expect(() => evaluate("(@2012 | 'a').min()")).toThrow(FhirPathTypeError)
+  })
+
+  it('converts numbers of different types to the widest one, as + does', () => {
+    expect(evaluate('(1 | 2.5).sum()')).toEqual([3.5])
+    expect(evaluate('(2.5 | 1).sum()')).toEqual([3.5])
+    expect(evaluate('(1 | 2.5).avg()')).toEqual([1.75])
+    // min() and max() return the item itself.
+    expect(r4.evaluateTyped('(1 | 2.5).min()', { resourceType: 'Patient' }).map(item => item.type)).toEqual([
+      'System.Integer',
+    ])
+    expect(evaluate('(1 | 2.5).max()')).toEqual([2.5])
+    expect(r4.evaluateTyped('(1 | 2.0).sum()', { resourceType: 'Patient' }).map(item => item.type)).toEqual([
+      'System.Decimal',
+    ])
+    expect(r4.evaluateTyped('(1 | 2L).sum()', { resourceType: 'Patient' }).map(item => item.type)).toEqual([
+      'System.Long',
+    ])
+    // The total has the wider type, so it does not overflow as an Integer.
+    expect(evaluate('(2147483647 | 1L).sum()')).toEqual([2147483648n])
+    expect(evaluate('%scores.sum()', {}, { env: { scores: [1, 2.5] } })).toEqual([3.5])
   })
 
   it('quantities whose units do not convert sum to empty', () => {

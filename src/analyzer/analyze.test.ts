@@ -204,6 +204,25 @@ describe('FHIRPath 3.0.0 literal arguments', () => {
     expect(codes("'a'.matches('(a+)+', 'i')", {})).toEqual(['regex-backtracking'])
   })
 
+  it('warns where a Quantity that has a unit meets a plain number', () => {
+    const observation = { model: r4Model, inputType: 'Observation' }
+    expect(codes('value > 100', observation)).toEqual(['quantity-unit'])
+    expect(codes('100 < value.ofType(Quantity)', observation)).toEqual(['quantity-unit'])
+    expect(codes('value = 7', observation)).toEqual(['quantity-unit'])
+    expect(codes('dispenseRequest.quantity > 30', { model: r4Model, inputType: 'MedicationRequest' })).toEqual([
+      'quantity-unit',
+    ])
+    expect(codes("value > 100 'mg/dL'", observation)).toEqual([])
+    expect(codes('value.ofType(Quantity).value > 100', observation)).toEqual([])
+    expect(codes('value.ofType(integer) > 100', observation)).toEqual([])
+    // An answer may be a decimal, so a plain number is right for it.
+    expect(codes('item.answer.value > 5', { model: r4Model, inputType: 'QuestionnaireResponse' })).not.toContain(
+      'quantity-unit'
+    )
+    // A quotient of quantities may have the unit '1'.
+    expect(codes("(value.ofType(Quantity) / 2 'mg') > 3", observation)).toEqual([])
+  })
+
   it('checks duration() and difference() precisions against the operand types', () => {
     expect(codes("Patient.birthDate.duration(today(), 'year')")).toEqual([])
     expect(codes("Patient.birthDate.duration(today(), 'hour')")).toEqual(['invalid-argument'])

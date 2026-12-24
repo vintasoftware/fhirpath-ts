@@ -174,7 +174,7 @@ describe('model navigation branches', () => {
     ["1 '[in_i]'", "1 'cm'", true],
     ['1 year', "1 'a'", false],
     ['1 year', "1 's'", false],
-    ['1 year', '1 second', false],
+    ['1 year', '1 second', true],
     ['1 year', '12 months', true],
     ['1 week', "1 'd'", true],
     ["1 'kg'", "1 'm'", false],

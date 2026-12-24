@@ -110,7 +110,35 @@ describe('cross-unit quantity semantics', () => {
     ['1 week = 7 days', [true]],
     ['2 hours = 120 minutes', [true]],
     ['1 second = 1000 milliseconds', [true]],
-    ['1 year = 365 days', []],
+    // FHIRPath 3.0.0 "Time-valued unit conversions": 1 year is 12 months or 365 days, 1 month is 30 days.
+    ['1 year = 365 days', [true]],
+    ['1 month = 30 days', [true]],
+    ['12 months = 365 days', [false]],
+    ['400 days < 2 years', [true]],
+    ['2 years > 104 weeks', [true]],
+    ['1 year ~ 365 days', [true]],
+    ['100.5 years = 36682.5 days', [true]],
+    ['100.5 years ~ 36682.5 days', [true]],
+    // A calendar year or month and a UCUM unit still do not compare.
+    ["1 year = 365 'd'", []],
+    ["1 year > 300 'd'", []],
+    ["1 year = 1 'a'", []],
+    ["1 'kBy' = 1000 'By'", [true]],
+    ["1 'By' = 8 'bit'", [true]],
+    ["1 'By' = 8", []],
+    ["1 'U/L' = 1000 'mU/L'", [true]],
+    ["1 'kat' = 60000000 'U'", [true]],
+    ["1000 'meq/L' = 1 'eq/L'", [true]],
+    // How many equivalents a mole gives depends on the substance.
+    ["2 'meq/L' = 1 'mmol/L'", []],
+    ["290 'mosm/kg' = 0.29 'osm/kg'", [true]],
+    ["1 'kcal' = 4.184 'kJ'", [true]],
+    ["1 '[Cal]' = 1 'kcal'", [true]],
+    ["10 'cm[H2O]' = 0.980665 'kPa'", [true]],
+    ["1 'fL' = 1 'um3'", [true]],
+    ["1 '[tbs_us]' = 3 '[tsp_us]'", [true]],
+    ["1 '[gal_us]' = 128 '[foz_us]'", [true]],
+    ["1 'k[foz_us]' = 1000 '[foz_us]'", []],
   ])('%s -> %j', (expression, expected) => {
     expect(evaluate(expression)).toEqual(expected)
   })
@@ -343,7 +371,8 @@ describe('cross-unit quantity semantics', () => {
     expect(evaluate("1 'N' = 1 'kg.m/s2'")).toEqual([true])
     expect(evaluate("(72 '{beats}/min') = 72 '/min'")).toEqual([true])
     expect(evaluate("(60 '/min').toQuantity('/s').value")).toEqual([1])
-    expect(evaluate("(120 'mm[Hg]').convertsToQuantity('bar')")).toEqual([false])
+    expect(evaluate("(120 'mm[Hg]').convertsToQuantity('bar')")).toEqual([true])
+    expect(evaluate("(120 'mm[Hg]').convertsToQuantity('atm')")).toEqual([false])
   })
 })
 
