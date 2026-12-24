@@ -308,8 +308,8 @@ describe('conversions', () => {
     [{ value: 1, system: 'http://unitsofmeasure.org', code: 'mo' }, ['1 month']],
     [{ value: 1.0, system: 'http://unitsofmeasure.org', code: 'h' }, ['1 hour']],
     [{ value: 0.5, system: 'http://unitsofmeasure.org', code: 'min' }, ['0.5 minutes']],
-    // FHIR's map has no wk or ms: those stay UCUM units.
-    [{ value: 4, system: 'http://unitsofmeasure.org', code: 'wk' }, ["4 'wk'"]],
+    // `1 week = 1 'wk'`, so wk reads as weeks too; ms stays a UCUM unit.
+    [{ value: 4, system: 'http://unitsofmeasure.org', code: 'wk' }, ['4 weeks']],
     [{ value: 250, system: 'http://unitsofmeasure.org', code: 'ms' }, ["250 'ms'"]],
     // Only a UCUM code is a duration: the same code in another system is opaque.
     [{ value: 4, system: 'http://example.org/units', code: 'd' }, ["4 'd'"]],

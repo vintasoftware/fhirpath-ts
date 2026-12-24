@@ -12,8 +12,8 @@ repository, converted to JSON offline, and run with Vitest.
 
 | Suite | Passing | Skipped with a reason | Failing |
 | --- | ---: | ---: | ---: |
-| R4 (`tests-fhir-r4.xml`) | 1,517 | 219 | 0 |
-| R5 (`tests-fhir-r5.xml`) | 1,667 | 232 | 0 |
+| R4 (`tests-fhir-r4.xml`) | 1,516 | 220 | 0 |
+| R5 (`tests-fhir-r5.xml`) | 1,666 | 233 | 0 |
 
 Every non-skipped official case passes. Of the skips, 142 in each suite are the
 `documentFunctions` group, 24 are in `testLargeExponents`, and 15 are
@@ -62,6 +62,7 @@ fails when a skip no longer matches a suite case.
 | `documentFunctions` | Outside FHIRPath and FHIR | `section()`, `entry()`, `entryIn()`, `resources()`, `resourcesIn()`, `sameSubject()`, and `hasCoding()` extend the HL7 Java engine; the group's own description says so |
 | `testLiteralUnicodeInvalid` | Intentional divergence | Expects `'\u+041'` to be a syntax error; FHIRPath 3.0.0 drops a backslash that starts no escape |
 | `testLessThan29`, `testGreaterThan29` | Intentional divergence | Expect `1 year` and `2 months` not to compare; FHIRPath 3.0.0 converts calendar years to months (`6 months > 1 year` is false) |
+| `testLessOrEqual28` | Intentional divergence | Expects `1 year` and `2 days` not to compare; FHIRPath 3.0.0 gives `1 year` = `365 days` for comparison. fhirpath.js answers `false` too |
 | Decimal exponent boundaries | Intentional divergence | Read the precision of `9.5e2` from its mantissa; a decimal keeps its precision as digits after the point, so `9.5e2` is `950` |
 | `testDistinct` order and precision in R5 | Intentional divergence | Expect `distinct()` to keep the last repeat, and empty when dates of different precision meet; FHIRPath 3.0.0 leaves the order open, and counts items as distinct unless `=` is true |
 | `testLargeExponents` values | Intentional divergence | Read `1e999999999` and `1e-999999999` exactly. A decimal keeps its text only up to an exponent of ±400 ([Reading FHIR JSON text](api.md#reading-fhir-json-text)), so these read as the JavaScript numbers `Infinity` and `0`. No FHIRPath type holds `Infinity`, so operations on it are type errors |
@@ -118,7 +119,7 @@ The package also runs tests from
 
 | Corpus | Passing | Skipped with a reason |
 | --- | ---: | ---: |
-| fhirpath.js cases plus fhirpath-py additions | 1,735 | 276 |
+| fhirpath.js cases plus fhirpath-py additions | 1,742 | 269 |
 
 The corpus's copies of the official suites (`fhir-r4.yaml` and `fhir-r5.yaml`)
 are left out: `official.test.ts` runs those suites directly, with their modes
@@ -130,7 +131,7 @@ Other cases disabled upstream run here. The skips, by category:
   alias. `%factory` is not in
   [FHIR R4's FHIRPath page](https://hl7.org/fhir/R4/fhirpath.html); FHIR R5 adds
   it in section 2.1.9.3, "Type Factory", as a draft (maturity 0).
-- 171 are intentional differences, including four disabled upstream whose
+- 164 are intentional differences, including four disabled upstream whose
   expected result is wrong.
 
 fhirpath.js's `{ base, expression }` cases run with the input typed by
@@ -149,7 +150,7 @@ hand-written fhirpath.zig tests. Three fhirpath-rs `repeatAll()` cases expect
 the input items in the output, or a constant projection to end; that file tests
 the specification's behavior instead.
 
-`src/crosschecks-3.0.0.test.ts` runs 179 FHIRPath 3.0.0 cases from
+`src/crosschecks-3.0.0.test.ts` runs 190 FHIRPath 3.0.0 cases from
 [gofhir/fhirpath](https://github.com/gofhir/fhirpath),
 [Pathling](https://github.com/aehrc/pathling),
 [Ignixa](https://github.com/brendankowitz/ignixa-fhir), and the fhirpath.js
@@ -179,6 +180,10 @@ from fhirpath.js remain:
   `distinct()`, `|`, and `isDistinct()` agree with `=`), while a value-less
   primitive never equals a valued item (`gender = 'male'` is false). `~` treats
   any two value-less primitives as equivalent.
+- `~` on a `Coding` compares only `system` and `code`, and on a `CodeableConcept`
+  it looks for one pair of equivalent codings, as FHIR's FHIRPath page says. Two
+  Codings without a code, or two concepts without a coding, compare by all their
+  children, so `code ~ code` is true for a concept with only `text`.
 - `~` ignores element ids. fhirpath.js compares them in both `=` and `~`.
 - A property that holds `undefined` is no child element. Host code can build
   such an object, though JSON cannot hold one: `JSON.stringify` leaves the
@@ -222,8 +227,10 @@ It does not say so of `as()`, but the official suites expect empty from both
 here. FHIRPath 3.0.0 defines `ofType()` and `as` with "or a subclass thereof",
 the FHIR R6 build makes `markdown` a subclass of `string`, and fhirpath.js
 returns the code. `is` does match a subtype, as `testFHIRPathIsFunction2`
-expects: `Patient.gender is string` is true. `ofType(uri)` and `as(uri)` are the
-exception: they also match `url`, `canonical`, `oid`, and `uuid`.
+expects: `Patient.gender is string` is true. HAPI, Firely, and Medplum also give
+empty for `Patient.gender.ofType(string)`. The exact match applies to every name
+that a System type shares, so `ofType(integer)` leaves out a `positiveInt`.
+`ofType(uri)` and `as(uri)` also match `url`, `canonical`, `oid`, and `uuid`.
 
 R4 gives `Element.id`, `Resource.id`, and `Extension.url` the type code
 `System.String` and names their FHIR type in the
@@ -269,10 +276,36 @@ implementation use. `@2020-01-01T00:00:00.1234Z = @2020-01-01T00:00:00.1231Z` is
 true, and `<` and `>` between them are false, where fhirpath.js tells them apart.
 `toString()` keeps every digit.
 
-A calendar year or month and a smaller calendar unit do not compare:
-`1 year = 365 days` is empty, because `1 year = 12 months` and `1 month = 30 days`
-would make a year 360 days too. `toQuantity()` converts between them with the
-specification's factors, as in `(1 year).toQuantity('days')`.
+Calendar durations compare by the specification's factors: a year is 12 months or
+365 days, and a month is 30 days. So `=` is not transitive between them, as the
+specification says: `1 year` equals both `12 months` and `365 days`, which do not
+equal each other, and what `distinct()` keeps of the three depends on their order.
+
+A FHIR Quantity with a UCUM time code reads as a calendar duration, as FHIR's
+FHIRPath page says, with two additions that fhirpath.js makes too. A `wk` code
+reads as weeks, because `1 week = 1 'wk'`. And a year or month read from an `a`
+or `mo` code compares with that code as well: an `onsetAge` of `40 'a'` answers
+both `onset > 18 years` and `onset > 18 'a'`. In arithmetic it is the calendar
+duration only, so `onset + 1 'a'` is empty. The literals `1 year` and `1 'a'` do
+not compare, as the specification says.
+
+`sum()`, `avg()`, `min()`, and `max()` accept Integers, Longs, and Decimals
+together and convert them to the widest type, as `+` does. FHIRPath 3.0.0 requires
+items of one type, but JSON has one number type, so `[1, 2.5]` would throw where
+`[1.5, 2.5]` does not. fhirpath.js accepts them too.
+
+A dateTime with a timezone and one without compare only when every offset from
+-12:00 to +14:00 gives the same answer. The specification leaves the default offset
+to the implementation, and the official suites expect `=` to be empty when the two
+are hours apart (`testEquality23`). Engines differ on a close pair such as
+`@2024-05-01T10:00:00Z > @2024-05-01T09:00:00`: Firely gives empty, as this engine
+does; HAPI, fhirpath.js, and fhirpath-py read the second value in the host's
+timezone; Medplum gives the answer for UTC. `now()` and `today()` use the host's
+timezone.
+
+An Integer has 32 bits, as FHIRPath 3.0.0 defines it: `1000000 * 1000000` is empty,
+and `2147483648` is a Long, which `evaluate()` returns as a `bigint`. fhirpath.js
+returns a number for both.
 
 ## Property and differential tests
 

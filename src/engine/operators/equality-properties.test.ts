@@ -177,6 +177,10 @@ const ITEMS = [
   '1 week',
   "1 'wk'",
   "7 'd'",
+  '1 month',
+  '30 days',
+  '360 days',
+  '365 days',
 ]
 
 describe('= and ~ laws (single items)', () => {

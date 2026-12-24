@@ -25,15 +25,33 @@ function inRow({ index, total }: RowPosition): string {
   return total > 1 ? ` in row ${index}` : ''
 }
 
+/** A year, a month, or a day, without a time. */
+const DATE_ONLY = /^(\d{4})(?:-(\d\d)(?:-(\d\d))?)?$/
+
 /** The `as: 'Date'` coercion; a value that is not a parseable date string becomes empty. */
 function toJsDates(values: unknown[]): Date[] {
   return values.flatMap(value => {
     if (typeof value !== 'string') {
       return []
     }
-    const date = new Date(value)
+    const day = DATE_ONLY.exec(value)
+    const date =
+      day === null ? new Date(value) : localMidnight(Number(day[1]), Number(day[2] ?? 1), Number(day[3] ?? 1))
     return Number.isNaN(date.getTime()) ? [] : [date]
   })
+}
+
+/**
+ * The start of a day in the host's timezone, so `getDate()` and
+ * `toLocaleDateString()` give the day as written. `new Date('1990-03-15')` is
+ * midnight in UTC, which is March 14 in the Americas. A day the calendar lacks,
+ * such as February 30, is an invalid Date.
+ */
+function localMidnight(year: number, month: number, day: number): Date {
+  const date = new Date(2000, 0, 1)
+  // setFullYear() reads the years 0 to 99 as written, where the constructor adds 1900.
+  date.setFullYear(year, month - 1, day)
+  return date.getMonth() === month - 1 && date.getDate() === day ? date : new Date(Number.NaN)
 }
 
 /** The string key `choices` looks up: primitives via String(), anything else never matches. */

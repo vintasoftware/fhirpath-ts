@@ -475,6 +475,11 @@ functions, so they cannot disagree on which properties are children.
 `jsonEqualityKey` gives equal values one key, because `EqualityIndex`
 deduplicates by it; a rule added to `jsonEquals` goes into the key too.
 
+`=` between calendar years or months and other durations is not transitive
+(`1 year` equals `12 months` and `365 days`), so `quantityEqualityKey` gives a
+year or a month no key and `EqualityIndex` compares it with every item. Do not
+give it a key.
+
 Input and `env` values are built by host code, which can hold what JSON
 cannot. A property that holds `undefined` is no child, as `JSON.stringify`
 writes it, and a hole in an array is an `undefined` item. A property that

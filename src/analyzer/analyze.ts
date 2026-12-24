@@ -36,6 +36,7 @@ import { parse } from '../parser/parser.ts'
 import type { FhirpathTypeDeclarations } from '../typed/infer.ts'
 import type { TemporalKind } from '../values/datetime.ts'
 import { integerLiteral } from '../values/numeric.ts'
+import { isFhirQuantityType } from '../values/quantity.ts'
 import {
   canonicalFocusType,
   commonItemKind,
@@ -1971,12 +1972,14 @@ class Analyzer {
         this.requireSingle(left, node.left.span, `Operator '${node.operator}' expects single-item operands`)
         this.requireSingle(right, node.right.span, `Operator '${node.operator}' expects single-item operands`)
         this.checkComparable(left, right, node.span)
+        this.checkQuantityUnit(left, right, node.span)
         return applyOperatorResultRule(node.operator, left, right)
       case '=':
       case '!=':
       case '~':
       case '!~':
         this.checkEquality(left, right, node.span)
+        this.checkQuantityUnit(left, right, node.span)
         return applyOperatorResultRule(node.operator, left, right)
       case 'and':
       case 'or':
@@ -2163,6 +2166,34 @@ class Analyzer {
         `${leftKind} and ${rightKind} operands can never be equal (FHIRPath strict evaluation)`,
         span
       )
+    }
+  }
+
+  /**
+   * Warns where a FHIR Quantity meets a plain number: `140 'mg/dL' > 100` is
+   * empty, because a number is a Quantity with the unit '1'. An element that may
+   * also hold a decimal, such as a questionnaire answer, takes plain numbers, so
+   * comparing it with one is right. A Count has the unit '1'.
+   */
+  private checkQuantityUnit(left: StaticState, right: StaticState, span: SourceSpan): void {
+    for (const [state, other] of [
+      [left, right],
+      [right, left],
+    ] as const) {
+      const types = state.types ?? []
+      const measured = types.some(type => {
+        const name = typeLocalName(type)
+        return type.startsWith('FHIR.') && isFhirQuantityType(name) && name !== 'Count'
+      })
+      if (measured && !types.includes('FHIR.decimal') && commonItemKind(other.types) === 'Numeric') {
+        this.report(
+          'quantity-unit',
+          "A Quantity that has a unit never compares with a plain number, so the result is empty. Write the unit, as in 100 'mg/dL', or read the number with ofType(Quantity).value",
+          span,
+          'warning'
+        )
+        return
+      }
     }
   }
 

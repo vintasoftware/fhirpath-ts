@@ -55,7 +55,7 @@ const documentation: readonly DocumentExpectation[] = [
       ),
       valid('contact.all(name.exists() or telecom.exists())'),
       valid(
-        "value.ofType(Quantity) > 140 'mm[Hg]'",
+        "value.ofType(Quantity).where(comparator.empty()) > 140 'mm[Hg]'",
         "value.ofType(Quantity).convertsToQuantity('kg')",
         "Observation.value.ofType(Quantity).toQuantity('kg').value"
       ),

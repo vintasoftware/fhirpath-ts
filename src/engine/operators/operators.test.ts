@@ -478,7 +478,7 @@ describe('equality (=, !=)', () => {
     expect(evaluate('1 year = 1 year')).toEqual([true])
     expect(evaluate('1 year = 12 months')).toEqual([true])
     expect(evaluate('1 year = 11 months')).toEqual([false])
-    expect(evaluate('1 year = 365 days')).toEqual([])
+    expect(evaluate('1 year = 365 days')).toEqual([true])
   })
 
   it('calendar years never equal UCUM years', () => {
@@ -1220,5 +1220,95 @@ describe('equivalence over complex values', () => {
   it('equal strings compare as equal in ordering', () => {
     expect(evaluate("'a' <= 'a'")).toEqual([true])
     expect(evaluate("'b' < 'a'")).toEqual([false])
+  })
+})
+
+describe('ages and durations recorded in any UCUM time unit', () => {
+  const condition = (value: number, code: string): object => ({
+    resourceType: 'Condition',
+    onsetAge: { value, unit: code, system: 'http://unitsofmeasure.org', code },
+  })
+
+  it.each([
+    [1, 'a'],
+    [18, 'mo'],
+    [30, 'wk'],
+    [400, 'd'],
+  ])("%d '%s' is under two years, written either way", (value, code) => {
+    const input = condition(value, code)
+    expect(evaluate('onset < 2 years', input, { model: r4Model })).toEqual([true])
+    expect(evaluate("onset < 2 'a'", input, { model: r4Model })).toEqual([true])
+    expect(evaluate('onset > 6 months', input, { model: r4Model })).toEqual([true])
+  })
+
+  it('a year equals each of its forms, which do not equal each other', () => {
+    const input = condition(1, 'a')
+    const count = (expression: string): unknown[] => evaluate(expression, input, { model: r4Model })
+    expect(count("onset = 1 year and onset = 1 'a' and onset = 365 days and onset = 12 months")).toEqual([true])
+    // `=` is not transitive here, so what `|` keeps depends on the first item.
+    expect(count("(onset | 1 year | 1 'a' | 365 days).count()")).toEqual([1])
+    expect(count("(1 year | 1 'a' | onset).count()")).toEqual([2])
+    expect(count('(12 months | 365 days | 1 year).count()')).toEqual([2])
+    expect(count('(365 days | 1 | 2).intersect(1 year | 2).count()')).toEqual([2])
+    expect(count('365 days in (3 months | 1 year)')).toEqual([true])
+  })
+})
+
+describe('a dateTime with a timezone against one without', () => {
+  it.each([
+    // Every offset from +14:00 to -12:00 gives the same answer.
+    ['@2024-05-01T10:00:00Z > @2020-01-01T00:00:00', [true]],
+    ['@2020-01-01T00:00:00 < @2024-05-01T10:00:00Z', [true]],
+    ['@2024-05-01T10:00:00Z = @2020-01-01T00:00:00', [false]],
+    ['@2024-05-01T10:00:00Z ~ @2020-01-01T00:00:00', [false]],
+    ['now() > @2020-01-01T00:00:00', [true]],
+    // 00:00 at -12:00 is 12:00 in UTC, and at +14:00 it is 10:00 of the day before.
+    ['@2024-05-01T12:00:00Z > @2024-05-01T00:00:00', []],
+    ['@2024-05-01T12:00:01Z > @2024-05-01T00:00:00', [true]],
+    ['@2024-04-30T10:00:00Z < @2024-05-01T00:00:00', []],
+    ['@2024-04-30T09:59:59Z < @2024-05-01T00:00:00', [true]],
+    ['@2024-05-01T10:00:00Z = @2024-05-01T10:00:00', []],
+    ['@2024-05-01T10:00:00Z ~ @2024-05-01T10:00:00', [false]],
+  ])('%s -> %j', (expression, expected) => {
+    expect(evaluate(expression)).toEqual(expected)
+  })
+})
+
+describe('~ on concepts without codes', () => {
+  const compare = (left: object, right: object): unknown[] =>
+    evaluate(
+      'entry[0].resource.code ~ entry[1].resource.code',
+      {
+        resourceType: 'Bundle',
+        entry: [left, right].map(code => ({ resource: { resourceType: 'Observation', code } })),
+      },
+      { model: r4Model }
+    )
+
+  it('compares two concepts without a coding by their text', () => {
+    expect(compare({ text: 'BP' }, { text: 'BP' })).toEqual([true])
+    expect(compare({ text: 'BP' }, { text: 'bp' })).toEqual([true])
+    expect(compare({ text: 'BP' }, { text: 'Pulse' })).toEqual([false])
+    expect(compare({ text: 'BP' }, { text: 'BP', coding: [{ code: 'bp' }] })).toEqual([false])
+  })
+
+  it('compares two codings without a code by their other children', () => {
+    expect(compare({ coding: [{ display: 'Diabetes' }] }, { coding: [{ display: 'Hypertension' }] })).toEqual([false])
+    expect(compare({ coding: [{ display: 'Diabetes' }] }, { coding: [{ display: 'Diabetes' }] })).toEqual([true])
+    expect(compare({ coding: [{ system: 's' }] }, { coding: [{ system: 's', code: 'a' }] })).toEqual([false])
+    expect(
+      compare({ coding: [{ system: 's', code: 'a', display: 'x' }] }, { coding: [{ system: 's', code: 'a' }] })
+    ).toEqual([true])
+  })
+})
+
+describe('lowBoundary() and highBoundary() on a FHIR Quantity', () => {
+  it('read it as the quantity it converts to', () => {
+    const input = {
+      resourceType: 'Observation',
+      valueQuantity: { value: 5.5, unit: 'mg', system: 'http://unitsofmeasure.org', code: 'mg' },
+    }
+    expect(evaluate('value.lowBoundary(2)', input, { model: r4Model })).toEqual([{ value: 5.45, unit: 'mg' }])
+    expect(evaluate('value.highBoundary(2)', input, { model: r4Model })).toEqual([{ value: 5.55, unit: 'mg' }])
   })
 })

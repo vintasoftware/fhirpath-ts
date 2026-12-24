@@ -354,6 +354,9 @@ The analyzer checks:
 - operand, argument, and function-input types, including `toString()` on a
   value that never converts to a String, such as a `Period`;
 - comparisons that cannot match;
+- a Quantity compared with a plain number, as in `Observation.value > 100`
+  (`quantity-unit`, a warning), which is empty when the Quantity has a unit. An
+  element that may hold a decimal, such as a questionnaire answer, is left out;
 - order-dependent operations on collections known to be unordered;
 - choice-key misuse such as `Observation.valueQuantity`;
 - instance selector literals that do not match their FHIR primitive's pattern,

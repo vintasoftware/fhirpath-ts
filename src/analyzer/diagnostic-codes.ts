@@ -11,6 +11,7 @@ export const ANALYZER_CHECK_CODES = [
   'missing-element',
   'operand-type',
   'order-dependent',
+  'quantity-unit',
   'recursive-call',
   'regex-backtracking',
   'singleton-required',

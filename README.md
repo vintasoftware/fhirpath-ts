@@ -75,7 +75,7 @@ class PatientRow extends r4.defineView('Patient') {
 }
 
 const rows = PatientRow.from([patient])
-rows[0] // PatientRow { id: '', family: '', givenNames: [], active: true }
+rows[0] // PatientRow { id: '', family: '', givenNames: ['Adaeze', 'Mina'], active: true }
 rows[0]?.label // ''
 ```
 
@@ -176,10 +176,14 @@ result.toOperationOutcome() // { resourceType: 'OperationOutcome', issue: [{ sev
 ### Convert quantities
 
 Known [UCUM](https://ucum.org/ucum) units compare and convert automatically:
-the base units with their prefixes, time, the common volumes and customary
-units, and the force and pressure units of blood pressure (`mm[Hg]` to
-`kPa`). An annotation in braces is unity, so `{beats}/min` is `/min`.
-Unknown units can still compare with the same unit. Celsius, Fahrenheit, and
+the base units with their prefixes, time, volumes, the pressure, energy, and
+enzyme units of clinical results (`mm[Hg]` to `kPa`, `kcal` to `kJ`, `U/L` to
+`mU/L`), and the common US customary units. An annotation in braces is unity, so `{beats}/min` is `/min`.
+Unknown units can still compare with the same unit. A quantity never compares
+with a plain number unless its unit is `1`: `value > 100` is empty for
+`140 'mg/dL'`, and the static checkers warn about it. A result such as `<5 mg`
+has a `comparator`, and comparing it throws, so filter those out first, as the
+example below does. Celsius, Fahrenheit, and
 Réaumur convert to kelvin with their offsets (`23 'Cel' = 73.4 '[degF]'`). They
 and the other UCUM special units (the bel and decibel, neper, pH, and others)
 are not ratio scales, so they take no arithmetic: `1 'Cel' + 1 'Cel'` is empty.
@@ -188,7 +192,7 @@ same unit. Units are UCUM codes, so `kB`, `MB`, and `GB` are kilo-, mega-, and
 gigabels; write data sizes in bytes as `kBy`, `MBy`, and `GBy`.
 
 ```ts
-r4.filter(observations, "value.ofType(Quantity) > 140 'mm[Hg]'")
+r4.filter(observations, "value.ofType(Quantity).where(comparator.empty()) > 140 'mm[Hg]'")
 r4.filter(observations, "value.ofType(Quantity).convertsToQuantity('kg')")
 r4.first("Observation.value.ofType(Quantity).toQuantity('kg').value", weight)
 ```
@@ -488,6 +492,14 @@ r4.evaluate('Patient.name.where(family.empty()).pathname()', patient)
   the reason matters. See [Read missing-data reasons](#read-missing-data-reasons).
 - Inside `where()`, the focus is the item being scanned. Use `%context` or a
   `%var` when a join condition needs the outer resource.
+- Dates are not strings. Read a part with `birthDate.yearOf()`, drop the time
+  with `effective.ofType(dateTime).toDate()`, or convert to text first, as in
+  `birthDate.toString().substring(0, 4)`.
+- `now()` and `today()` use the host's timezone, also when you pass the `now`
+  option. A dateTime with a timezone and one without, such as the literal
+  `@2024-05-01T09:00:00`, compare only when they are too far apart for any
+  timezone to change the answer; otherwise the result is empty. Write the
+  offset, as in `@2024-05-01T09:00:00Z`.
 - `env` contains plain host values. `vars` contains FHIRPath expressions evaluated
   against the input and keeps FHIRPath type information.
 - `JSON.parse` drops a decimal's trailing zeros, so `1.50` reads as `1.5` with a

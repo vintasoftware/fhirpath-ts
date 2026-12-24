@@ -33,6 +33,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   needs the engine throws there as it does in production; `dev: false` turns
   this off. `tests: true` runs them under Vitest. See [Precompiled DTOs](docs/precompiled-dtos.md).
 
+- The static checkers warn where a Quantity is compared with a plain number
+  (`quantity-unit`): `Observation.value > 100` is empty for `140 'mg/dL'`.
+
 - `analyzeDto()` and `analyzeEngineDtos()` take `vars` and `varTypes`, the vars a
   projection passes. The class's rows read them, and a column called as a function
   does not, so a call to a column that reads one is reported.
@@ -42,6 +45,25 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ### Changed
 
+- **Breaking:** calendar durations compare by the FHIRPath 3.0.0 factors: a year is
+  365 days and a month is 30 days. `1 year = 365 days` and `400 days < 2 years` are
+  true; both were empty, so a filter on an age recorded in days dropped it.
+- **Breaking:** a FHIR Quantity with the UCUM code `a` or `mo` compares with that
+  code as well as with calendar years and months (`onset > 18 'a'` was empty), and
+  one with the code `wk` reads as weeks, so its `toString()` gives `4 weeks`.
+- **Breaking:** `as: 'Date'` reads a date without a time as midnight in the host's
+  timezone, not in UTC. In the Americas, `1990-03-15` gave a `Date` on March 14. A
+  day the calendar lacks, such as `2023-02-29`, is empty.
+- **Breaking:** `~` compares two CodeableConcepts without a coding, and two Codings
+  without a code, by all their children. `code ~ code` was false for a concept with
+  only `text`, and any two Codings without a code and with one system were equivalent.
+- `sum()`, `avg()`, `min()`, and `max()` accept Integers, Longs, and Decimals
+  together, as `+` does. They threw.
+- A dateTime with a timezone compares with one without when no timezone could change
+  the answer: `now() > @2020-01-01T00:00:00` is true. It was empty.
+- `lowBoundary()` and `highBoundary()` accept a FHIR Quantity. They threw.
+- More UCUM units convert: bytes and bits, `eq`, `osm`, `U`, `kat`, `cal`, `J`, `W`,
+  `bar`, `m[H2O]`, the US volumes, and the femto prefix.
 - **Breaking:** `toQuantity(unit)` and `convertsToQuantity(unit)` convert years
   and months between the calendar and UCUM systems, per FHIRPath 3.0.0
   ("Time-valued unit conversions"): `(1 year).toQuantity('a')` is `1 'a'`,

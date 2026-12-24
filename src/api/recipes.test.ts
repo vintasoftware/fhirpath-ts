@@ -128,7 +128,12 @@ describe('README usage recipes', () => {
   })
 
   it('unit-safe quantities', () => {
-    expect(r4.filter(systolicReadings, "value.ofType(Quantity) > 140 'mm[Hg]'")).toHaveLength(1)
+    const [reading] = systolicReadings
+    const above = { ...reading!, valueQuantity: { ...reading!.valueQuantity, comparator: '>' as const } }
+    expect(
+      r4.filter([...systolicReadings, above], "value.ofType(Quantity).where(comparator.empty()) > 140 'mm[Hg]'")
+    ).toHaveLength(1)
+    expect(() => r4.filter([above], "value.ofType(Quantity) > 140 'mm[Hg]'")).toThrow('has a comparator')
 
     const weight: Observation = {
       resourceType: 'Observation',

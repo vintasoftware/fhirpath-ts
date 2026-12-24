@@ -2,7 +2,7 @@ import { FhirPathTypeError } from '../errors.ts'
 import { singleton, valuedSingleton } from '../values/collection.ts'
 import { daysInMonth, rebuildTemporal, Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
-import { withCalendarWord } from '../values/quantity.ts'
+import { coerceQuantity, withCalendarWord } from '../values/quantity.ts'
 import {
   type QuantityValue,
   SYSTEM_DATE,
@@ -115,10 +115,13 @@ function boundaryFunction(name: string, edge: Edge): void {
     minArity: 0,
     maxArity: 1,
     evaluate: (context, input, args, evaluateNode) => {
-      const item = valuedSingleton(input)
-      if (item === undefined) {
+      const focus = valuedSingleton(input)
+      if (focus === undefined) {
         return []
       }
+      // A FHIR Quantity is read as the System.Quantity it converts to.
+      const quantity = coerceQuantity(focus)
+      const item = quantity === undefined ? focus : { type: SYSTEM_QUANTITY, value: quantity }
       let precision: number | undefined
       if (args.length === 1) {
         const argument = singleton(evaluateNode(argAt(args, 0), context, input), SYSTEM_INTEGER)
@@ -150,13 +153,13 @@ function boundaryFunction(name: string, edge: Edge): void {
           if (precision !== undefined && precision > MAX_DECIMAL_PRECISION) {
             return []
           }
-          const quantity = item.value as QuantityValue
+          const amount = item.value as QuantityValue
           return [
             {
               type: SYSTEM_QUANTITY,
               value: withCalendarWord({
-                ...quantity,
-                value: decimalBoundary(quantity.value, edge, precision ?? DEFAULT_DECIMAL_BOUNDARY_PRECISION),
+                ...amount,
+                value: decimalBoundary(amount.value, edge, precision ?? DEFAULT_DECIMAL_BOUNDARY_PRECISION),
               }),
             },
           ]

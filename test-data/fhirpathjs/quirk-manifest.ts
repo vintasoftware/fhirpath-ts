@@ -138,16 +138,13 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
   {
     name: 'fhir-quantity-year-month-mapping',
     evidence:
-      'FHIR R4 "Use of FHIR Quantity" (https://hl7.org/fhir/R4/fhirpath.html) maps a FHIR Quantity with UCUM code \'a\' or \'mo\' to the calendar duration keyword year or month. Once mapped to a calendar duration, FHIRPath 3.0.0 makes equality/addition with UCUM \'a\'/\'mo\' and division of or by a calendar duration ("/ (division)") empty (and date arithmetic with an empty duration returns empty rather than throwing). fhirpath.js also retains the original UCUM code on FHIR-origin quantities in those operations.',
+      'FHIR R4 "Use of FHIR Quantity" (https://hl7.org/fhir/R4/fhirpath.html) maps a FHIR Quantity with UCUM code \'a\' or \'mo\' to the calendar duration keyword year or month. Such a quantity compares with both `1 year` and `1 \'a\'` here, as in fhirpath.js. In arithmetic it is the calendar duration alone, and FHIRPath 3.0.0 makes addition with UCUM \'a\'/\'mo\' and division of or by a calendar duration ("/ (division)") empty (and date arithmetic with an empty duration returns empty rather than throwing). fhirpath.js also retains the original UCUM code on FHIR-origin quantities in those operations.',
     keys: [
       "6.6_math.yaml||Observation.value / 185 'mo'",
       "fhir-quantity.yaml||1 'km'/Observation.value = 1 'km'/1 'a'",
       "fhir-quantity.yaml||@2025 + (Observation.value + 1 'a') = @2027",
       "fhir-quantity.yaml||@2025 + (Observation.value - 0 'a') = @2026",
       "fhir-quantity.yaml||Observation.value + 1 'a' = 2 'a'",
-      "fhir-quantity.yaml||Observation.value = 1 'a'",
-      "fhir-quantity.yaml||QuestionnaireResponse.item[0].answer.value != 2 'a'",
-      "fhir-quantity.yaml||QuestionnaireResponse.item[0].answer.value = 2 'a'",
     ],
   },
   {
@@ -173,12 +170,6 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
       "6.2_comparision.yaml||1 'a'.comparable(1 seconds)",
       "fhir-quantity.yaml||(30 days).toQuantity('mo').empty()",
     ],
-  },
-  {
-    name: 'calendar-month-day-equality',
-    evidence:
-      'FHIRPath 3.0.0 "Time-valued Quantities" defines 1 month = 30 days (and 1 year = 365 days), which makes = non-transitive against 1 year = 12 months (360 days != 365 days) and conflicts with transitive deduplication keys (quantityEqualityKey). This engine keeps calendar year/month incomparable with calendar day/time in = (empty) while supporting explicit conversion via toQuantity().',
-    keys: ['6.1_equality.yaml||1 month = 30 days'],
   },
   {
     name: 'collection-equality-unknown-pair',
@@ -279,9 +270,8 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
   {
     name: 'comparable-edge-behaviors',
     evidence:
-      'FHIRPath 3.0.0 comparable(): true "indicates that a result from equality or comparison functions will succeed", so it is true here exactly when = and < give an answer, and 1 year = 1 second is empty. fhirpath.js decides by dimension, errors on some year operands, and returns false for empty input; the spec says empty.',
+      'FHIRPath 3.0.0 comparable(): true "indicates that a result from equality or comparison functions will succeed", so it is true here exactly when = and < give an answer. fhirpath.js decides by dimension, errors on some year operands, and returns false for empty input; the spec says empty.',
     keys: [
-      '6.2_comparision.yaml||1 year.comparable(1 second)',
       '6.2_comparision.yaml||Observation.value.comparable(1 year)',
       '6.2_comparision.yaml||i.comparable(2 years)',
     ],
@@ -319,15 +309,6 @@ export const QUIRK_FAMILIES: QuirkFamily[] = [
     evidence:
       'fhirpath.js accepts an integer-valued Decimal or unitless Quantity as round() precision because JavaScript numbers do not distinguish Integer from Decimal. FHIRPath 3.0.0 "round([precision : Integer])" requires Integer, and implicit conversions only widen (Integer -> Long -> Decimal -> Quantity), never narrow.',
     keys: ['5.7_math.yaml||1.25.round(2/2)', "5.7_math.yaml||1.25.round(1 '1')"],
-  },
-  {
-    name: 'mixed-type-aggregates',
-    evidence:
-      'fhirpath.js allows mixed Long and Integer items in sum(). FHIRPath 3.0.0 "Aggregates" states "All items in the input collection SHALL be the same type, otherwise an exception is thrown."',
-    keys: [
-      'bigint.yaml||(9007199254740993L | 1).sum() = 9007199254740994L',
-      'bigint.yaml||(1 | 9007199254740993L).sum() = 9007199254740994L',
-    ],
   },
   {
     name: 'xhtml-has-value',

@@ -118,6 +118,8 @@ export class EqualityIndex {
   private readonly unkeyableComplex: TypedValue[] = []
   /** Valueless primitives whose `_field` children could not produce a canonical JSON key. */
   private readonly unkeyableValueless: TypedValue[] = []
+  /** Calendar years and months, which no key can stand for: every lookup compares with each. */
+  private readonly unkeyableDurations: TypedValue[] = []
 
   constructor(items: Iterable<TypedValue> = []) {
     for (const item of items) {
@@ -181,6 +183,15 @@ export class EqualityIndex {
   }
 
   private find(item: TypedValue, key: string | undefined, complex: boolean, jKey: string | undefined): boolean {
+    if (isUnkeyableDuration(item, key)) {
+      return this.items.some(existing => itemEquals(existing, item))
+    }
+    return (
+      this.unkeyableDurations.some(existing => itemEquals(existing, item)) || this.findKeyed(item, key, complex, jKey)
+    )
+  }
+
+  private findKeyed(item: TypedValue, key: string | undefined, complex: boolean, jKey: string | undefined): boolean {
     if (item.value === undefined) {
       if (key !== undefined) {
         return (
@@ -215,7 +226,9 @@ export class EqualityIndex {
   }
 
   private store(item: TypedValue, key: string | undefined, complex: boolean, jKey: string | undefined): void {
-    if (item.value === undefined) {
+    if (isUnkeyableDuration(item, key)) {
+      this.unkeyableDurations.push(item)
+    } else if (item.value === undefined) {
       if (key !== undefined) {
         this.keys.add(key)
       } else {
@@ -274,9 +287,15 @@ function equalityKey(item: TypedValue): string | undefined {
   }
   const quantity = promoteQuantity(item)
   if (quantity) {
-    return `q${quantityEqualityKey(quantity)}`
+    const key = quantityEqualityKey(quantity)
+    return key === undefined ? undefined : `q${key}`
   }
   return undefined
+}
+
+/** True for a calendar year or month, given the item's `equalityKey`. */
+function isUnkeyableDuration(item: TypedValue, key: string | undefined): boolean {
+  return key === undefined && item.value !== undefined && !hasComparator(item) && promoteQuantity(item) !== undefined
 }
 
 /**
@@ -343,17 +362,27 @@ export function pairEquivalent(a: TypedValue, b: TypedValue): boolean {
   return false
 }
 
-/** FHIR equivalence for Coding: system and code only (display and id do not matter). */
+/**
+ * FHIR equivalence for Coding: system and code only (display and id do not
+ * matter). Two Codings without a code have nothing to match by, so they compare
+ * by all their children, as other complex values do.
+ */
 function codingEquivalent(a: unknown, b: unknown): boolean {
   const codingA = a as { system?: unknown; code?: unknown }
   const codingB = b as { system?: unknown; code?: unknown }
+  if (codingA.code === undefined && codingB.code === undefined) {
+    return deepEquivalent(a, b)
+  }
   return codingA.system === codingB.system && codingA.code === codingB.code
 }
 
-/** FHIR equivalence for CodeableConcept: any pair of equivalent codings. */
+/** FHIR equivalence for CodeableConcept: any pair of equivalent codings, or all children when neither has a coding. */
 function codeableConceptEquivalent(a: unknown, b: unknown): boolean {
   const codingsA = ((a as { coding?: unknown[] }).coding ?? []) as unknown[]
   const codingsB = ((b as { coding?: unknown[] }).coding ?? []) as unknown[]
+  if (codingsA.length === 0 && codingsB.length === 0) {
+    return deepEquivalent(a, b)
+  }
   return codingsA.some(one => codingsB.some(other => codingEquivalent(one, other)))
 }
 

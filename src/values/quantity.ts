@@ -39,10 +39,10 @@ interface CalendarUnit {
   readonly plural: string
   readonly family: 'month' | 'second'
   readonly factor: Decimal
-  /** Spec conversion factor in seconds (1 year = 365 days, 1 month = 30 days) for explicit toQuantity(). */
+  /** Spec conversion factor in seconds: 1 year = 365 days, 1 month = 30 days. */
   readonly seconds: Decimal
   readonly ucum: string
-  /** FHIR's FHIRPath page maps a FHIR Quantity with this UCUM code to this keyword. */
+  /** A FHIR Quantity with this UCUM code reads as this keyword (`UCUM_TIME_TO_CALENDAR`). */
   readonly fhirMapped: boolean
 }
 
@@ -69,7 +69,7 @@ const DECIMAL_ONE = new Decimal(1n, 0)
 const CALENDAR_UNITS: Readonly<Record<string, CalendarUnit>> = {
   year: calendarUnit('years', 'month', '12', 'a', true, '31536000'),
   month: calendarUnit('months', 'month', '1', 'mo', true, '2592000'),
-  week: calendarUnit('weeks', 'second', '604800', 'wk', false),
+  week: calendarUnit('weeks', 'second', '604800', 'wk', true),
   day: calendarUnit('days', 'second', '86400', 'd', true),
   hour: calendarUnit('hours', 'second', '3600', 'h', true),
   minute: calendarUnit('minutes', 'second', '60', 'min', true),
@@ -101,8 +101,9 @@ const INEXACT_UCUM_TIME: ReadonlySet<string> = new Set(
 /**
  * The UCUM time codes a FHIR Quantity converts to calendar duration keywords
  * with (FHIR fhirpath page, "Use of FHIR Quantity", R4 and R5): a Duration of
- * 1 'a' behaves as `1 year`. The page maps a, mo, d, h, min, and s; `wk` and
- * `ms` stay UCUM units.
+ * 1 'a' behaves as `1 year`. The page maps a, mo, d, h, min, and s. `wk` is
+ * mapped too, because FHIRPath defines `1 week = 1 'wk'`: without it, an age of
+ * 30 'wk' would not compare with `2 years`. `ms` stays a UCUM unit.
  */
 const UCUM_TIME_TO_CALENDAR: Readonly<Record<string, string>> = Object.fromEntries(
   CALENDAR_UNIT_ENTRIES.filter(([, unit]) => unit.fhirMapped).map(([singular, unit]) => [unit.ucum, singular])
@@ -172,7 +173,7 @@ export function coerceQuantity(item: TypedValue): QuantityValue | undefined {
     return undefined
   }
   if (raw.system === UCUM_SYSTEM && typeof raw.code === 'string' && UCUM_TIME_TO_CALENDAR[raw.code] !== undefined) {
-    return { value, unit: UCUM_TIME_TO_CALENDAR[raw.code] as string, calendar: true }
+    return { value, unit: UCUM_TIME_TO_CALENDAR[raw.code] as string, calendar: true, fromUcum: true }
   }
   const unit = typeof raw.code === 'string' ? raw.code : typeof raw.unit === 'string' ? raw.unit : '1'
   return { value, unit, calendar: false }
@@ -222,22 +223,29 @@ function calendarUnitOf(unit: string): CalendarUnit | undefined {
 
 /**
  * Compare two quantities. Undefined when the units are not comparable: different
- * dimensions, opaque units with different spellings, or calendar words above
- * seconds against UCUM time units (those are only equivalent, spec "Quantity Equality").
+ * dimensions, opaque units with different spellings, or a calendar year or month
+ * against a UCUM time unit (those are only equivalent, spec "Quantity Equality"),
+ * unless the year or month was read from a FHIR Quantity's UCUM code.
+ *
+ * Years and months compare with smaller calendar units by the spec's factors, so
+ * `=` is not transitive here: `1 year` equals `365 days` and `12 months`, and
+ * `12 months` equals `360 days` (spec "Quantity Equality" says so).
  */
 export function compareQuantities(a: QuantityValue, b: QuantityValue): -1 | 0 | 1 | undefined {
   if (a.calendar && b.calendar) {
     const unitA = calendarUnitOf(a.unit)
     const unitB = calendarUnitOf(b.unit)
-    if (!(unitA && unitB) || unitA.family !== unitB.family) {
+    /* v8 ignore next 3 -- every calendar quantity has a calendar word */
+    if (!(unitA && unitB)) {
       return undefined
     }
-    return a.value.multiply(unitA.factor).compare(b.value.multiply(unitB.factor))
+    const factor = unitA.family === unitB.family ? 'factor' : 'seconds'
+    return a.value.multiply(unitA[factor]).compare(b.value.multiply(unitB[factor]))
   }
   if (a.calendar || b.calendar) {
     const [calendar, ucum] = a.calendar ? [a, b] : [b, a]
     const unit = calendarUnitOf(calendar.unit)
-    if (unit?.family !== 'second') {
+    if (unit === undefined || (unit.family === 'month' && calendar.fromUcum !== true)) {
       return undefined
     }
     const comparison = compareUcum({ ...calendar, unit: unit.ucum, calendar: false }, ucum)
@@ -248,14 +256,15 @@ export function compareQuantities(a: QuantityValue, b: QuantityValue): -1 | 0 | 
 
 /**
  * Two quantities have the same key exactly when `compareQuantities` returns 0.
- * Calendar years and months compare only with each other; smaller calendar words
- * take their UCUM twin's key, as the comparison does.
+ * Undefined for a calendar year or month, whose `=` is not transitive, so no key
+ * can stand for it. Smaller calendar words take their UCUM twin's key, as the
+ * comparison does.
  */
-export function quantityEqualityKey(quantity: QuantityValue): string {
+export function quantityEqualityKey(quantity: QuantityValue): string | undefined {
   if (quantity.calendar) {
     const unit = calendarUnitOf(quantity.unit) as CalendarUnit
     if (unit.family === 'month') {
-      return `M${decimalKey(quantity.value.multiply(unit.factor))}`
+      return undefined
     }
     // Every calendar word below a month has an exact UCUM twin.
     return quantityEqualityKey({ value: quantity.value, unit: unit.ucum, calendar: false })
@@ -296,6 +305,17 @@ function compareUcum(a: QuantityValue, b: QuantityValue): -1 | 0 | 1 | undefined
  * (trailing zeroes ignored in determining precision).
  */
 export function quantitiesEquivalent(a: QuantityValue, b: QuantityValue): boolean {
+  if (a.calendar && b.calendar) {
+    const unitA = calendarUnitOf(a.unit) as CalendarUnit
+    const unitB = calendarUnitOf(b.unit) as CalendarUnit
+    if (unitA.family !== unitB.family) {
+      // As `=` compares them: 100.5 years are 36682.5 days, by the calendar's 365 days and not UCUM's 365.25.
+      const [larger, smaller, largerUnit, smallerUnit] =
+        unitA.family === 'month' ? [a, b, unitA, unitB] : [b, a, unitB, unitA]
+      const converted = smaller.value.multiply(smallerUnit.seconds).divide(largerUnit.seconds) as Decimal
+      return larger.value.equivalent(converted)
+    }
+  }
   const ucumA = asUcum(a)
   const ucumB = asUcum(b)
   if (ucumA.unit === ucumB.unit) {

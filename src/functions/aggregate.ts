@@ -16,6 +16,7 @@ import {
   SYSTEM_TIME,
   systemTypeOf,
   type TypedValue,
+  typeLocalName,
 } from '../values/typed-value.ts'
 import { argAt, registerFunction } from './registry.ts'
 
@@ -33,14 +34,19 @@ registerFunction('aggregate', {
   },
 })
 
-const NUMERIC_TYPES = [SYSTEM_INTEGER, SYSTEM_LONG, SYSTEM_DECIMAL, SYSTEM_QUANTITY]
+/** From the narrowest to the widest. */
+const NUMBER_TYPES = [SYSTEM_INTEGER, SYSTEM_LONG, SYSTEM_DECIMAL]
+const NUMERIC_TYPES = [...NUMBER_TYPES, SYSTEM_QUANTITY]
 const ORDERED_TYPES = [...NUMERIC_TYPES, SYSTEM_DATE, SYSTEM_DATETIME, SYSTEM_TIME, SYSTEM_STRING]
 
 /**
  * The one System type every item of an aggregate's input shares (spec
  * "Aggregates": "All items in the input collection SHALL be the same type").
  * A FHIR primitive counts as its System type and any FHIR Quantity, such as
- * Age, as System.Quantity. A type outside `accepted` or a second type throws.
+ * Age, as System.Quantity. Numbers of different types convert to the widest one,
+ * as the operands of `+` do: JSON has one number type, so `[1, 2.5]` mixes
+ * Integer and Decimal by its values alone. A type outside `accepted` or a second
+ * type of another kind throws.
  * Undefined when an item is a primitive with no value: the aggregate is then
  * empty, as an arithmetic operator on that item is.
  */
@@ -53,10 +59,13 @@ function sharedType(name: string, input: TypedValue[], accepted: readonly string
     if (type === undefined || !accepted.includes(type)) {
       throw new FhirPathTypeError(`${name}() is not defined for ${item.type}`)
     }
-    if (shared !== undefined && shared !== type) {
+    if (shared === undefined || shared === type) {
+      shared = type
+    } else if (NUMBER_TYPES.includes(shared) && NUMBER_TYPES.includes(type)) {
+      shared = NUMBER_TYPES[Math.max(NUMBER_TYPES.indexOf(shared), NUMBER_TYPES.indexOf(type))]
+    } else {
       throw new FhirPathTypeError(`${name}() expects items of one type, found ${shared} and ${type}`)
     }
-    shared = type
   }
   return valueless ? undefined : shared
 }
@@ -96,7 +105,7 @@ registerFunction('sum', {
       return total === undefined ? [] : [{ type: SYSTEM_QUANTITY, value: total }]
     }
     // An Integer or Long total outside its type's range overflows: empty.
-    return numericResult(sumNumbers(input), (asNumeric(input[0] as TypedValue) as { kind: NumericKind }).kind)
+    return numericResult(sumNumbers(input), typeLocalName(type) as NumericKind)
   },
 })
 

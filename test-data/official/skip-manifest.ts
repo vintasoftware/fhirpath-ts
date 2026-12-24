@@ -124,6 +124,12 @@ export const SKIP_MANIFEST: SkipEntry[] = [
         "suite expects empty for 1 year against 2 months; FHIRPath 3.0.0 (\"Comparison\") converts calendar years and months to each other: '6 months > 1 year' is false",
     }
   ),
+  ...skipCases(BOTH_SUITES, [['testLessOrEqual', 'testLessOrEqual28']], {
+    category: 'quirk',
+    runtimeOnly: true,
+    reason:
+      'suite expects empty for 1 year against 2 days; FHIRPath 3.0.0 ("Time-valued unit conversions") gives 1 year = 365 days for comparison, and fhirpath.js answers false too',
+  }),
   ...skipCases(
     BOTH_SUITES,
     [

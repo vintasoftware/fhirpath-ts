@@ -8,12 +8,21 @@ import { GREGORIAN_UTC_YEAR_OFFSET, type Temporal } from './datetime.ts'
 const LEVELS = ['year', 'month', 'day', 'hour', 'minute', 'second'] as const
 type Level = (typeof LEVELS)[number]
 
+/** The offsets a local time can have, +14:00 to -12:00, as `lowBoundary()` and `highBoundary()` read them. */
+const MAX_AHEAD_OF_UTC_MS = 14 * 3_600_000
+const MAX_BEHIND_UTC_MS = 12 * 3_600_000
+
 export type TemporalComparison = -1 | 0 | 1 | 'differentPrecision' | 'incompatible'
 
 /**
  * Compare two temporal values per spec "Date/Time Equality" and "Comparison": equal at the shared precision but
  * with different precisions → 'differentPrecision' (empty for `=` and `<`); a time
- * never compares with a date/dateTime. Values without a timezone are treated as UTC.
+ * never compares with a date/dateTime.
+ *
+ * A value with a timezone and one without compare only when every offset the second
+ * could have gives the same answer. The spec leaves the default offset to the
+ * implementation; Firely answers the same way, and the official suites expect `=`
+ * between two such values five hours apart to be empty (testEquality23).
  */
 export function compareTemporal(a: Temporal, b: Temporal): TemporalComparison {
   if ((a.kind === 'time') !== (b.kind === 'time')) {
@@ -22,12 +31,16 @@ export function compareTemporal(a: Temporal, b: Temporal): TemporalComparison {
   const levelA = comparisonLevel(a)
   const levelB = comparisonLevel(b)
   const shared = Math.min(levelA, levelB)
-  // At time precision, a value with a timezone and one without cannot be ordered (spec "Date/Time Equality").
-  if (shared >= 3 && (a.timezoneOffsetMinutes === undefined) !== (b.timezoneOffsetMinutes === undefined)) {
-    return 'differentPrecision'
-  }
   const rankA = rank(a, shared)
   const rankB = rank(b, shared)
+  if (shared >= 3 && (a.timezoneOffsetMinutes === undefined) !== (b.timezoneOffsetMinutes === undefined)) {
+    // How far A is after B when the one without a timezone is read at its earliest and its latest in UTC.
+    const [least, most] =
+      b.timezoneOffsetMinutes === undefined
+        ? [rankA - rankB - MAX_BEHIND_UTC_MS, rankA - rankB + MAX_AHEAD_OF_UTC_MS]
+        : [rankA - rankB - MAX_AHEAD_OF_UTC_MS, rankA - rankB + MAX_BEHIND_UTC_MS]
+    return least > 0 ? 1 : most < 0 ? -1 : 'differentPrecision'
+  }
   if (rankA < rankB) {
     return -1
   }

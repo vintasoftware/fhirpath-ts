@@ -527,7 +527,7 @@ describe('FhirPathEngine.project', () => {
     }
     const row = r4.project(dated, {
       at: { path: 'Observation.effective.ofType(dateTime)', as: 'Date' },
-      month: { path: "'2026-01'", as: 'Date' }, // partial date → UTC start of its period
+      month: { path: "'2026-01'", as: 'Date' }, // partial date → local start of its period
       missing: { path: 'Observation.issued', as: 'Date' },
       invalid: { path: "'not-a-date'", as: 'Date' },
       all: { path: "(Observation.effective.ofType(dateTime) | 'nope')", collection: true, as: 'Date' },
@@ -535,10 +535,32 @@ describe('FhirPathEngine.project', () => {
     expectTypeOf(row.at).toEqualTypeOf<Date | undefined>()
     expectTypeOf(row.all).toEqualTypeOf<Date[]>()
     expect(row.at).toEqual(new Date('2026-01-05T08:30:00Z'))
-    expect(row.month).toEqual(new Date(Date.UTC(2026, 0, 1)))
+    expect(row.month).toEqual(new Date(2026, 0, 1))
     expect(row.missing).toBeUndefined()
     expect(row.invalid).toBeUndefined()
     expect(row.all).toEqual([new Date('2026-01-05T08:30:00Z')])
+  })
+
+  it.each(['America/Sao_Paulo', 'UTC', 'Asia/Tokyo'])("as: 'Date' keeps the written day in %s", timezone => {
+    vi.stubEnv('TZ', timezone)
+    try {
+      const born = (birthDate: string): Date | undefined =>
+        r4.project({ resourceType: 'Patient', birthDate }, { born: { path: 'birthDate', as: 'Date' } }).born
+      const fields = (date: Date | undefined): (number | undefined)[] => [
+        date?.getFullYear(),
+        date?.getMonth(),
+        date?.getDate(),
+      ]
+      expect(fields(born('1990-03-15'))).toEqual([1990, 2, 15])
+      // Clocks in Sao Paulo skipped the midnight of this day.
+      expect(fields(born('2018-11-04'))).toEqual([2018, 10, 4])
+      expect(fields(born('1990'))).toEqual([1990, 0, 1])
+      expect(fields(born('0090-03-15'))).toEqual([90, 2, 15])
+      expect(born('2023-02-29')).toBeUndefined()
+      expect(born('2023-13')).toBeUndefined()
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('applies the scalar-column rule before the Date coercion drops unparseable values', () => {

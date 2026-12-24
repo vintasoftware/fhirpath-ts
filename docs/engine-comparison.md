@@ -25,7 +25,7 @@ outside that tool's purpose.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Runtime dependencies | none | ANTLR runtime, UCUM, and others | ANTLR runtime | Rust crates | none, as part of a large SDK | `org.hl7.fhir.core` | Rust crates | ANTLR runtime | Not applicable |
 | Decimal arithmetic | exact by default | floating point; optional precise mode | Python decimal | Rust decimal | floating point | `BigDecimal` | documented loss of trailing zeros | precision 15; open work item | Not applicable |
-| Official R4 and R5 suites in CI | all non-skipped cases | not run | not run | regrouped R5 | not run | R4 and R5 | R4 and R5 | R4 only | none |
+| Official R4 and R5 suites in CI | all non-skipped cases | copies, some cases disabled | not run | regrouped R5 | not run | R4 and R5 | R4 and R5 | R4 only | none |
 | Tests from other engines | yes, with reasons for each difference | no | no | no | no | no | no | no | Not applicable |
 | Compile-time result types | plain `tsc` | no | no | no | no | no | no | no | no |
 | Default unknown-member result | `[]` | `[]` | `[]` | `[]` | `[]` | `[]` | `[]` | `[]` | `[]` through fhirpath.js |
@@ -107,8 +107,8 @@ exact decimal conversion factors for SI units and the units required by the
 official suites.
 
 Units outside the table can compare with themselves. Cross-unit conversion needs
-a known exact factor. Offset, logarithmic, special, and arbitrary UCUM units are
-not included in the current table.
+a known exact factor. Celsius, Fahrenheit, and Réaumur convert with their offsets.
+Logarithmic, other special, and arbitrary UCUM units do not convert.
 
 ### Models
 
