@@ -197,6 +197,24 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
     expect(skipped.output).not.toContain('no DTO modules matched')
   })
 
+  it('expands a glob the shell passes on, and says so when it selects no file', () => {
+    const directory = tempDirectory('fhirpath-check-glob-')
+    for (const folder of ['src/deep', 'node_modules/other']) {
+      mkdirSync(join(directory, folder), { recursive: true })
+    }
+    writeFileSync(join(directory, 'src/a.ts'), 'const q = fhirpath`Patient.nme`\n')
+    writeFileSync(join(directory, 'src/deep/b.ts'), 'const q = fhirpath`Patient.gendr`\n')
+    writeFileSync(join(directory, 'node_modules/other/c.ts'), 'const q = fhirpath`Patient.actve`\n')
+    const { status, output } = run(['--no-import', '**/*.ts'], directory)
+    expect(status).toBe(1)
+    expect(output).toContain('src/a.ts:1')
+    expect(output).toContain('src/deep/b.ts:1')
+    expect(output).not.toContain('c.ts')
+    const none = run(['--no-import', 'lib/**/*.ts'], directory)
+    expect(none.status).toBe(2)
+    expect(none.output).toContain('no file matches lib/**/*.ts')
+  })
+
   it('exits with usage when there is nothing to do', () => {
     const result = run(['--no-import'])
     expect(result.status).toBe(2)

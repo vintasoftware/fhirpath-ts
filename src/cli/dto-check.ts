@@ -25,7 +25,8 @@ export const DEFAULT_DTO_GLOB = '**/*.dto.ts'
  */
 export class EngineMergeError extends Error {}
 
-const IGNORED = ['**/node_modules/**', '**/dist/**', '**/build/**', '**/coverage/**']
+/** What no glob of the command line selects. */
+export const IGNORED = ['**/node_modules/**', '**/dist/**', '**/build/**', '**/coverage/**']
 
 /** One finding, with the DTO and file it belongs to and the expression that produced it. */
 export interface DtoFinding extends DtoDiagnostic {

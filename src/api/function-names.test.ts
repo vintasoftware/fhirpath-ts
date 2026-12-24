@@ -132,6 +132,17 @@ describe('a name that a function reads and its caller does not bind', () => {
   })
 })
 
+it('reports a function that a body calls and nothing declares, at the outermost call', () => {
+  const engine = engineWith({ g: { expression: 'nofn() | nofn()' }, f: { expression: 'g()' } })
+  for (const call of ['g()', 'f()']) {
+    expect(answers(engine, call)).toEqual([
+      "Unrecognized function 'nofn'",
+      expect.stringContaining("Unrecognized function 'nofn'"),
+      [[`In '${call}', Unrecognized function 'nofn'`, call]],
+    ])
+  }
+})
+
 describe('a declaration without a value', () => {
   const reading = "%x & '!'"
   const undefinedName = [

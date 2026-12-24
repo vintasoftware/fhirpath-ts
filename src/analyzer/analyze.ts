@@ -1345,20 +1345,20 @@ class Analyzer {
           .splice(diagnosticCount)
           .filter(({ code }) => code !== 'unknown-element' || input.types?.length !== 0)
         // One report for each name, however often the body reads it.
-        const unbound = [
-          ...new Map(
-            dropped.filter(({ code }) => code === 'unknown-variable').map(found => [found.message, found])
-          ).values(),
+        const once = (code: string): AnalyzerDiagnostic[] => [
+          ...new Map(dropped.filter(found => found.code === code).map(found => [found.message, found])).values(),
         ]
+        const unbound = once('unknown-variable')
+        const unknown = [...unbound, ...once('unknown-function')]
         const unowned = unbound.filter(readsNoOwner).slice(0, 1)
         if (!reportsUnbound) {
           // The focus did not choose this declaration, so its body may never run.
         } else if (!ownVariables && this.activeExpressionFunctions.size > 1) {
           // Another body makes this call, so the call to that body reports what this one reads.
-          this.diagnostics.push(...unbound, ...dropped.filter(({ code }) => code === 'unknown-element'))
+          this.diagnostics.push(...unknown, ...dropped.filter(({ code }) => code === 'unknown-element'))
         } else if (!ownVariables || unowned.length > 0) {
-          for (const { message, name: read } of ownVariables ? unowned : unbound) {
-            this.report('unknown-variable', `In '${name}()', ${message}`, node.span, 'error', read)
+          for (const { code, message, name: read } of ownVariables ? unowned : unknown) {
+            this.report(code, `In '${name}()', ${message}`, node.span, 'error', read)
           }
         } else {
           this.reportUnboundColumnName(node, declaration[COLUMN_NAMES], unbound, callerScope)
