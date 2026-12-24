@@ -216,7 +216,7 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
     for (const specifier of ENGINE_SPECIFIERS) {
       const resolved = await context.resolve(specifier, from, { skipSelf: true })
       if (resolved !== null) {
-        files.add(fileOf(resolved.id))
+        files.add(vitePath(fileOf(resolved.id)))
       }
     }
     return files
@@ -320,7 +320,8 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
           return null
         }
         engineFiles ??= resolvedEngineFiles(this, importer)
-        if (!(await engineFiles).has(fileOf(source))) {
+        // An alias holds the path as the config writes it, with `\` where `path.resolve()` built it on Windows.
+        if (!(await engineFiles).has(vitePath(fileOf(source)))) {
           return null
         }
       }
