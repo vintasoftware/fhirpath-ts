@@ -226,21 +226,28 @@ function collection(items: string[]): string {
   return items.map(item => `(${item})`).reduce((all, item) => `${all}.combine(${item})`)
 }
 
+/** The pairings are 14,641 evaluations: under a second on a laptop, and over 5 seconds on a slow CI runner. */
+const PAIRINGS_TIMEOUT = 30_000
+
 describe('~ laws (collections)', () => {
-  it('two items are equivalent to two others exactly when they pair up one way or the other', () => {
-    for (const a of NEAR_ITEMS) {
-      for (const b of NEAR_ITEMS) {
-        for (const c of NEAR_ITEMS) {
-          for (const d of NEAR_ITEMS) {
-            const pairs =
-              (nearEquivalent(a, c) && nearEquivalent(b, d)) || (nearEquivalent(a, d) && nearEquivalent(b, c))
-            const expression = `${collection([a, b])} ~ ${collection([c, d])}`
-            expect(tri(expression), expression).toBe(pairs)
+  it(
+    'two items are equivalent to two others exactly when they pair up one way or the other',
+    () => {
+      for (const a of NEAR_ITEMS) {
+        for (const b of NEAR_ITEMS) {
+          for (const c of NEAR_ITEMS) {
+            for (const d of NEAR_ITEMS) {
+              const pairs =
+                (nearEquivalent(a, c) && nearEquivalent(b, d)) || (nearEquivalent(a, d) && nearEquivalent(b, c))
+              const expression = `${collection([a, b])} ~ ${collection([c, d])}`
+              expect(tri(expression), expression).toBe(pairs)
+            }
           }
         }
       }
-    }
-  })
+    },
+    PAIRINGS_TIMEOUT
+  )
 
   it('a collection is equivalent to its items in another order, each written as an equivalent item', () => {
     const respelledArb = fc.array(fc.constantFrom(...NEAR_ITEMS), { minLength: 1, maxLength: 4 }).chain(left =>
