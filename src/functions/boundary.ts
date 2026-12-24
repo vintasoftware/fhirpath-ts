@@ -3,6 +3,7 @@ import { singleton, valuedSingleton } from '../values/collection.ts'
 import { daysInMonth, rebuildTemporal, Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
 import { coerceQuantity, withCalendarWord } from '../values/quantity.ts'
+import { EARLIEST_OFFSET, LATEST_OFFSET } from '../values/temporal-compare.ts'
 import {
   type QuantityValue,
   SYSTEM_DATE,
@@ -92,7 +93,7 @@ function temporalBoundary(value: Temporal, edge: Edge, targetDigits: number | un
   const fraction = wantsFraction && second !== undefined ? (value.fraction ?? (low ? '000' : '999')) : undefined
   let timezoneOffsetMinutes = value.timezoneOffsetMinutes
   if (value.kind === 'dateTime' && hour !== undefined && timezoneOffsetMinutes === undefined) {
-    timezoneOffsetMinutes = low ? 14 * 60 : -12 * 60
+    timezoneOffsetMinutes = low ? EARLIEST_OFFSET : LATEST_OFFSET
   }
   if (value.kind === 'dateTime' && hour === undefined) {
     timezoneOffsetMinutes = undefined

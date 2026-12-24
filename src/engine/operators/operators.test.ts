@@ -1241,6 +1241,21 @@ describe('ages and durations recorded in any UCUM time unit', () => {
     expect(evaluate('onset > 6 months', input, { model: r4Model })).toEqual([true])
   })
 
+  it("keeps 'wk' a UCUM unit in arithmetic and as text", () => {
+    const input = condition(30, 'wk')
+    expect(evaluate("onset / 1 'wk'", input, { model: r4Model })).toEqual([{ value: 30, unit: '1' }])
+    expect(evaluate("onset * 2 'mg/wk'", input, { model: r4Model })).toEqual([{ value: 60, unit: 'mg' }])
+    expect(evaluate('onset.toString()', input, { model: r4Model })).toEqual(["30 'wk'"])
+  })
+
+  it('reads only the element itself by its code, so a computed age answers alike however it was computed', () => {
+    const input = condition(40, 'a')
+    for (const age of ['onset * 1', 'onset + 0 years', "onset.toQuantity('year')", "onset.toQuantity('years')"]) {
+      expect(evaluate(`(${age}) > 18 years`, input, { model: r4Model }), age).toEqual([true])
+      expect(evaluate(`(${age}) > 18 'a'`, input, { model: r4Model }), age).toEqual([])
+    }
+  })
+
   it('a year equals each of its forms, which do not equal each other', () => {
     const input = condition(1, 'a')
     const count = (expression: string): unknown[] => evaluate(expression, input, { model: r4Model })

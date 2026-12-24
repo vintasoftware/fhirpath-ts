@@ -21,8 +21,6 @@ export interface QuantityValue {
   unit: string
   /** True for calendar duration units (`4 days`), false for UCUM strings (`4 'd'`). */
   calendar: boolean
-  /** True for a calendar duration read from a FHIR Quantity's UCUM code, which also compares with that code. */
-  fromUcum?: true
 }
 
 /**

@@ -12,13 +12,12 @@ import {
 import { jsonValue } from '../../values/json-numbers.ts'
 import { asNumeric } from '../../values/numeric.ts'
 import {
-  coerceQuantityPair,
   compareQuantities,
-  type EqualityKeys,
   hasComparator,
-  promoteQuantity,
   quantitiesEquivalent,
   quantityEqualityKeys,
+  quantityOperand,
+  quantityOperands,
 } from '../../values/quantity.ts'
 import { compareTemporal, temporalEqualityKey } from '../../values/temporal-compare.ts'
 import {
@@ -63,7 +62,7 @@ export function pairEquals(a: TypedValue, b: TypedValue): boolean | undefined {
     }
     return comparison === 0
   }
-  const quantityPair = coerceQuantityPair(a, b)
+  const quantityPair = quantityOperands(a, b)
   if (quantityPair) {
     const comparison = compareQuantities(quantityPair[0], quantityPair[1])
     return comparison === undefined ? undefined : comparison === 0
@@ -181,7 +180,12 @@ export class EqualityIndex {
     return plain === undefined ? undefined : plain === SYSTEM_STRING ? this.strings : this.booleans
   }
 
-  private find(item: TypedValue, keys: EqualityKeys | undefined, complex: boolean, jKey: string | undefined): boolean {
+  private find(
+    item: TypedValue,
+    keys: readonly string[] | undefined,
+    complex: boolean,
+    jKey: string | undefined
+  ): boolean {
     if (item.value === undefined) {
       if (keys !== undefined) {
         return (
@@ -215,17 +219,22 @@ export class EqualityIndex {
     return this.items.some(existing => isComplex(existing) && itemEquals(existing, item))
   }
 
-  private hasKey({ matches }: EqualityKeys): boolean {
-    return matches.some(key => this.keys.has(key))
+  private hasKey(keys: readonly string[]): boolean {
+    return keys.some(key => this.keys.has(key))
   }
 
-  private addKeys({ own }: EqualityKeys): void {
-    for (const key of own) {
+  private addKeys(keys: readonly string[]): void {
+    for (const key of keys) {
       this.keys.add(key)
     }
   }
 
-  private store(item: TypedValue, keys: EqualityKeys | undefined, complex: boolean, jKey: string | undefined): void {
+  private store(
+    item: TypedValue,
+    keys: readonly string[] | undefined,
+    complex: boolean,
+    jKey: string | undefined
+  ): void {
     if (item.value === undefined) {
       if (keys !== undefined) {
         this.addKeys(keys)
@@ -264,34 +273,30 @@ export function distinctItems(input: Iterable<TypedValue>): TypedValue[] {
 }
 
 /**
- * Keys that decide `itemEquals` on their own, for two keyed items (`EqualityKeys`).
- * Only a duration has more than one. A number takes the key of a Quantity with unit
- * '1', which it equals. A valueless FHIR primitive takes the canonical JSON key
- * of its `_field` children. Undefined for complex values other than comparator-free
+ * Keys that decide `itemEquals` on their own: two keyed items are equal exactly
+ * when they share one. Only a duration has more than one. A number takes the key
+ * of a Quantity with unit '1', which it equals. A valueless FHIR primitive takes
+ * the canonical JSON key of its `_field` children. Undefined for complex values other than comparator-free
  * FHIR Quantities (which `EqualityIndex` indexes via `complexJsonKey`). A String
  * or Boolean item that holds a string or boolean never reaches it: `EqualityIndex`
  * keeps those by value.
  */
-function equalityKeys(item: TypedValue): EqualityKeys | undefined {
+function equalityKeys(item: TypedValue): readonly string[] | undefined {
   if (item.value === undefined) {
     const key = jsonEqualityKey(item.primitiveElement ?? NO_CHILDREN)
-    return key === undefined ? undefined : sameKey(`v${key}`)
+    return key === undefined ? undefined : [`v${key}`]
   }
   if (item.value instanceof Temporal) {
-    return sameKey(`t${temporalEqualityKey(item.value)}`)
+    return [`t${temporalEqualityKey(item.value)}`]
   }
   if (hasComparator(item)) {
     return undefined
   }
-  const quantity = promoteQuantity(item)
+  const quantity = quantityOperand(item)
   if (quantity) {
     return quantityEqualityKeys(quantity)
   }
   return undefined
-}
-
-function sameKey(key: string): EqualityKeys {
-  return { own: [key], matches: [key] }
 }
 
 /**
@@ -330,7 +335,7 @@ export function pairEquivalent(a: TypedValue, b: TypedValue): boolean {
   if (a.value instanceof Temporal && b.value instanceof Temporal) {
     return compareTemporal(a.value, b.value) === 0
   }
-  const quantityPair = coerceQuantityPair(a, b)
+  const quantityPair = quantityOperands(a, b)
   if (quantityPair) {
     return quantitiesEquivalent(quantityPair[0], quantityPair[1])
   }

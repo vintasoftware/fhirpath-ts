@@ -8,9 +8,9 @@ import { GREGORIAN_UTC_YEAR_OFFSET, type Temporal } from './datetime.ts'
 const LEVELS = ['year', 'month', 'day', 'hour', 'minute', 'second'] as const
 type Level = (typeof LEVELS)[number]
 
-/** The offsets a local time can have, +14:00 to -12:00, as `lowBoundary()` and `highBoundary()` read them. */
-const MAX_AHEAD_OF_UTC_MS = 14 * 3_600_000
-const MAX_BEHIND_UTC_MS = 12 * 3_600_000
+/** The offsets, in minutes, that put a time without a timezone at its earliest and its latest moment. */
+export const EARLIEST_OFFSET = 14 * 60
+export const LATEST_OFFSET = -12 * 60
 
 export type TemporalComparison = -1 | 0 | 1 | 'differentPrecision' | 'incompatible'
 
@@ -31,30 +31,25 @@ export function compareTemporal(a: Temporal, b: Temporal): TemporalComparison {
   const levelA = comparisonLevel(a)
   const levelB = comparisonLevel(b)
   const shared = Math.min(levelA, levelB)
-  const rankA = rank(a, shared)
-  const rankB = rank(b, shared)
   if (shared >= 3 && (a.timezoneOffsetMinutes === undefined) !== (b.timezoneOffsetMinutes === undefined)) {
-    // How far A is after B when the one without a timezone is read at its earliest and its latest in UTC.
-    const [least, most] =
-      b.timezoneOffsetMinutes === undefined
-        ? [rankA - rankB - MAX_BEHIND_UTC_MS, rankA - rankB + MAX_AHEAD_OF_UTC_MS]
-        : [rankA - rankB - MAX_AHEAD_OF_UTC_MS, rankA - rankB + MAX_BEHIND_UTC_MS]
-    return least > 0 ? 1 : most < 0 ? -1 : 'differentPrecision'
+    // The two extreme offsets decide it: every offset between them gives an answer between theirs.
+    const order = orderAt(a, b, shared, EARLIEST_OFFSET)
+    return order !== 0 && order === orderAt(a, b, shared, LATEST_OFFSET) ? order : 'differentPrecision'
   }
-  if (rankA < rankB) {
-    return -1
-  }
-  if (rankA > rankB) {
-    return 1
-  }
-  return levelA === levelB ? 0 : 'differentPrecision'
+  const order = orderAt(a, b, shared, 0)
+  return order === 0 && levelA !== levelB ? 'differentPrecision' : order
+}
+
+/** The order of two values at `level`, with one that has no timezone read at `offset`. */
+function orderAt(a: Temporal, b: Temporal, level: number, offset: number): -1 | 0 | 1 {
+  return Math.sign(rank(a, level, offset) - rank(b, level, offset)) as -1 | 0 | 1
 }
 
 /** Two values have the same key exactly when `compareTemporal` returns 0. */
 export function temporalEqualityKey(value: Temporal): string {
   const level = comparisonLevel(value)
   const zoned = level >= 3 && value.timezoneOffsetMinutes !== undefined ? 'z' : ''
-  return `${value.kind === 'time' ? 'T' : 'D'}${level}${zoned}:${rank(value, level)}`
+  return `${value.kind === 'time' ? 'T' : 'D'}${level}${zoned}:${rank(value, level, 0)}`
 }
 
 function comparisonLevel(value: Temporal): number {
@@ -67,7 +62,7 @@ function comparisonLevel(value: Temporal): number {
  * dodge Date.UTC's 0-99 → 19xx mapping; the Gregorian calendar repeats exactly every
  * 400 years, so ordering and equality are unaffected.
  */
-function rank(value: Temporal, level: number): number {
+function rank(value: Temporal, level: number, offset: number): number {
   const year = (value.year ?? 1970) + GREGORIAN_UTC_YEAR_OFFSET
   const month = level >= 1 ? (value.month ?? 1) : 1
   const day = level >= 2 ? (value.day ?? 1) : 1
@@ -78,8 +73,8 @@ function rank(value: Temporal, level: number): number {
     const fraction = value.fraction === undefined ? 0 : Number.parseFloat(`0.${value.fraction}`)
     milliseconds = Math.round(((value.second ?? 0) + fraction) * 1000)
   }
-  if (level >= 3 && value.timezoneOffsetMinutes !== undefined) {
-    minute -= value.timezoneOffsetMinutes
+  if (level >= 3) {
+    minute -= value.timezoneOffsetMinutes ?? offset
   }
   return Date.UTC(year, month - 1, day, hour, minute, 0, milliseconds)
 }

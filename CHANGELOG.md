@@ -34,7 +34,8 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   this off. `tests: true` runs them under Vitest. See [Precompiled DTOs](docs/precompiled-dtos.md).
 
 - The static checkers warn where a Quantity is compared with a plain number
-  (`quantity-unit`): `Observation.value > 100` is empty for `140 'mg/dL'`.
+  (`quantity-unit`): `Observation.value > 100` is empty for `140 'mg/dL'`, and
+  `7.2 '%'` reads as 0.072.
 
 - `analyzeDto()` and `analyzeEngineDtos()` take `vars` and `varTypes`, the vars a
   projection passes. The class's rows read them, and a column called as a function
@@ -48,9 +49,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - **Breaking:** calendar durations compare by the FHIRPath 3.0.0 factors: a year is
   365 days and a month is 30 days. `1 year = 365 days` and `400 days < 2 years` are
   true; both were empty, so a filter on an age recorded in days dropped it.
-- **Breaking:** a FHIR Quantity with the UCUM code `a` or `mo` compares with that
-  code as well as with calendar years and months (`onset > 18 'a'` was empty), and
-  one with the code `wk` reads as weeks, so its `toString()` gives `4 weeks`.
+- A FHIR Quantity with the UCUM code `a` or `mo` compares with that code as well as
+  with calendar years and months, and one with the code `wk` compares with them too:
+  `onset > 18 'a'` and `onset < 2 years` were empty for ages of `40 'a'` and `30 'wk'`.
 - **Breaking:** `as: 'Date'` reads a date without a time as midnight in the host's
   timezone, not in UTC. In the Americas, `1990-03-15` gave a `Date` on March 14. A
   day the calendar lacks, such as `2023-02-29`, is empty.

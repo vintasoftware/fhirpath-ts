@@ -179,9 +179,10 @@ Known [UCUM](https://ucum.org/ucum) units compare and convert automatically:
 the base units with their prefixes, time, volumes, the pressure, energy, and
 enzyme units of clinical results (`mm[Hg]` to `kPa`, `kcal` to `kJ`, `U/L` to
 `mU/L`), and the common US customary units. An annotation in braces is unity, so `{beats}/min` is `/min`.
-Unknown units can still compare with the same unit. A quantity never compares
-with a plain number unless its unit is `1`: `value > 100` is empty for
-`140 'mg/dL'`, and the static checkers warn about it. A result such as `<5 mg`
+Unknown units can still compare with the same unit. A plain number is a
+quantity with the unit `1`: `value > 100` is empty for `140 'mg/dL'`, and
+`value > 6.5` is false for `7.2 '%'`, which reads as 0.072. The static checkers
+warn about both, so write the unit. A result such as `<5 mg`
 has a `comparator`, and comparing it throws, so filter those out first, as the
 example below does. Celsius, Fahrenheit, and
 Réaumur convert to kelvin with their offsets (`23 'Cel' = 73.4 '[degF]'`). They

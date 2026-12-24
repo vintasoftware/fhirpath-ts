@@ -280,19 +280,22 @@ Calendar durations compare by the specification's factors: a year is 12 months o
 365 days, and a month is 30 days. So `=` is not transitive between them, as the
 specification says: `1 year` equals both `12 months` and `365 days`, which do not
 equal each other, and what `distinct()` keeps of the three depends on their order.
+The order has the same limit: `10 years < 121 months`, `121 months < 3640 days`, and
+`3640 days < 10 years` are all true, so `max()` of the three depends on their order.
 
-A FHIR Quantity with a UCUM time code reads as a calendar duration, as FHIR's
-FHIRPath page says, with two additions that fhirpath.js makes too. A `wk` code
-reads as weeks, because `1 week = 1 'wk'`. And a year or month read from an `a`
-or `mo` code compares with that code as well: an `onsetAge` of `40 'a'` answers
-both `onset > 18 years` and `onset > 18 'a'`. In arithmetic it is the calendar
-duration only, so `onset + 1 'a'` is empty. The literals `1 year` and `1 'a'` do
-not compare, as the specification says.
+A FHIR Quantity with the UCUM code `a`, `mo`, `d`, `h`, `min`, or `s` reads as a
+calendar duration, as FHIR's FHIRPath page says. When it is itself an operand of a
+comparison, it also compares by its code, and so does one with the code `wk` or
+`ms`: an `onsetAge` of `40 'a'` answers both `onset > 18 years` and
+`onset > 18 'a'`, and one of `30 'wk'` answers `onset < 2 years`. fhirpath.js answers
+all of these too. A value computed from the element is a plain calendar duration, so
+`onset + 0 years > 18 'a'` is empty. The literals `1 year` and `1 'a'` do not compare,
+as the specification says.
 
-`sum()`, `avg()`, `min()`, and `max()` accept Integers, Longs, and Decimals
-together and convert them to the widest type, as `+` does. FHIRPath 3.0.0 requires
-items of one type, but JSON has one number type, so `[1, 2.5]` would throw where
-`[1.5, 2.5]` does not. fhirpath.js accepts them too.
+`sum()`, `avg()`, `min()`, and `max()` accept Integers, Longs, and Decimals together.
+A sum has the widest of their types, as with `+`, and `min()` and `max()` return the
+item itself. FHIRPath 3.0.0 requires items of one type, but JSON has one number type,
+so `[1, 2.5]` would throw where `[1.5, 2.5]` does not. fhirpath.js accepts them too.
 
 A dateTime with a timezone and one without compare only when every offset from
 -12:00 to +14:00 gives the same answer. The specification leaves the default offset

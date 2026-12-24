@@ -2,7 +2,7 @@ import { withFrame } from '../engine/context.ts'
 import { compareValues } from '../engine/operators/comparison.ts'
 import { FhirPathTypeError } from '../errors.ts'
 import { Decimal } from '../values/decimal.ts'
-import { asNumeric, type NumericKind, numericResult } from '../values/numeric.ts'
+import { asNumeric, type NumericOperand, numericResult, widerKind } from '../values/numeric.ts'
 import { addQuantities, coerceQuantity, withCalendarWord } from '../values/quantity.ts'
 import {
   type QuantityValue,
@@ -16,7 +16,6 @@ import {
   SYSTEM_TIME,
   systemTypeOf,
   type TypedValue,
-  typeLocalName,
 } from '../values/typed-value.ts'
 import { argAt, registerFunction } from './registry.ts'
 
@@ -34,7 +33,6 @@ registerFunction('aggregate', {
   },
 })
 
-/** From the narrowest to the widest. */
 const NUMBER_TYPES = [SYSTEM_INTEGER, SYSTEM_LONG, SYSTEM_DECIMAL]
 const NUMERIC_TYPES = [...NUMBER_TYPES, SYSTEM_QUANTITY]
 const ORDERED_TYPES = [...NUMERIC_TYPES, SYSTEM_DATE, SYSTEM_DATETIME, SYSTEM_TIME, SYSTEM_STRING]
@@ -59,13 +57,11 @@ function sharedType(name: string, input: TypedValue[], accepted: readonly string
     if (type === undefined || !accepted.includes(type)) {
       throw new FhirPathTypeError(`${name}() is not defined for ${item.type}`)
     }
-    if (shared === undefined || shared === type) {
-      shared = type
-    } else if (NUMBER_TYPES.includes(shared) && NUMBER_TYPES.includes(type)) {
-      shared = NUMBER_TYPES[Math.max(NUMBER_TYPES.indexOf(shared), NUMBER_TYPES.indexOf(type))]
-    } else {
+    const bothNumbers = shared !== undefined && NUMBER_TYPES.includes(shared) && NUMBER_TYPES.includes(type)
+    if (shared !== undefined && shared !== type && !bothNumbers) {
       throw new FhirPathTypeError(`${name}() expects items of one type, found ${shared} and ${type}`)
     }
+    shared = type
   }
   return valueless ? undefined : shared
 }
@@ -84,8 +80,11 @@ function sumQuantities(input: TypedValue[]): QuantityValue | undefined {
   return total
 }
 
-function sumNumbers(input: TypedValue[]): Decimal {
-  return input.reduce((acc, item) => acc.add((asNumeric(item) as { value: Decimal }).value), Decimal.zero())
+/** The total of numbers, in the widest of their kinds. */
+function sumNumbers(input: TypedValue[]): NumericOperand {
+  return input
+    .map(item => asNumeric(item) as NumericOperand)
+    .reduce((a, b) => ({ kind: widerKind(a.kind, b.kind), value: a.value.add(b.value) }))
 }
 
 // Convenience aggregates (FHIRPath 3.0.0, trial use). All four are empty for empty input.
@@ -105,7 +104,8 @@ registerFunction('sum', {
       return total === undefined ? [] : [{ type: SYSTEM_QUANTITY, value: total }]
     }
     // An Integer or Long total outside its type's range overflows: empty.
-    return numericResult(sumNumbers(input), typeLocalName(type) as NumericKind)
+    const total = sumNumbers(input)
+    return numericResult(total.value, total.kind)
   },
 })
 
@@ -164,7 +164,7 @@ registerFunction('avg', {
         : [{ type: SYSTEM_QUANTITY, value: withCalendarWord({ ...total, value: average }) }]
     }
     // Integer and Long items convert to Decimal (spec "avg").
-    const average = sumNumbers(input).divide(count)
+    const average = sumNumbers(input).value.divide(count)
     /* v8 ignore next -- the divisor is the non-zero item count */
     return average === undefined ? [] : [{ type: SYSTEM_DECIMAL, value: average }]
   },

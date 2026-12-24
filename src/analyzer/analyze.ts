@@ -2170,8 +2170,9 @@ class Analyzer {
   }
 
   /**
-   * Warns where a FHIR Quantity meets a plain number: `140 'mg/dL' > 100` is
-   * empty, because a number is a Quantity with the unit '1'. An element that may
+   * Warns where a FHIR Quantity meets a plain number, which is a Quantity with the
+   * unit '1': `140 'mg/dL' > 100` is empty, and `7.2 '%' > 6.5` is false, because
+   * a percentage reads as a fraction. An element that may
    * also hold a decimal, such as a questionnaire answer, takes plain numbers, so
    * comparing it with one is right. A Count has the unit '1'.
    */
@@ -2188,7 +2189,7 @@ class Analyzer {
       if (measured && !types.includes('FHIR.decimal') && commonItemKind(other.types) === 'Numeric') {
         this.report(
           'quantity-unit',
-          "A Quantity that has a unit never compares with a plain number, so the result is empty. Write the unit, as in 100 'mg/dL', or read the number with ofType(Quantity).value",
+          "A plain number is a Quantity with the unit '1', so it does not compare with a unit such as 'mg/dL', and 7.2 '%' reads as 0.072. Write the unit, as in 100 'mg/dL', or read the number with ofType(Quantity).value",
           span,
           'warning'
         )

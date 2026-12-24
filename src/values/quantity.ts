@@ -42,7 +42,7 @@ interface CalendarUnit {
   /** Spec conversion factor in seconds: 1 year = 365 days, 1 month = 30 days. */
   readonly seconds: Decimal
   readonly ucum: string
-  /** A FHIR Quantity with this UCUM code reads as this keyword (`UCUM_TIME_TO_CALENDAR`). */
+  /** FHIR's FHIRPath page maps a FHIR Quantity with this UCUM code to this keyword. */
   readonly fhirMapped: boolean
 }
 
@@ -69,7 +69,7 @@ const DECIMAL_ONE = new Decimal(1n, 0)
 const CALENDAR_UNITS: Readonly<Record<string, CalendarUnit>> = {
   year: calendarUnit('years', 'month', '12', 'a', true, '31536000'),
   month: calendarUnit('months', 'month', '1', 'mo', true, '2592000'),
-  week: calendarUnit('weeks', 'second', '604800', 'wk', true),
+  week: calendarUnit('weeks', 'second', '604800', 'wk', false),
   day: calendarUnit('days', 'second', '86400', 'd', true),
   hour: calendarUnit('hours', 'second', '3600', 'h', true),
   minute: calendarUnit('minutes', 'second', '60', 'min', true),
@@ -101,9 +101,8 @@ const INEXACT_UCUM_TIME: ReadonlySet<string> = new Set(
 /**
  * The UCUM time codes a FHIR Quantity converts to calendar duration keywords
  * with (FHIR fhirpath page, "Use of FHIR Quantity", R4 and R5): a Duration of
- * 1 'a' behaves as `1 year`. The page maps a, mo, d, h, min, and s. `wk` is
- * mapped too, because FHIRPath defines `1 week = 1 'wk'`: without it, an age of
- * 30 'wk' would not compare with `2 years`. `ms` stays a UCUM unit.
+ * 1 'a' behaves as `1 year`. The page maps a, mo, d, h, min, and s; `wk` and
+ * `ms` stay UCUM units, except in a comparison (`quantityOperand`).
  */
 const UCUM_TIME_TO_CALENDAR: Readonly<Record<string, string>> = Object.fromEntries(
   CALENDAR_UNIT_ENTRIES.filter(([, unit]) => unit.fhirMapped).map(([singular, unit]) => [unit.ucum, singular])
@@ -173,7 +172,7 @@ export function coerceQuantity(item: TypedValue): QuantityValue | undefined {
     return undefined
   }
   if (raw.system === UCUM_SYSTEM && typeof raw.code === 'string' && UCUM_TIME_TO_CALENDAR[raw.code] !== undefined) {
-    return { value, unit: UCUM_TIME_TO_CALENDAR[raw.code] as string, calendar: true, fromUcum: true }
+    return { value, unit: UCUM_TIME_TO_CALENDAR[raw.code] as string, calendar: true }
   }
   const unit = typeof raw.code === 'string' ? raw.code : typeof raw.unit === 'string' ? raw.unit : '1'
   return { value, unit, calendar: false }
@@ -189,26 +188,32 @@ export function promoteQuantity(item: TypedValue): QuantityValue | undefined {
   return numeric === undefined ? undefined : { value: numeric.value, unit: '1', calendar: false }
 }
 
+/** A quantity as `=`, `~`, and the orderings read it. */
+export interface QuantityOperand extends QuantityValue {
+  /** True for a duration read from a FHIR Quantity's UCUM code, which compares as that code too. */
+  readonly coded?: true
+}
+
 /**
- * Coerce a pair of operands for quantity operations. Integers, Longs, and
- * Decimals implicitly convert to unity quantities (spec "Conversion") when the other
- * side is a quantity: `9 = 9 '1'` and `2 * 4 'kg'` both work.
+ * An item as an operand of a comparison: a quantity, or a number as a unity
+ * quantity. A FHIR Quantity with a UCUM time code, `wk` and `ms` included, reads
+ * as the calendar duration, so 30 'wk' compares with `2 years`, and as its code.
  */
-export function coerceQuantityPair(a: TypedValue, b: TypedValue): [QuantityValue, QuantityValue] | undefined {
-  const quantityA = coerceQuantity(a)
-  const quantityB = coerceQuantity(b)
-  if (quantityA && quantityB) {
-    return [quantityA, quantityB]
+export function quantityOperand(item: TypedValue): QuantityOperand | undefined {
+  const quantity = promoteQuantity(item)
+  if (quantity === undefined || !isFhirQuantity(item)) {
+    return quantity
   }
-  if (quantityA) {
-    const numeric = asNumeric(b)
-    return numeric ? [quantityA, { value: numeric.value, unit: '1', calendar: false }] : undefined
-  }
-  if (quantityB) {
-    const numeric = asNumeric(a)
-    return numeric ? [{ value: numeric.value, unit: '1', calendar: false }, quantityB] : undefined
-  }
-  return undefined
+  const { system, code } = item.value as { system?: unknown; code?: unknown }
+  const unit = system === UCUM_SYSTEM ? CALENDAR_UNIT_BY_UCUM.get(code as string) : undefined
+  return unit === undefined ? quantity : { value: quantity.value, unit: unit.plural, calendar: true, coded: true }
+}
+
+/** Both items as operands of a comparison; undefined when either is not a quantity or a number. */
+export function quantityOperands(a: TypedValue, b: TypedValue): [QuantityOperand, QuantityOperand] | undefined {
+  const left = quantityOperand(a)
+  const right = quantityOperand(b)
+  return left && right && [left, right]
 }
 
 /** `4 days` and `1 day` use the same unit; plurals normalize to the singular word. */
@@ -231,7 +236,7 @@ function calendarUnitOf(unit: string): CalendarUnit | undefined {
  * `=` is not transitive here: `1 year` equals `365 days` and `12 months`, and
  * `12 months` equals `360 days` (spec "Quantity Equality" says so).
  */
-export function compareQuantities(a: QuantityValue, b: QuantityValue): -1 | 0 | 1 | undefined {
+export function compareQuantities(a: QuantityOperand, b: QuantityOperand): -1 | 0 | 1 | undefined {
   if (a.calendar && b.calendar) {
     const unitA = calendarUnitOf(a.unit)
     const unitB = calendarUnitOf(b.unit)
@@ -245,7 +250,7 @@ export function compareQuantities(a: QuantityValue, b: QuantityValue): -1 | 0 | 
   if (a.calendar || b.calendar) {
     const [calendar, ucum] = a.calendar ? [a, b] : [b, a]
     const unit = calendarUnitOf(calendar.unit)
-    if (unit === undefined || (unit.family === 'month' && calendar.fromUcum !== true)) {
+    if (unit === undefined || (unit.family === 'month' && calendar.coded !== true)) {
       return undefined
     }
     const comparison = compareUcum({ ...calendar, unit: unit.ucum, calendar: false }, ucum)
@@ -254,45 +259,30 @@ export function compareQuantities(a: QuantityValue, b: QuantityValue): -1 | 0 | 
   return compareUcum(a, b)
 }
 
-/**
- * Text keys that decide `=`: a value equals another exactly when one of its
- * `matches` is among the other's `own` keys.
- */
-export interface EqualityKeys {
-  readonly own: readonly string[]
-  readonly matches: readonly string[]
-}
-
 /** How `ucumEqualityKey` starts for a unit of time. */
 const UCUM_TIME_KEY = 'Us1|'
 
 /**
- * Keys for `compareQuantities` returning 0. One key would do if `=` were
- * transitive, but `1 year` equals `12 months` and `365 days`, which differ. So
- * each way that two durations compare has a key of its own:
- *
- * - `M`: a year or month against another, in months;
- * - `S` and `D`: a year or month against a smaller calendar unit, in seconds;
- * - `T` and `X`: a year or month read from a UCUM code against a UCUM time unit;
- * - the UCUM key: every other pair. Smaller calendar units use it too, because
- *   each equals its UCUM twin.
+ * Keys for `compareQuantities` returning 0: two quantities are equal exactly when
+ * they share one. One key would do if `=` were transitive, but `6 years` and
+ * `73 months` both equal `2190 days`. So a duration has a key for each kind of
+ * pair: years and months with each other (`months`), years or months with smaller
+ * calendar units (`a`, `mo`), and a year or month read from a UCUM code with UCUM
+ * time units (`coded`). Every other pair shares the UCUM key.
  */
-export function quantityEqualityKeys(quantity: QuantityValue): EqualityKeys {
+export function quantityEqualityKeys(quantity: QuantityOperand): readonly string[] {
   const ucum = ucumEqualityKey(asUcum(quantity))
   if (!quantity.calendar) {
-    return ucum.startsWith(UCUM_TIME_KEY)
-      ? { own: [ucum, `X${ucum}`], matches: [ucum, `T${ucum}`] }
-      : { own: [ucum], matches: [ucum] }
+    return ucum.startsWith(UCUM_TIME_KEY) ? [ucum, `coded ${ucum}`] : [ucum]
   }
   const unit = calendarUnitOf(quantity.unit) as CalendarUnit
   const seconds = decimalKey(quantity.value.multiply(unit.seconds))
   if (unit.family === 'second') {
-    return { own: [ucum, `D${seconds}`], matches: [ucum, `S${seconds}`] }
+    return [ucum, `a ${seconds}`, `mo ${seconds}`]
   }
-  const months = `M${decimalKey(quantity.value.multiply(unit.factor))}`
-  return quantity.fromUcum === true
-    ? { own: [months, `S${seconds}`, `T${ucum}`], matches: [months, `D${seconds}`, `X${ucum}`] }
-    : { own: [months, `S${seconds}`], matches: [months, `D${seconds}`] }
+  const months = `months ${decimalKey(quantity.value.multiply(unit.factor))}`
+  const keys = [months, `${unit.ucum} ${seconds}`]
+  return quantity.coded === true ? [...keys, `coded ${ucum}`] : keys
 }
 
 function ucumEqualityKey({ value, unit }: QuantityValue): string {
@@ -333,15 +323,10 @@ function compareUcum(a: QuantityValue, b: QuantityValue): -1 | 0 | 1 | undefined
  */
 export function quantitiesEquivalent(a: QuantityValue, b: QuantityValue): boolean {
   if (a.calendar && b.calendar) {
-    const unitA = calendarUnitOf(a.unit) as CalendarUnit
-    const unitB = calendarUnitOf(b.unit) as CalendarUnit
-    if (unitA.family !== unitB.family) {
-      // As `=` compares them: 100.5 years are 36682.5 days, by the calendar's 365 days and not UCUM's 365.25.
-      const [larger, smaller, largerUnit, smallerUnit] =
-        unitA.family === 'month' ? [a, b, unitA, unitB] : [b, a, unitB, unitA]
-      const converted = smaller.value.multiply(smallerUnit.seconds).divide(largerUnit.seconds) as Decimal
-      return larger.value.equivalent(converted)
-    }
+    // By the calendar's 365 days, as `=` compares them, and not UCUM's 365.25.
+    const seconds = (quantity: QuantityValue): Decimal => (calendarUnitOf(quantity.unit) as CalendarUnit).seconds
+    const [larger, smaller] = seconds(a).compare(seconds(b)) >= 0 ? [a, b] : [b, a]
+    return larger.value.equivalent((convertQuantity(smaller, larger.unit) as QuantityValue).value)
   }
   const ucumA = asUcum(a)
   const ucumB = asUcum(b)
