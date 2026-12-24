@@ -329,10 +329,12 @@ projection, so different precedence would give one declaration two answers.
 DTO `vars` win over per-call vars for the same reason, and because
 `DtoContext` infers column types from the DTO's own bindings. Keep the runtime
 precedence in `dtoCallOptions` and the type-level merge in `DtoContext` equal.
-A DTO var may replace an engine var, so `orderedVars` binds each after the vars
-it reads, itself or in a function it calls. No fixed order works: the DTO var may read a later engine var, and
-another engine var may read the one it replaces. An ordinary call keeps the
-place of the engine's var, as `sourceSiteVariables` does.
+The vars of a row bind in one fixed order: the engine's, the call's, the DTO's.
+That order works because `baseDefinition` refuses a DTO name that the engine's
+`vars` bind. If a DTO var could replace an engine var, another engine var could
+read it before the DTO var it reads is bound, and the order would have to
+follow the expressions. A call's var may still replace an engine var, in its
+place, as `sourceSiteVariables` reads it.
 
 DTO `vars` remain projection-only. A variable is evaluated against a row; a
 registered function call has a focus but no row.
@@ -376,17 +378,12 @@ a binding rule changes, add a kind or a route there.
 `src/api/function-names.test.ts` holds the rules of engine functions.
 
 A called body also takes `%context`, `%resource`, and `%rootResource` from its
-caller. An element that the caller's value lacks reads as empty in the body
-(`resourceType` does not, because the engine reads it from JSON), and the call
-is an `unknown-element` error only when the body's result is then always empty
-(`reportEmptyColumn`). A body that still gives a value, such as
-`coalesce(%context.coding.code, text)` or a criteria's `false`, is not
-reported: `unknown-element` is in `DATA_INDEPENDENT_ERROR_CODES`, so hosts and
-builds refuse the call it marks. Neither is a call to a later declaration of an
-overloaded name, because an empty focus runs the first, nor a call on a focus
-that is always empty, as after `%context.ofType(CodeableConcept)`. Strict
-evaluation throws on every such read. The rest of a called body's diagnostics
-stay dropped, because the column's class reports them.
+caller. An element that the caller's value lacks reads as empty in the body. The
+static checkers say nothing about it: whether the call can still give a value,
+as `coalesce(%context.coding.code, text)` does, depends on the whole body, the
+declaration that the focus selects, and the caller. Strict evaluation throws on
+every such read. A called body's diagnostics other than an unbound name stay
+dropped, because the column's class reports them.
 
 ## Recursion
 

@@ -344,9 +344,6 @@ The analyzer checks:
 - unknown elements, functions, types, and environment variables;
 - elements that only a subtype of the input type has, such as `name` on
   `Bundle.entry.resource`, which needs `ofType()` (`subtype-element`);
-- a call to a DTO column that is always empty, because the column reads an element
-  that the caller's `%resource`, `%rootResource`, or `%context` does not have
-  (`unknown-element`);
 - function arity;
 - calls to an expression-defined function or DTO column that always calls itself
   (`recursive-call`). Recursion in a function argument, in the right operand of

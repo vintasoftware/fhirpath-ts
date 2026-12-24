@@ -620,10 +620,10 @@ ComponentRow.from(component, { env: { resource: observation } })
 
 A registered DTO column called at an element, as in `component.reportStatus()`,
 reads the caller's `%resource`. A class on Observation gives the Observation,
-and a class on `Observation.component` declares it in its own `callerEnv`. A
-call to a column that is always empty, because the caller's `%resource`,
-`%rootResource`, or `%context` does not have an element it reads, is an
-`unknown-element` error.
+and a class on `Observation.component` declares it in its own `callerEnv`. An
+element that the caller's `%resource`, `%rootResource`, or `%context` does not
+have reads as empty in the column. The static checkers do not report it, because
+another caller's value may have the element; strict evaluation does.
 
 `toTyped()` types a JSON value the host found itself. With `{ in: resource }`
 it finds the value inside that resource by object identity, so the value keeps
@@ -1433,7 +1433,9 @@ FHIRPath does not let a variable override an environment value, so a `vars`
 name cannot be a name of the DTO's `env` or `callerEnv`, a name the engine's
 `env` binds, `%rowIndex`, `%rowTotal`, or a built-in name such as `%resource`
 or `%ucum`. A projection whose `env` names one of the DTO's vars fails on every
-row.
+row. The engine's `vars` are bound on every row too, so a DTO or view cannot use
+one of their names in its `env`, `vars`, or `callerEnv`. The engine's vars bind
+first, then the call's, then the DTO's, so a DTO var may read either.
 
 The DTO's `env` takes priority over engine and per-call `env` values with the
 same name, its `vars` over per-call `vars`, and the engine's `env` and functions

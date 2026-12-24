@@ -10,7 +10,7 @@
  * inherited column runs with the env, functions, and columns of the class that
  * projects it.
  */
-import { CALL_CONTEXT_NAMES, type NodeStates } from '../analyzer/analyze.ts'
+import type { NodeStates } from '../analyzer/analyze.ts'
 import { analyzeDto, checkDtoExpression, type DtoExpression, forEachDtoExpression } from '../analyzer/analyze-dto.ts'
 import { PROJECT_ROW_VARIABLES } from '../analyzer/declarations.ts'
 import { createCachedCompiler, type CustomFunction, type SingleCustomFunction } from '../api/compile.ts'
@@ -68,6 +68,9 @@ interface Refusal {
 
 /** One var or column, and how the checker's walk reads it. */
 type Analyzed = { expression: DtoExpression } & ReturnType<typeof checkDtoExpression>
+
+/** The variables that read the subject a projection runs on; a called DTO column reads its caller's. */
+const CALL_CONTEXT_NAMES: ReadonlySet<string> = new Set(['context', 'resource', 'rootResource'])
 
 /** The System types whose values a precompiled class checks without the parsers of the engine. */
 const CHECKED_TYPES: ReadonlySet<string> = new Set([SYSTEM_BOOLEAN, SYSTEM_STRING, SYSTEM_INTEGER, SYSTEM_DECIMAL])
