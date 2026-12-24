@@ -995,8 +995,8 @@ function that a call passes is also checked only when its body runs.
 
 TypeScript infers a literal that a call passes for a name the engine declares
 from the literal. This is the declared type's value too, except for
-`System.Long`: declare the name in the call's `envTypes` to infer the `bigint`
-that the call returns.
+`System.Long`: pass a `bigint`, such as `5n`, to infer the `bigint` that the
+call returns.
 
 ```ts
 import type { EvaluateOptions } from 'fhirpath-ts'

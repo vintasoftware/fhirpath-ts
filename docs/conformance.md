@@ -169,7 +169,7 @@ makes `~` compare all child properties except `id` elements.
 Two names that differ only by an extension on `family` are different names, and
 `distinct()`, `isDistinct()`, `|`, `union()`, `intersect()`, `exclude()`, `in`,
 `contains`, `subsetOf()`, `supersetOf()`, `repeat()`, and `descendants()` keep
-them apart (the official `testComplexEquality19` and `20`). Three differences
+them apart (the official `testComplexEquality19` and `20`). Four differences
 from fhirpath.js remain:
 
 - A valued bare primitive compares by its value, as FHIRPath 3.0.0 says for each
