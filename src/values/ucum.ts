@@ -409,6 +409,11 @@ export function composeUnits(operator: '*' | '/', a: string, b: string): string 
  * alone and unprefixed — they stay opaque.
  */
 export function canonicalizeUnit(unit: string): CanonicalUnit | undefined {
+  // The unit of a plain number. Deduplication asks for it for every number, so
+  // it skips the parse.
+  if (unit === '1') {
+    return { factor: ONE, dimensions: {} }
+  }
   let factor = ONE
   let offset: Decimal | undefined
   const dimensions: Record<string, number> = {}
