@@ -8,7 +8,7 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ## Unreleased
 
-## 0.8.0 - 2026-12-24
+## 0.8.0 - 2026-12-25
 
 This release adds `precompileDtos()`, a Vite plugin that compiles DTO and view
 columns to JavaScript, so a browser bundle leaves out the engine and the R4

@@ -1306,6 +1306,12 @@ value kind: a column of an `integer` DTO also runs on a decimal, and one of a
 `string` DTO on a `uri`. A model is required so the engine can reject calls on an
 incompatible focus.
 
+The engine accepts a call when one item of the focus is of an accepted type, and
+then runs the column on every item. TypeScript types the call from the column's
+class, so on a focus that may mix types, such as `Bundle.entry.resource`, name
+the type before calling a Patient column:
+`Bundle.entry.resource.ofType(Patient).officialName()`.
+
 The new engine's type includes the registered functions, so calls to them are
 typed in engine calls and in the columns of DTOs and views defined on it. A
 TypeScript `string` column may hold any FHIR type represented as a string, so its
