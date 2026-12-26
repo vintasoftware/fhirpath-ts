@@ -6,6 +6,7 @@ import { r4 } from 'fhirpath-ts/r4'
 
 export class NameDto extends r4.defineDto('HumanName') {
   readonly family = this.column('family')
+  readonly period = this.column('period')
   readonly hasFamily = this.criteria('family.exists()')
 }
 export class ConceptDto extends r4.defineDto('CodeableConcept', { env: { system: 'http://loinc.org' } }) {

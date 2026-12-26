@@ -310,14 +310,21 @@ resolves in the model first, and `=` on complex values compares the `id` and
   that returns values, such as `$this.combine(contained).subject.text`. The
   TypeScript inference gives `unknown[]` there, where it named the Account's
   type only.
-- **Breaking (types):** TypeScript infers `unknown[]` for a path after a call to
-  a registered DTO column that holds a datatype, such as `officialName().family`
-  over `officialName = this.column("name.where(use = 'official').first()")`. It
-  inferred `string[]`. The column's TypeScript type stands for every FHIR type of
-  that form, `Element` among them, and an element that only some of those types
-  have no longer gets a type. Name the type to keep the inference:
-  `officialName().ofType(HumanName).family`. The values and the checkers are
-  unchanged, and a column that holds a primitive or a resource keeps its type.
+- **Breaking (types):** a call to a registered DTO column that holds a datatype
+  is typed as the FHIR types with the column's element names. With
+  `officialName = this.column("name.where(use = 'official').first()")`,
+  `officialName()` infers `HumanName[]`. It inferred a union of every FHIR type
+  that TypeScript finds assignable to and from a `HumanName`, 213 of them. So
+  `officialName().code`, an element that a HumanName lacks, had the `code` of
+  the other types; it infers `unknown[]`. `officialName().family` is `string[]`
+  as before. A field type written on the column is read the same way. So one
+  that names another datatype than the column holds, which TypeScript accepts,
+  gives a path after the call the written type's elements. A `type` covers an
+  expression only when the expression's type also has the claimed type's element
+  names. So `type: 'HumanName'` on a Period is marked with `ClaimedColumn`, and
+  its call is a `Period[]`. `type: 'CodeableConcept'` on a `medication` that may
+  hold a Reference is marked too, and its call is
+  `(CodeableConcept | Reference)[]`.
 
 - **Breaking:** a name in an expression function's own `env` always reads that
   value in the function's body, and TypeScript and the checkers type it so. A

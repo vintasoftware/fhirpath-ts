@@ -15,10 +15,12 @@ import type {
   Condition,
   DiagnosticReport,
   FhirResource,
+  HumanName,
   Medication,
   Observation,
   Organization,
   Patient,
+  Period,
   R4Resources,
   ServiceRequest,
 } from '../r4/generated/type-maps.ts'
@@ -1172,6 +1174,59 @@ describe('engines, registration, and typed column calls', () => {
     // ofType() infer empty while the runtime returns the code.
     expectTypeOf(fp.evaluate('Condition.statusCode().ofType(code)', condition)).toEqualTypeOf<string[]>()
     expect(fp.evaluate('Condition.statusCode().ofType(code)', condition)).toEqual(['active'])
+  })
+
+  it('reads a registered datatype result as the FHIR types with its element names', () => {
+    class PatientDto extends r4.defineDto('Patient') {
+      officialName = this.column("name.where(use = 'official').first()")
+      names = this.column('name', { collection: true })
+      summary = this.column('meta', { required: true })
+      // TypeScript accepts a Period where the field says HumanName. The call is read as written.
+      written: HumanName | undefined = this.column('name.first().period')
+      // A `type` that names another datatype does not cover the expression, which types the call.
+      span = this.column('name.first().period', { type: 'HumanName' })
+    }
+    class QuantityDto extends r4.defineDto('Quantity') {
+      amount = this.column('$this')
+    }
+    class ElementDto extends r4.defineDto('Element') {
+      same = this.column('$this')
+    }
+    const fp = r4.register(PatientDto, QuantityDto, ElementDto)
+    const patient = {
+      resourceType: 'Patient' as const,
+      meta: { versionId: '3' },
+      name: [{ use: 'official' as const, family: 'Doe', period: { start: '2020' } }],
+    }
+    expectTypeOf(fp.evaluate('Patient.officialName()', patient)).toEqualTypeOf<HumanName[]>()
+    expectTypeOf(fp.evaluate('Patient.officialName().family', patient)).toEqualTypeOf<string[]>()
+    expect(fp.evaluate('Patient.officialName().family', patient)).toEqual(['Doe'])
+    expectTypeOf(fp.evaluate('Patient.names().family', patient)).toEqualTypeOf<string[]>()
+    expectTypeOf(fp.evaluate('Patient.summary().versionId', patient)).toEqualTypeOf<string[]>()
+    expect(fp.evaluate('Patient.summary().versionId', patient)).toEqual(['3'])
+    // An element that a HumanName lacks has no type.
+    expectTypeOf(fp.evaluate('Patient.officialName().code', patient)).toEqualTypeOf<unknown[]>()
+    // After this written type, an element of the Period has no type, an element of a HumanName
+    // is empty, and a type test infers no empty result.
+    expectTypeOf(fp.evaluate('Patient.written().start', patient)).toEqualTypeOf<unknown[]>()
+    expect(fp.evaluate('Patient.written().start', patient)).toEqual(['2020'])
+    expectTypeOf(fp.evaluate('Patient.written().family', patient)).toEqualTypeOf<string[]>()
+    expect(fp.evaluate('Patient.written().family', patient)).toEqual([])
+    expectTypeOf(fp.evaluate('Patient.written().ofType(Period).start', patient)).toEqualTypeOf<unknown[]>()
+    expect(fp.evaluate('Patient.written().ofType(Period).start', patient)).toEqual(['2020'])
+    expectTypeOf(fp.evaluate('Patient.span()', patient)).toEqualTypeOf<Period[]>()
+    expectTypeOf(fp.evaluate('Patient.span().start', patient)).toEqualTypeOf<string[]>()
+    expect(fp.evaluate('Patient.span().start', patient)).toEqual(['2020'])
+    // A Quantity has the element names of an Age, so the call keeps an Age the column runs on.
+    const aged = { resourceType: 'Condition' as const, subject: {}, onsetAge: { value: 4, unit: 'a' } }
+    expectTypeOf(fp.evaluate('Condition.onset.ofType(Age).amount().ofType(Age).unit', aged)).toEqualTypeOf<string[]>()
+    expect(fp.evaluate('Condition.onset.ofType(Age).amount().ofType(Age).unit', aged)).toEqual(['a'])
+    // An Element column runs on every element, so an element of a subtype has no type.
+    expectTypeOf(fp.evaluate('Patient.name.same().family', patient)).toEqualTypeOf<unknown[]>()
+    expect(fp.evaluate('Patient.name.same().family', patient)).toEqual(['Doe'])
+    // A row gives the plain value.
+    const name: HumanName | undefined = PatientDto.from(patient).officialName
+    expect(name?.family).toBe('Doe')
   })
 
   it('leaves a registered column opaque when no FHIR type holds its value', () => {

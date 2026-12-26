@@ -330,8 +330,8 @@ export interface ClaimedColumn<Yielded> {
 }
 
 /**
- * The field type of a column with a `type` or `enum`, marked where it claims
- * less than the expression yields. A view's columns are never called.
+ * The field type of a column with a `type` or `enum`, marked where the claim
+ * does not cover what the expression yields. A view's columns are never called.
  */
 type ClaimedColumnResult<
   Kind extends DtoKind,
@@ -342,9 +342,15 @@ type ClaimedColumnResult<
   Context extends object,
 > = Kind extends 'dto' ? MarkedColumn<Value, FhirpathResultForContext<Expr, Root, Context>[number], Claimed> : Value
 
+/**
+ * A claim covers an expression whose type is assignable to it and has its
+ * element names. Assignability alone passes a Period as a HumanName, because
+ * their elements are optional, and `ColumnFunction` would call the column a
+ * HumanName.
+ */
 type MarkedColumn<Value, Yielded, Claimed> = unknown extends Yielded
   ? Value
-  : [Yielded] extends [Claimed]
+  : [Yielded, keyof Claimed] extends [Claimed, keyof Yielded]
     ? Value
     : Value extends null | undefined
       ? Value
@@ -650,7 +656,11 @@ type Unmapped = '~unmapped'
  * Every FHIR type whose TypeScript form is this value type. A TypeScript
  * `string` may be a FHIR `string`, `code`, `uri`, and more, so the answer is
  * their union: naming one of them would let `ofType()` drop a value the
- * runtime returns.
+ * runtime returns. An object has the form of the types with its element names,
+ * so a Quantity is also an Age. Assignability alone does not tell object types
+ * apart, because their elements are optional: a HumanName would also be an
+ * `Element`, and a path after the call would have no type
+ * (`SubtypeOnlyElement`). A marker's symbol key is not an element name.
  */
 type TypeNamesOf<Value, TypeOf = R4TypeOf, Elements = R4Elements> = Value extends string
   ? TypeNameHolding<TypeOf, Elements, string>
@@ -660,9 +670,11 @@ type TypeNamesOf<Value, TypeOf = R4TypeOf, Elements = R4Elements> = Value extend
       ? TypeNameHolding<TypeOf, Elements, boolean>
       : Value extends object
         ? {
-            [Name in ObjectTypeName<TypeOf, Elements>]: [Value] extends [TypeOf[Name]]
-              ? [TypeOf[Name]] extends [Value]
-                ? Name
+            [Name in ObjectTypeName<TypeOf, Elements>]: [keyof TypeOf[Name]] extends [keyof Value]
+              ? [Extract<keyof Value, string>] extends [keyof TypeOf[Name]]
+                ? [Value] extends [TypeOf[Name]]
+                  ? Name
+                  : never
                 : never
               : never
           }[ObjectTypeName<TypeOf, Elements>] extends infer Names extends string
