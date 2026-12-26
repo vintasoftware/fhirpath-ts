@@ -287,6 +287,12 @@ hold the shared implementation rules:
   branch for each resource type.
   Both rules go type by type. The engine asks only that one item fit, so in a
   mixed collection a body may also see an item of another kind.
+  The type layer follows neither the focus nor the caller: it types a call from
+  the declaration's result (`HostSignatureResult` in `src/typed/parser.ts`). So
+  `Bundle.entry.resource.firstContact().name` infers the Patient column's
+  `HumanName[]` and may return an element of another resource, and a column
+  that reads `%resource` is typed as if it read its own class's resource.
+  `docs/api.md` tells callers to name the type before the call.
 - `overlaid` in `src/engine/context.ts` lays a DTO column's own functions over
   its caller's while its body runs. `bodyContext`, the analyzer's
   `walkExpressionFunction`, and `certainRecursion` all call it, so a function
@@ -754,8 +760,26 @@ rules together; each protects the types:
   members would become row keys and a named static would read as a value.
 - A field's TypeScript type maps back to the union of every FHIR type with that
   TypeScript form (`TypeNamesOf`). Naming one type would let `ofType()` infer
-  empty where the runtime returns a value. A member no FHIR type represents
-  makes the whole result undeclared; dropping it would narrow the call.
+  empty where the runtime returns a value. For an object the form is its element
+  names, so a Quantity field is also an Age. Do not compare object types by
+  assignability alone: their elements are optional, so a HumanName passes as
+  `Element` too, and a path after the call has no type (`SubtypeOnlyElement`).
+  A `type` covers an expression only when the expression's type also has the
+  claimed type's element names (`MarkedColumn`), so `type: 'HumanName'` on a
+  Period is marked and its call is a Period. So is `type: 'CodeableConcept'` on
+  a choice that may hold a Reference, and `type: 'Quantity'` on a computed
+  `System.Quantity`.
+  A written field type is read as written, and so is each element read from it:
+  the field's type does not show whether it was written or inferred. TypeScript
+  accepts a Period where the field says `HumanName`. An element that only the
+  Period has then infers `unknown[]`, and one that only a HumanName has is empty
+  in the data. A choice element can be typed wrong: its JSON key names the type,
+  so TypeScript does not compare `valueQuantity` of an Extension with `value` of
+  a Quantity. With `extension('x').first()` in a field written as `Quantity`,
+  `value` infers `number[]` and the engine returns the extension's value. The
+  type layer infers no empty result from a type test on an object type's name.
+  A member no FHIR type represents makes the whole result undeclared; dropping
+  it would narrow the call.
 - Registered functions live in the engine's options type (`RegisteredOptions`),
   not in a second engine type parameter: measuring that parameter's variance
   taxed every engine call. Type aliases in `dto.ts` take the model maps as type

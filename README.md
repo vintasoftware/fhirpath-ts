@@ -111,7 +111,7 @@ and [DTO discovery](docs/static-checking.md#dto-discovery).
 
 For a browser bundle, the `fhirpath-ts/vite` plugin compiles DTO and view
 columns to JavaScript at build time. The bundle then carries a runtime of about
-5 KiB compressed (plus ~2 KiB if a column uses UCUM `toQuantity()`) and leaves
+5 KiB compressed (plus ~3 KiB if a column uses UCUM `toQuantity()`) and leaves
 out the engine and the R4 model, about 84 KiB, while projecting rows several
 times faster:
 
@@ -181,8 +181,8 @@ enzyme units of clinical results (`mm[Hg]` to `kPa`, `kcal` to `kJ`, `U/L` to
 `mU/L`), and the common US customary units. An annotation in braces is unity, so `{beats}/min` is `/min`.
 Unknown units can still compare with the same unit. A plain number is a
 quantity with the unit `1`: `value > 100` is empty for `140 'mg/dL'`, and
-`value > 6.5` is false for `7.2 '%'`, which reads as 0.072. The static checkers
-warn about both, so write the unit. A result such as `<5 mg`
+`value > 6.5` is false for `7.2 '%'`, which reads as 0.072. `fhirpath-check` and
+`analyzeExpression()` warn about both (`quantity-unit`), so write the unit. A result such as `<5 mg`
 has a `comparator`, and comparing it throws, so filter those out first, as the
 example below does. Celsius, Fahrenheit, and
 Réaumur convert to kelvin with their offsets (`23 'Cel' = 73.4 '[degF]'`). They

@@ -255,6 +255,10 @@ that reads its DTO's `vars`, also from the DTO's own columns and vars. The
 engine reports the variable as undefined there, or reads a value of that name
 from the caller's env.
 
+A build refuses every class of an engine that declares `vars`, because the
+engine evaluates them on each caller's root. Declare the var in the classes that
+read it.
+
 A refused column fails the build with its class, field, and the reason. What
 `fhirpath-check` reports on a class comes first, and the compiler's own refusals
 once the class has no such error:
@@ -323,16 +327,17 @@ import {
   first as $fp_first,
   json as $fp_json,
   nav as $fp_nav,
+  primitives as $fp_primitives,
   where as $fp_where,
 } from 'virtual:fhirpath-ts/precompiled'
 
 $fp_defineCompiled(PatientRow, $ => {
   const E = $.e, F = $.f, C = {
     family: (a, c) =>
-      $fp_nav(
+      $fp_primitives(
         $fp_first(
           $fp_json,
-          $fp_where($fp_json, $fp_nav(a, 'name'), (x1, i2) => $fp_equal($fp_nav(x1, 'use'), () => ['official']))
+          $fp_where($fp_json, $fp_nav(a, 'name'), (x1, i2) => $fp_equal($fp_primitives(x1, 'use'), () => ['official']))
         ),
         'family'
       ),
@@ -344,7 +349,9 @@ $fp_defineCompiled(PatientRow, $ => {
 `a` is the subject as a collection, and `c` holds the row's variables. `E` and
 `F` are the engine's `env` values and functions, read when the class first
 projects. Every value is an array, and a function or an operator is a call to a
-helper, which runs its arguments when the engine would. A helper that takes
+helper, which runs its arguments when the engine would. `$fp_nav` reads a
+complex element, and `$fp_primitives` a primitive one, which may have only its
+`_name` sibling. A helper that takes
 `$fp_json` is the engine's own function: `$fp_json` tells it how to read JSON
 values. A bundler drops the helpers no column imports. A class with a `base` holds
 the columns it inherits too.

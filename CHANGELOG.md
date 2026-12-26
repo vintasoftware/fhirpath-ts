@@ -8,12 +8,26 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-25
+
+This release adds `precompileDtos()`, a Vite plugin that compiles DTO and view
+columns to JavaScript, so a browser bundle leaves out the engine and the R4
+model. Evaluation and projection take about a third of the time. Quantities and
+durations compare, convert, and multiply by the rules of FHIRPath 3.0.0 and
+UCUM, and a declaration in `envTypes` or `callerEnv` types the value it names.
+Many changes are breaking: see the entries marked in **Changed** and **Fixed**.
+The largest are that an `env` value must fit its declaration, engine defaults
+are frozen, a DTO column called as a function no longer reads its caller's
+variables, `%resource` throws on JSON of an element, an unqualified type name
+resolves in the model first, and `=` on complex values compares the `id` and
+`extension` of the primitives inside them.
+
 ### Added
 
 - `fhirpath-ts/vite` exports `precompileDtos()`, a build plugin that compiles
   DTO and view columns to JavaScript. Matched modules (defaulting to
   `'**/*.dto.ts'`, like `fhirpath-check`) are redirected to an internal runtime
-  of about 5 KiB compressed (plus ~2 KiB when a column calls `toQuantity()`),
+  of about 5 KiB compressed (plus ~3 KiB when a column calls `toQuantity()`),
   leaving out the parser, the evaluator, and the R4 model (about 84 KiB). A
   column the compiler does not translate fails the build;
   `onUnsupported: 'interpret'` keeps the engine. A call to another DTO's column
@@ -33,9 +47,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   needs the engine throws there as it does in production; `dev: false` turns
   this off. `tests: true` runs them under Vitest. See [Precompiled DTOs](docs/precompiled-dtos.md).
 
-- The static checkers warn where a Quantity is compared with a plain number
-  (`quantity-unit`): `Observation.value > 100` is empty for `140 'mg/dL'`, and
-  `7.2 '%'` reads as 0.072.
+- `fhirpath-check` and the analyzer functions warn where a Quantity is compared
+  with a plain number (`quantity-unit`): `Observation.value > 100` is empty for
+  `140 'mg/dL'`, and `7.2 '%'` reads as 0.072. The ESLint rule reports errors
+  only, so it does not show this warning.
 
 - `analyzeDto()` and `analyzeEngineDtos()` take `vars` and `varTypes`, the vars a
   projection passes. The class's rows read them, and a column called as a function
@@ -138,8 +153,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   where they were empty, and `%rate.ofType(System.Integer)` is empty, where it
   returned `2`. A value that does not fit its declaration throws a
   `FhirPathTypeError`: a string declared as `HumanName`, an object declared as
-  `System.String`, a resource of another type, an object declared as one of
-  several object types, or several items without `collection: true`. A function's
+  `System.String`, a resource of another type, an object without a
+  `resourceType` declared as a resource, an object declared as one of several
+  object types, or several items without `collection: true`. A function's
   `envTypes` and a DTO's `callerEnv` also type what a body reads from its
   caller's env. An engine default that does not fit throws when the engine
   is constructed, and an `env` value of a projection throws before the first row:
@@ -157,7 +173,8 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - **Breaking:** `defineDto()` and `defineView()` refuse a `vars` name that is
   an environment value of every row: a name of the DTO's `env` or
   `callerEnv`, a name the engine's `env` binds, `%rowIndex`, `%rowTotal`, or a
-  built-in such as `%resource`. Projecting such a class threw on every row.
+  built-in such as `%resource`. Projecting such a class threw on every row, or
+  for a `callerEnv` name on every row of a call that passed it.
 - **Breaking:** a DTO column called as a function no longer sees its caller's
   variables. A view's `vars` or a `defineVariable()` of the same name hid the
   DTO's own `env` value, or the caller's `env` value, from the column, and a
@@ -281,8 +298,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   ([#185](https://github.com/vintasoftware/fhirpath-ts/issues/185)).
 - **Breaking:** `defineDto()` and `defineView()` refuse a name of the engine's
   `vars` in the class's `env`, `vars`, or `callerEnv`. A DTO var replaced an
-  engine var of its name, which could change what another engine var gave, and a
-  DTO `env` or `callerEnv` name made every row throw. Rename one of the two. The
+  engine var of its name, which could change what another engine var gave. A DTO
+  `env` name made every row throw, and a `callerEnv` name every row of a call
+  that passed it. Rename one of the two. The
   vars of a row now bind in one order: the engine's, the call's, then the DTO's.
   So a DTO var can read a var that the call passes, and a call's var no longer
   reads a DTO's.
@@ -292,6 +310,21 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   that returns values, such as `$this.combine(contained).subject.text`. The
   TypeScript inference gives `unknown[]` there, where it named the Account's
   type only.
+- **Breaking (types):** a call to a registered DTO column that holds a datatype
+  is typed as the FHIR types with the column's element names. With
+  `officialName = this.column("name.where(use = 'official').first()")`,
+  `officialName()` infers `HumanName[]`. It inferred a union of every FHIR type
+  that TypeScript finds assignable to and from a `HumanName`, 213 of them. So
+  `officialName().code`, an element that a HumanName lacks, had the `code` of
+  the other types; it infers `unknown[]`. `officialName().family` is `string[]`
+  as before. A field type written on the column is read the same way. So one
+  that names another datatype than the column holds, which TypeScript accepts,
+  gives a path after the call the written type's elements. A `type` covers an
+  expression only when the expression's type also has the claimed type's element
+  names. So `type: 'HumanName'` on a Period is marked with `ClaimedColumn`, and
+  its call is a `Period[]`. `type: 'CodeableConcept'` on a `medication` that may
+  hold a Reference is marked too, and its call is
+  `(CodeableConcept | Reference)[]`.
 
 - **Breaking:** a name in an expression function's own `env` always reads that
   value in the function's body, and TypeScript and the checkers type it so. A
@@ -392,7 +425,7 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   per FHIRPath 3.0.0 empty-propagation rules instead of throwing a type error.
 - UCUM units `Hz` (prefixable) and `[degR]` are recognized, and unit factors
   are represented as exact rational fractions so inverse units such as `/min`,
-  `/h`, and `/d` compare, convert, and deduplicate exactly against `/s` and
+  `/h`, and `/d` convert, and compare and deduplicate exactly, against `/s` and
   `Hz` (e.g., `60 '/min' = 1 'Hz'`, `3600 '/h' = 1 'Hz'`,
   `(60 '/min' | 1 'Hz').count() = 1`).
 - A FHIR Quantity with a non-string `code` is no longer coerced as a valid
@@ -441,8 +474,7 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   such as a `Patient` DTO's `label` that reads `name.label()`. Called as a
   function, it threw "calls itself"
   ([#174](https://github.com/vintasoftware/fhirpath-ts/issues/174)). A
-  precompiled build compiles the call too. A function that does call itself,
-  directly or through others, still throws.
+  function that does call itself, directly or through others, still throws.
 - A precompiled column throws where the engine does when the step that throws
   comes before an `ofType()` that no item can match, or before `.$this` or
   `.$index`. On a Patient with two family names,
@@ -454,10 +486,6 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   accepted such a call, which throws on every row. It still accepts recursion
   it cannot prove, such as one inside `iif()`
   ([limits](docs/static-checking.md#public-analyzer)).
-- A precompiled column reads an element of a mix of types under the JSON key of
-  each type. On an Account, `$this.combine(contained).subject` missed a contained
-  ActivityDefinition's `subjectReference`. Such a path compiles where the build
-  refused it, as `(extension | component).value` on an Observation does.
 - The analyzer warns `always-empty` for `ofType()`, `as()`, and `as` with a FHIR
   primitive that the focus only specializes: `Patient.gender.ofType(string)` is
   empty, because `gender` is a `code`
@@ -465,8 +493,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   `unknown[]` for it, where it inferred `string[]`.
 - `tsc` with `declaration: true` no longer runs out of memory on an exported
   function that returns a class extending a DTO or view base. It reports TS4094,
-  which a `ViewBaseClass` return type fixes
-  ([example](docs/api.md#inheritance-and-shared-columns)).
+  which a return type fixes: `ViewBaseClass` for a view
+  ([example](docs/api.md#inheritance-and-shared-columns)), `DtoBaseClass` for a
+  DTO.
 
 - Strict evaluation, `analyzeExpression()`, and `fhirpath-check` check a called
   DTO column's body with the functions the column runs: those of the engine its

@@ -995,8 +995,8 @@ function that a call passes is also checked only when its body runs.
 
 TypeScript infers a literal that a call passes for a name the engine declares
 from the literal. This is the declared type's value too, except for
-`System.Long`: declare the name in the call's `envTypes` to infer the `bigint`
-that the call returns.
+`System.Long`: pass a `bigint`, such as `5n`, to infer the `bigint` that the
+call returns.
 
 ```ts
 import type { EvaluateOptions } from 'fhirpath-ts'
@@ -1306,11 +1306,24 @@ value kind: a column of an `integer` DTO also runs on a decimal, and one of a
 `string` DTO on a `uri`. A model is required so the engine can reject calls on an
 incompatible focus.
 
+The engine accepts a call when one item of the focus is of an accepted type, and
+then runs the column on every item. TypeScript types the call from the column's
+class, so on a focus that may mix types, such as `Bundle.entry.resource`, name
+the type before calling a Patient column:
+`Bundle.entry.resource.ofType(Patient).officialName()`.
+
 The new engine's type includes the registered functions, so calls to them are
 typed in engine calls and in the columns of DTOs and views defined on it. A
 TypeScript `string` column may hold any FHIR type represented as a string, so its
 call result is the union of those types; `ofType(code)` keeps the value. A column
-whose value no FHIR type represents, such as a lookup-table row, keeps an
+that holds a datatype is called as the FHIR types with its element names: with
+`officialName = this.column("name.where(use = 'official').first()")`,
+`officialName()` is a `HumanName[]`, and a Quantity column is also an `Age`.
+A field type written on the column is read as written. TypeScript accepts one
+that names another datatype, such as `Quantity` on a column that holds an
+Extension, and a path after the call then has the written type's elements:
+`value` infers `number[]`, and the engine returns the extension's value. A
+column whose value no FHIR type represents, such as a lookup-table row, keeps an
 `unknown[]` call result.
 
 A registered column is also a function that returns its expression's own result,

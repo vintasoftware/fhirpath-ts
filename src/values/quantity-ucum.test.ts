@@ -32,7 +32,7 @@ describe('unit canonicalization', () => {
     expect(canonicalizeUnit('L')?.dimensions).toEqual({ m: 3 })
     expect(canonicalizeUnit('mL')?.factor).toEqual({ num: 1n, den: 1000000n })
     expect(canonicalizeUnit('%')?.dimensions).toEqual({})
-    expect(canonicalizeUnit('1')?.dimensions).toEqual({})
+    expect(canonicalizeUnit('1')).toEqual({ factor: { num: 1n, den: 1n }, dimensions: {} })
   })
 
   it('reduces derived force and pressure units through their UCUM definitions', () => {

@@ -75,6 +75,10 @@ export default [
 ]
 ```
 
+The rule reports the analyzer's errors. Its warnings, such as `quantity-unit` or
+possible regular expression backtracking, appear in the CLI and in the analyzer
+functions only.
+
 It recognizes:
 
 - `fhirpath`, `compile`, `evaluate`, `evaluateTyped`, `first`,
