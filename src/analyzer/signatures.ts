@@ -6,8 +6,14 @@ export interface StaticStateLike {
   single: boolean | undefined
   /** True: ordered. False: unordered. Undefined: ordering is unknown. */
   ordered: boolean | undefined
-  /** Canonical resource types a Reference state may point to — resolve()'s result. */
+  /**
+   * Canonical resource types a Reference-valued state may point to (from
+   * `Reference.targetProfile`) — what resolve() yields. Carried by element
+   * navigation and cardinality-preserving functions; absent means unknown.
+   */
   targets?: string[]
+  /** Untyped host variable the items may come from, so navigation from them cannot be checked. */
+  opaqueVariable?: string
 }
 
 /** Cardinality of a value combined from two parts: single only when both are. */
@@ -173,23 +179,24 @@ export function singleState(types: string[] | undefined): StaticStateLike {
 }
 
 /**
- * The input's candidate types and reference targets at a different cardinality
- * — the composition every selection/projection result goes through, so target
- * metadata survives by construction instead of by per-function special cases.
+ * The input's items at a different cardinality — the composition every
+ * selection/projection result goes through, so what is known of the items
+ * survives by construction instead of by per-function special cases.
  */
 export function withSingle(input: StaticStateLike, single: boolean | undefined): StaticStateLike {
-  const ordered = singletonOrder(single, input.ordered)
-  return input.targets === undefined
-    ? { types: input.types, single, ordered }
-    : { types: input.types, single, ordered, targets: input.targets }
+  const { types, ordered, targets, opaqueVariable } = input
+  return {
+    types,
+    single,
+    ordered: singletonOrder(single, ordered),
+    ...(targets !== undefined && { targets }),
+    ...(opaqueVariable !== undefined && { opaqueVariable }),
+  }
 }
 
-/** Set ordering without losing type, cardinality, or Reference-target facts. */
+/** The input's items in a different order. */
 export function withOrder(input: StaticStateLike, ordered: boolean | undefined): StaticStateLike {
-  const normalized = singletonOrder(input.single, ordered)
-  return input.targets === undefined
-    ? { types: input.types, single: input.single, ordered: normalized }
-    : { types: input.types, single: input.single, ordered: normalized, targets: input.targets }
+  return withSingle({ ...input, ordered }, input.single)
 }
 
 /** Flattening ordered subcollections preserves order only when both levels do. */
@@ -204,7 +211,8 @@ export function sequentialOrder(a: boolean | undefined, b: boolean | undefined):
  * The union of several alternative states (iif branches, coalesce arguments,
  * merged collections): all candidate types, single only when every alternative
  * is, and reference targets preserved when every non-empty alternative
- * declares them (a statically empty side contributes nothing).
+ * declares them (a statically empty side contributes nothing). One untyped
+ * variable among them leaves navigation from the union unchecked.
  */
 export function unionStates(states: (StaticStateLike | undefined)[]): StaticStateLike {
   const present = states.filter((state): state is StaticStateLike => state !== undefined)
@@ -226,7 +234,14 @@ export function unionStates(states: (StaticStateLike | undefined)[]): StaticStat
     present.length === 0 || present.some(state => state.types === undefined)
       ? undefined
       : [...new Set(present.flatMap(state => state.types as string[]))]
-  return targets === undefined ? { types, single, ordered } : { types, single, ordered, targets }
+  const opaqueVariable = present.find(state => state.opaqueVariable !== undefined)?.opaqueVariable
+  return {
+    types,
+    single,
+    ordered,
+    ...(targets !== undefined && { targets }),
+    ...(opaqueVariable !== undefined && { opaqueVariable }),
+  }
 }
 
 const STRING_FN = {

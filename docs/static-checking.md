@@ -424,9 +424,12 @@ analyzeExpression('%limit < value.count()', {
 ```
 
 Set `reportUnchecked: true` to receive warning diagnostics when navigation starts
-from a declared variable with no type. The CLI enables this coverage check. It
-is opt-in for direct analyzer callers because an untyped variable may
-intentionally hold arbitrary non-FHIR objects.
+from a declared variable with no type, also through a function that keeps its
+items, as in `%items.first().name` and `%items.where(name.exists())`. A path that
+starts at a type name, such as `%items.where(Patient.name.exists())`, is reported
+too, because it is empty when the items are of another type. The CLI enables this
+coverage check. It is opt-in for direct analyzer callers because an untyped
+variable may intentionally hold arbitrary non-FHIR objects.
 
 A variable declaration may also set `ordered: false` when the host supplies a
 collection with no defined order; the analyzer then rejects positional

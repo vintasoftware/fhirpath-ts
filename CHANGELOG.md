@@ -8,6 +8,15 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ## Unreleased
 
+### Fixed
+
+- `reportUnchecked`, which `fhirpath-check` turns on, reports
+  `unchecked-navigation` wherever a path reads the items of an untyped variable.
+  It missed a path after `first()`, an indexer, or a union, one inside a function
+  argument, as in `%items.where(name.exists())`, and one that starts at a type
+  name, as in `%items.where(Patient.name.exists())`. A `--strict` run may fail on
+  the new warnings; declare the variable's type to resolve them (#153).
+
 ## 0.8.0 - 2026-12-25
 
 This release adds `precompileDtos()`, a Vite plugin that compiles DTO and view

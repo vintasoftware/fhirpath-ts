@@ -82,6 +82,7 @@ import {
   singleAnd,
   singleState,
   singletonOrder,
+  type StaticStateLike,
   unionStates,
   withSingle,
 } from './signatures.ts'
@@ -196,23 +197,11 @@ export interface RuntimeAnalyzeOptions extends Omit<AnalyzeOptions, 'variables' 
  * means unknown and pauses checks that need that fact. `single` is true for at
  * most one item, false for a possible collection, and undefined when unknown.
  */
-export interface StaticState {
-  types: string[] | undefined
-  single: boolean | undefined
-  /** True: ordered. False: unordered. Undefined: ordering is unknown. */
-  ordered: boolean | undefined
+export interface StaticState extends StaticStateLike {
   /** Exact runtime focus types, present only while strict analysis can still prove them. */
   exactTypes?: string[]
-  /**
-   * Canonical resource types a Reference-valued state may point to (from
-   * `Reference.targetProfile`) — what resolve() yields. Carried by element
-   * navigation and cardinality-preserving functions; absent means unknown.
-   */
-  targets?: string[]
   /** True until the raw input has been narrowed or navigated through the model. */
   rawInput?: boolean
-  /** Untyped host variable whose first element navigation cannot be checked. */
-  opaqueVariable?: string
 }
 
 const UNKNOWN: StaticState = { types: undefined, single: undefined, ordered: undefined }
@@ -868,6 +857,16 @@ class Analyzer {
       }
     }
     if (input.types === undefined) {
+      // A type name is reported too: it selects nothing when the variable holds another type.
+      if (input.opaqueVariable !== undefined && this.reportUnchecked) {
+        this.report(
+          'unchecked-navigation',
+          `Element '${node.name}' after untyped environment variable %${input.opaqueVariable} was not checked; declare the variable's type`,
+          node.span,
+          'warning',
+          node.name
+        )
+      }
       // Even with an unknown input, a root identifier naming a model type anchors
       // the state — this is what checks `Patient.nope` without an inputType option.
       // As at runtime, a lowercase name is an element, never a primitive type.
@@ -877,15 +876,7 @@ class Analyzer {
       if (asType !== undefined) {
         return singleState([asType])
       }
-      if (input.opaqueVariable !== undefined && this.reportUnchecked) {
-        this.report(
-          'unchecked-navigation',
-          `Element '${node.name}' after untyped environment variable %${input.opaqueVariable} was not checked; declare the variable's type`,
-          node.span,
-          'warning',
-          node.name
-        )
-      } else if (input.rawInput === true && this.reportUnchecked) {
+      if (input.rawInput === true && this.reportUnchecked) {
         this.report(
           'unchecked-navigation',
           `Element '${node.name}' was not checked: the input type is unknown; start the path with a resource type or declare the input type`,

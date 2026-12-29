@@ -1322,6 +1322,33 @@ describe('analyzeSite', () => {
     expect(analyzeExpression('%plans.activityz.detail', { model: r4Model, variables: { plans: {} } })).toEqual([])
   })
 
+  it.each([
+    ['%items.first().name', 'name'],
+    ['%items[0].name', 'name'],
+    ['%items.sort().name', 'name'],
+    ['%items.select(name)', 'name'],
+    ['%items.where(name.exists())', 'name'],
+    ['%items.all($this.name.exists())', 'name'],
+    ['(%patients | %items).name', 'name'],
+    ['iif(%patients.exists(), %patients, %items).name', 'name'],
+    ["defineVariable('one', %items.first()).select(%one.name)", 'name'],
+    // The path is empty when the items are of another type.
+    ['%items.where(Patient.name.exists())', 'Patient'],
+  ])('reports navigation from the items of an untyped variable in %s', (expression, name) => {
+    const variables = { items: {}, patients: { types: ['Patient'] } }
+    const found = analyzeExpression(expression, { model: r4Model, variables, reportUnchecked: true })
+    expect(found.map(diagnostic => [diagnostic.code, diagnostic.name])).toEqual([['unchecked-navigation', name]])
+    expect(found[0]?.message).toContain('%items')
+  })
+
+  it.each(['%items.first().ofType(Patient).name', '%items.where($this is Patient).count()', '%patients.first().name'])(
+    'does not report %s, which navigates from no untyped item',
+    expression => {
+      const variables = { items: {}, patients: { types: ['Patient'] } }
+      expect(analyzeExpression(expression, { model: r4Model, variables, reportUnchecked: true })).toEqual([])
+    }
+  )
+
   it('can report navigation from an input of unknown type', () => {
     const warned = analyzeExpression('clinicalStatuz.coding.exists() and $this.subject.exists()', {
       model: r4Model,
