@@ -756,6 +756,20 @@ describe('type guards', () => {
 })
 
 describe('lambda result typing', () => {
+  it.each([{}, { signature: { args: ['any' as const] } }])(
+    'reads an argument of a custom function on the current item, declared as %j',
+    declared => {
+      const options = {
+        model: r4Model,
+        inputType: 'Patient',
+        functions: { near: { minArity: 1, maxArity: 1, ...declared } },
+      }
+      expect(codes('name.near(birthDate)', options)).toEqual([])
+      expect(codes('name.near(family)', options)).toEqual(['unknown-element'])
+      expect(codes('name.where(given.near(family).exists())', options)).toEqual([])
+    }
+  )
+
   it('select() returns the projection type', () => {
     expect(codes('Patient.name.select(given.first()).substring(1)')).toEqual(['singleton-required'])
     expect(codes('Patient.name.first().select(family).substring(1)')).toEqual([])
@@ -1419,6 +1433,7 @@ describe('analyzeSite', () => {
     'iif(Patient.active, %context & 1)',
     // A host function may declare the input it takes.
     'summary()',
+    'Patient.name.near(first() > 1)',
   ])('says that the type of an untyped input may matter to %s', expression => {
     expect(usesUntypedInput(expression, r4Model)).toBe(true)
   })
@@ -1450,6 +1465,7 @@ describe('analyzeSite', () => {
     // displayText() by whichever DTO the engine registers — neither is visible here.
     expect(analyzeSite({ expression: '%badge.label', inputType: 'DiagnosticReport', dto: true }, options)).toEqual([])
     expect(analyzeSite({ expression: 'code.displayText()', inputType: 'Condition', dto: true }, options)).toEqual([])
+    expect(analyzeSite({ expression: 'name.near(birthDate)', inputType: 'Patient', dto: true }, options)).toEqual([])
     // The same expressions outside a DTO site keep their findings.
     expect(analyzeSite({ expression: '%badge.label' }, options).map(d => d.code)).toEqual(['unknown-variable'])
   })
