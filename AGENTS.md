@@ -239,9 +239,12 @@ The CLI builds a TypeScript program only for a file that needs one
 (`needsTypes`), because the program doubles the time of a clean run. So
 `readsUntypedInput` must be true for every site where the input's type changes
 what is reported, or a finding depends on what else the file holds. The one
-exception is a path that starts at a type name, such as `Patient.name`: it states
-its own type. Do not turn such a use into an `unchecked-navigation`, which is
-about paths: `count()` on an untyped input is quiet.
+exception is a path that starts at a type name, such as `Patient.name`, which
+loads nothing, to keep clean runs fast. A finding on such a path does depend on
+the rest of the file: `Patient.name` on a typed Condition is an error only with
+the types, and `Resource.birthDate` on a typed Patient only without them. An
+operator or a function on an untyped input gets no `unchecked-navigation`, which
+is about paths: `count()` is quiet.
 
 `analyzeDto` is the loaded counterpart. It has the class, model, functions, and
 environment, so it should perform the full check. Source analysis must avoid

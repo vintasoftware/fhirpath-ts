@@ -549,9 +549,10 @@ export function analyzeAstStates(
 }
 
 /**
- * Whether an operator or a function uses an input of unknown type, so that knowing the type may change
- * what is reported. A path is not one of these: it is an `unchecked-navigation`. Nor is a function without
- * a rule for its input, such as `today()`, `count()`, or `iif()`, which takes any type.
+ * Whether the type of an untyped input may change what is reported, apart from a path such as `name`, which
+ * is an `unchecked-navigation`. True where the input itself is a value, as in `$this` or after `first()`,
+ * because an operator may take it, and for a function with a rule for its input. `today()`, `count()`, and
+ * `iif()` have no such rule and do not pass the input on.
  */
 export function usesUntypedInput(expression: string, model: ModelProvider): boolean {
   const ast = bodyOf(expression)
