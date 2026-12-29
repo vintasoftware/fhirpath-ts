@@ -1114,7 +1114,7 @@ class Analyzer {
         'error',
         node.name
       )
-      this.walkUncheckedArguments(node, input, scope)
+      this.walkUncheckedArguments(node, scope)
       return UNKNOWN
     }
     this.checkArity(node, arityOf(resolved))
@@ -1123,7 +1123,7 @@ class Analyzer {
     }
     const signature = registered !== undefined ? FUNCTION_SIGNATURES[node.name] : this.toSignature(custom?.signature)
     if (!signature) {
-      this.walkUncheckedArguments(node, input, scope)
+      this.walkUncheckedArguments(node, scope)
       const expressionResult = this.expressionFunctionResult(node, custom, input, scope)
       return expressionResult === undefined ? UNKNOWN : callResult(expressionResult, this.runtime)
     }
@@ -1470,10 +1470,10 @@ class Analyzer {
     return { ...mergedDeclaration(possible), possibleBodies: possible }
   }
 
-  /** Without a signature the arguments still walk (for their own diagnostics), each in a scope fork. */
-  private walkUncheckedArguments(node: AstNode & { kind: 'call' }, input: StaticState, scope: VariableScope): void {
+  /** Without a signature the arguments still walk (for their own diagnostics), on `$this` and each in a scope fork. */
+  private walkUncheckedArguments(node: AstNode & { kind: 'call' }, scope: VariableScope): void {
     for (const argument of node.args) {
-      this.walk(argument, input, forkScope(scope))
+      this.walk(argument, this.focusState(), forkScope(scope))
     }
   }
 

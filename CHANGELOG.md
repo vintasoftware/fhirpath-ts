@@ -45,6 +45,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - `fhirpath-check` also reads that type for an operator or a function on the
   input, such as `$this > 1` or `first().toString()`. It reported these only when
   something else in the file needed TypeScript's types (#211).
+- The checkers read an argument of a custom function that declares no `signature`
+  on `$this`, as the engine does. They read it on the function's input, so
+  `name.near(birthDate)` on a Patient was an `unknown-element`, strict evaluation
+  threw, and a mistake such as `name.near(family)` was not reported (#214).
 - `fhirpath-check` reads the types of a file that starts with a byte order mark,
   and reports the columns that an editor shows on its first line.
 - `createSiteFinder()` and `createSiteScanner()` with a program read syntax only

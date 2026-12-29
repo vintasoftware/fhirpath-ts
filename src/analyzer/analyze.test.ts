@@ -756,6 +756,20 @@ describe('type guards', () => {
 })
 
 describe('lambda result typing', () => {
+  it.each([{}, { signature: { args: ['any' as const] } }])(
+    'reads an argument of a custom function on the focus of the call, declared as %j',
+    declared => {
+      const options = {
+        model: r4Model,
+        inputType: 'Patient',
+        functions: { near: { minArity: 1, maxArity: 1, ...declared } },
+      }
+      expect(codes('name.near(birthDate)', options)).toEqual([])
+      expect(codes('name.near(family)', options)).toEqual(['unknown-element'])
+      expect(codes('name.where(given.near(family).exists())', options)).toEqual([])
+    }
+  )
+
   it('select() returns the projection type', () => {
     expect(codes('Patient.name.select(given.first()).substring(1)')).toEqual(['singleton-required'])
     expect(codes('Patient.name.first().select(family).substring(1)')).toEqual([])

@@ -526,6 +526,7 @@ const PATIENT_EXPRESSIONS = [
   'name.given.nested()',
   'gender.nested().count()',
   'gender.anything().count()',
+  'name.given(birthDate)',
   'tagged().count()',
   'tagged().first()',
   // A host function with two declarations: the focus type selects one, and an empty focus the first.
