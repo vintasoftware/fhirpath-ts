@@ -36,7 +36,7 @@ import {
   type SourceBindings,
   TAG_NAME,
 } from '../analyzer/expression-policy.ts'
-import { type CheckedProgram, compilerOf } from './compiler.ts'
+import { type CheckedProgram, compilerOf, type Syntax } from './compiler.ts'
 import type { TypeScriptApi, TypeScriptTypes } from './typescript-api.ts'
 
 export type {
@@ -106,15 +106,13 @@ export type SiteFinder = (sourceText: string, fileName: string, options?: LocalM
 export type SiteScanner = (sourceText: string, fileName: string, options?: LocalModuleOptions) => SiteScanResult
 
 /**
- * Creates a finder for the calls and tags in `CALL_SITES`. DTO fields include a
- * root type when the class declares one, and each column is exposed as a local
- * function declaration. Dynamic expressions are skipped.
- *
- * `types` lets the scan follow types: a program of TypeScript 5.4 to 6, or a
- * project of a TypeScript 7 snapshot.
+ * The walk of one source file. With a program, `source` must be one of its
+ * files: a checker answers for the nodes of its own program only.
  */
-export function createSiteScanner(typescript: TypeScriptApi, types?: TypeScriptTypes): SiteScanner {
-  const { ts, parse, program } = compilerOf(typescript, types)
+function createWalker(
+  ts: Syntax,
+  program: CheckedProgram | undefined
+): (source: TS.SourceFile, options: LocalModuleOptions) => SiteScanResult {
   const engineSymbolsByOptions = new Map<string, ReadonlySet<TS.Symbol>>()
   const dtoBaseSymbolsByOptions = new Map<string, ReadonlySet<TS.Symbol>>()
   /** How the shared shape extractor reads TypeScript AST nodes. */
@@ -725,14 +723,7 @@ export function createSiteScanner(typescript: TypeScriptApi, types?: TypeScriptT
     return { exported, aliases }
   }
 
-  return function scanExpressionSites(
-    sourceText: string,
-    fileName: string,
-    options: LocalModuleOptions = {}
-  ): SiteScanResult {
-    const programSource = program?.getSourceFile(fileName)
-    const source =
-      programSource !== undefined && programSource.text === sourceText ? programSource : parse(fileName, sourceText)
+  return function walk(source, options) {
     const engineSymbols = engineSymbolsFor(options)
     const { bindings, dtoClasses, heritage } = collectFile(source, options, engineSymbols)
     const mayBeUnprovenDto = mayBeUnprovenDtoOf([...heritage.values()])
@@ -919,6 +910,27 @@ export function createSiteScanner(typescript: TypeScriptApi, types?: TypeScriptT
       skipped,
       dtoDeclarations,
     }
+  }
+}
+
+/**
+ * Creates a finder for the calls and tags in `CALL_SITES`. DTO fields include a
+ * root type when the class declares one, and each column is exposed as a local
+ * function declaration. Dynamic expressions are skipped.
+ *
+ * `types` lets the scan follow types: a program of TypeScript 5.4 to 6, or a
+ * project of a TypeScript 7 snapshot. A scan of text that differs from the
+ * program's file, such as an unsaved edit, reads syntax only.
+ */
+export function createSiteScanner(typescript: TypeScriptApi, types?: TypeScriptTypes): SiteScanner {
+  const { ts, parse, program } = compilerOf(typescript, types)
+  const walkSyntax = createWalker(ts, undefined)
+  const walkTyped = program && createWalker(ts, program)
+  return (sourceText, fileName, options = {}) => {
+    const file = program?.getSourceFile(fileName)
+    return walkTyped !== undefined && file?.text === sourceText
+      ? walkTyped(file, options)
+      : walkSyntax(parse(fileName, sourceText), options)
   }
 }
 

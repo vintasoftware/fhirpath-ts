@@ -66,7 +66,9 @@ export type TypeScriptNamespace = NodeTests & {
 export interface TypeScript7Api {
   /** `import * as ast from 'typescript/ast'` */
   readonly ast: NodeTests & {
-    readonly [Name in 'isParameterDeclaration' | 'isTypeAssertion']: AnyFunction
+    readonly [
+      Name in 'isClassLikeDeclaration' | 'isParameterDeclaration' | 'isStringLiteralLikeNode' | 'isTypeAssertion'
+    ]: AnyFunction
   } & { readonly [Name in 'NodeFlags' | 'SyntaxKind']: object }
   /** `import * as sync from 'typescript/sync'` */
   readonly sync: { readonly [Name in 'SymbolFlags' | 'TypeFlags']: object }

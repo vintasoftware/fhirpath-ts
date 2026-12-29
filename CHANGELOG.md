@@ -22,10 +22,18 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ### Changed
 
-- `TypeScriptApi` from `fhirpath-ts/sites` describes the TypeScript that a caller
-  passes to `createSiteFinder()`, from either compiler. It was `typeof ts`, so
-  code that calls the compiler through a value of this type should use
-  `typeof ts` itself.
+- **Breaking (types):** `TypeScriptApi` from `fhirpath-ts/sites` describes the
+  TypeScript that a caller passes to `createSiteFinder()`, from either compiler.
+  It was `typeof ts`, so code that calls the compiler through a value of this
+  type should use `typeof ts` itself.
+
+### Fixed
+
+- `fhirpath-check` reads the types of a file that starts with a byte order mark,
+  and reports the columns that an editor shows on its first line.
+- `createSiteFinder()` and `createSiteScanner()` with a program read syntax only
+  in text that differs from the program's file, such as an unsaved edit. They
+  asked the program's checker about nodes it does not have, which could throw.
 
 ## 0.8.0 - 2026-12-25
 

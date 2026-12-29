@@ -1,15 +1,17 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import ts5 from 'typescript-5-8'
 import { describe, expect, it } from 'vitest'
 
 import { analyzeSite } from '../analyzer/index.ts'
+import { loadTypeScript } from '../cli/installed-typescript.ts'
 import { r4Model } from '../r4/index.ts'
 import { tempDirectory } from '../testing/temp-directory.ts'
-import { typescript } from '../testing/typescript.ts'
-import { createSiteFinder, createSiteScanner, type TypeScriptApi } from './index.ts'
+import { createSiteFinder, createSiteScanner, type TypeScriptApi, type TypeScriptTypes } from './index.ts'
 
+const typescript = await loadTypeScript()
 const { ModuleKind, ModuleResolutionKind } = typescript.enums
 const findExpressionSites = createSiteFinder(typescript.api)
 
@@ -770,6 +772,24 @@ describe('module options', () => {
     expect(reasons(createSiteScanner(typescript.api)(source, file))).toHaveLength(3)
   }, 15_000)
 
+  it('reads syntax only in text that is not the text of the program', () => {
+    const directory = tempDirectory('fhirpath-sites-unsaved-')
+    const file = join(directory, 'source.ts')
+    const saved = [
+      'declare class FhirPathEngine { first(expression: unknown, input?: unknown): unknown }',
+      "declare const condition: { resourceType: 'Condition' }",
+      'const fp = new FhirPathEngine()',
+      "fp.first('code', condition)",
+    ].join('\n')
+    writeFileSync(file, saved)
+    const scan = createSiteScanner(typescript.api, typescript.typesOf([file], { strict: true }))
+    expect(scan(saved, file).sites.map(site => site.inputType)).toEqual(['Condition'])
+
+    // The program's checker knows nothing of these nodes, on either compiler.
+    const unsaved = `${saved}\nfp.first('subject', condition)\nfp.first('x', { resourceType: 'Patient' })`
+    expect(scan(unsaved, file)).toEqual(createSiteScanner(typescript.api)(unsaved, file))
+  }, 15_000)
+
   it('reads the columns of a DTO whose base only the types reveal', () => {
     const directory = tempDirectory('fhirpath-sites-dto-')
     const packageDirectory = join(directory, 'node_modules', '@acme', 'fhirpath')
@@ -832,4 +852,31 @@ describe('real source', () => {
     expect(sites.length).toBeGreaterThan(30)
     expect(sites.every(site => site.dto === true || site.inputType === undefined)).toBe(true)
   })
+
+  it.runIf('ast' in typescript.api)(
+    'reads this repository on TypeScript 7 as on TypeScript 5',
+    () => {
+      const root = fileURLToPath(new URL('../..', import.meta.url))
+      const files = globSync('{src,dogfood,scripts}/**/*.ts', { cwd: root }).map(file => join(root, file))
+      const config = join(root, 'tsconfig.json')
+      const scansOf = (api: TypeScriptApi, types: TypeScriptTypes) => {
+        const syntax = createSiteScanner(api)
+        const typed = createSiteScanner(api, types)
+        return files.map(file => {
+          const source = readFileSync(file, 'utf8')
+          const options = { localImports: true }
+          return { file, syntax: syntax(source, file, options), typed: typed(source, file, options) }
+        })
+      }
+      const { options } = ts5.parseJsonConfigFileContent(
+        ts5.readConfigFile(config, ts5.sys.readFile).config,
+        ts5.sys,
+        root
+      )
+      const expected = scansOf(ts5, ts5.createProgram({ rootNames: files, options }))
+      expect(expected.flatMap(scan => scan.typed.sites).length).toBeGreaterThan(1000)
+      expect(scansOf(typescript.api, typescript.typesOf(files, typescript.optionsOf(config)!))).toEqual(expected)
+    },
+    60_000
+  )
 })

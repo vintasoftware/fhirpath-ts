@@ -2,10 +2,10 @@ import { Linter } from 'eslint'
 import tseslint from 'typescript-eslint'
 import { describe, expect, it } from 'vitest'
 
+import { loadTypeScript } from '../cli/installed-typescript.ts'
 import eslintPlugin from '../eslint/index.ts'
 import { r4, r4Model } from '../r4/index.ts'
 import { createSiteFinder } from '../sites/index.ts'
-import { typescript } from '../testing/typescript.ts'
 import { analyzeSite } from './analyze.ts'
 import {
   CALL_SITES,
@@ -16,7 +16,8 @@ import {
   optionScopes,
 } from './expression-policy.ts'
 
-const findExpressionSites = createSiteFinder(typescript.api)
+const { api } = await loadTypeScript()
+const findExpressionSites = createSiteFinder(api)
 
 type MiniNode =
   | { kind: 'string'; value: string }
@@ -201,6 +202,27 @@ const corpus: { name: string; code: string; expected: number; typescript?: true 
       "function c({ fp }) { return fp.r4.filter(rows, 'x..3') }", // destructured parameter shadows the namespace
       'const still = new FhirPathEngine({})',
       "const ok = still.test(patient, 'x..4')", // demotion does not spread to other trusted names
+    ].join('\n'),
+    expected: 1,
+  },
+  {
+    // TypeScript 5, TypeScript 7, and ESTree each have another node for the hole.
+    name: 'array patterns with holes',
+    code: [
+      "import { r4 } from 'fhirpath-ts/r4'",
+      'const [, first] = pair',
+      'const [, , [, nested] = []] = pair',
+      "const read = ([, value]) => r4.test(value, 'x..1')",
+      "function shadowed([, r4]) { return other.test(r4, 'x..2') }",
+    ].join('\n'),
+    expected: 0,
+  },
+  {
+    name: 'array patterns with holes that leave the engine name alone',
+    code: [
+      "import { r4 } from 'fhirpath-ts/r4'",
+      'const [, first] = pair',
+      "const read = ([, value]) => r4.test(value, 'x..1')",
     ].join('\n'),
     expected: 1,
   },

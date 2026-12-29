@@ -186,7 +186,8 @@ function scanOf(file: string): SiteScanResult {
   }
   const absolute = resolve(file)
   const scanner = semanticScannersByFile.get(absolute) ?? syntaxScanner
-  const scan = scanner(readFileSync(file, 'utf8'), absolute, {
+  // A program's text has no byte order mark, and neither do the columns an editor shows.
+  const scan = scanner(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''), absolute, {
     ...(args.localImports && { localImports: true }),
   })
   scansByFile.set(file, scan)

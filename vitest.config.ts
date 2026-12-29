@@ -14,9 +14,11 @@ export default defineConfig({
           include: ['src/**/*.{test,spec}.{ts,tsx}', 'dogfood/**/*.{test,spec}.{ts,tsx}'],
         },
       },
-      // The tests that read TypeScript source again, on TypeScript 7.
+      // The tests that read TypeScript source again, on TypeScript 7: the alias
+      // gives it to the test process, and NODE_OPTIONS to the processes it starts.
       {
         extends: true,
+        resolve: { alias: [{ find: /^typescript(?=$|\/)/, replacement: 'typescript-7-1' }] },
         test: {
           name: 'typescript-7',
           include: [
@@ -26,7 +28,6 @@ export default defineConfig({
             'src/sites/*.test.ts',
           ],
           env: {
-            FHIRPATH_TEST_TYPESCRIPT: '7',
             NODE_OPTIONS: `--import=${new URL('src/testing/typescript-7-loader.mjs', import.meta.url).href}`,
           },
         },

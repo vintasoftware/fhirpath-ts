@@ -46,7 +46,7 @@ export async function loadTypeScript(): Promise<InstalledTypeScript> {
   }
 }
 
-export function typeScript5(ts: typeof TS): InstalledTypeScript {
+function typeScript5(ts: typeof TS): InstalledTypeScript {
   return {
     api: ts,
     enums: ts,
@@ -64,20 +64,14 @@ export function typeScript5(ts: typeof TS): InstalledTypeScript {
   }
 }
 
-/** The compiler process starts with the first question, and ends with this one. */
-export function typeScript7(
+/** Starts a compiler process, which ends with this one. */
+function typeScript7(
   ast: typeof import('typescript/ast'),
   sync: typeof import('typescript/sync')
 ): InstalledTypeScript {
   const api = new sync.API()
   // The options come from `optionsOf` and `enums` below, so they are this compiler's own.
   const raw = (options: TS.CompilerOptions) => options as unknown as import('typescript/sync').RawCompilerOptions
-  const resolvers = new WeakMap<TS.CompilerOptions, import('typescript/sync').ModuleResolver>()
-  const resolverFor = (options: TS.CompilerOptions): import('typescript/sync').ModuleResolver => {
-    const resolver = resolvers.get(options) ?? api.createModuleResolver(raw(options))
-    resolvers.set(options, resolver)
-    return resolver
-  }
   return {
     api: { ast, sync, api },
     enums: sync as unknown as InstalledTypeScript['enums'],
@@ -95,7 +89,8 @@ export function typeScript7(
         : undefined
     },
     resolveModule: (specifier, parentFile, options) =>
-      resolverFor(options).resolveModuleName(specifier, dirname(parentFile)).resolvedModule?.resolvedFileName,
+      api.createModuleResolver(raw(options)).resolveModuleName(specifier, dirname(parentFile)).resolvedModule
+        ?.resolvedFileName,
     transpile: (source, fileName, options) =>
       api.transpileModule(source, { fileName, compilerOptions: raw(options) }).outputText,
   }

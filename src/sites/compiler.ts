@@ -16,7 +16,10 @@ import type {
 } from './typescript-api.ts'
 
 /** The syntax API of both compilers, under the names of the TypeScript 5 namespace. */
-type Syntax = Pick<typeof TS, SharedNodeTest | NamespaceOnly | 'NodeFlags' | 'SymbolFlags' | 'SyntaxKind' | 'TypeFlags'>
+export type Syntax = Pick<
+  typeof TS,
+  SharedNodeTest | NamespaceOnly | 'NodeFlags' | 'SymbolFlags' | 'SyntaxKind' | 'TypeFlags'
+>
 
 /** The checker methods with one name and one meaning in both compilers. */
 type Checker = Pick<
@@ -139,13 +142,14 @@ function typeScript7({ ast, sync, api }: TypeScript7Api, project: TypeScript7Pro
     ...shared,
     SymbolFlags,
     TypeFlags,
+    // TypeScript 5 has another node for the hole of an array pattern, as in `const [, x] = pair`.
+    isBindingElement: (node: TS.Node): node is TS.BindingElement =>
+      shared.isBindingElement(node) && (node.name as TS.BindingName | undefined) !== undefined,
     forEachChild: (node, visitor) => (node as unknown as Node7).forEachChild(visitor),
     getModifiers: node => (node as unknown as Node7).getModifiers(),
-    isClassLike: (node: TS.Node): node is TS.ClassLikeDeclaration =>
-      shared.isClassDeclaration(node) || shared.isClassExpression(node),
+    isClassLike: ast.isClassLikeDeclaration as unknown as typeof TS.isClassLike,
     isParameter: ast.isParameterDeclaration as unknown as typeof TS.isParameter,
-    isStringLiteralLike: ((node: TS.Node) =>
-      shared.isStringLiteral(node) || shared.isNoSubstitutionTemplateLiteral(node)) as typeof TS.isStringLiteralLike,
+    isStringLiteralLike: ast.isStringLiteralLikeNode as unknown as typeof TS.isStringLiteralLike,
     isTypeAssertionExpression: ast.isTypeAssertion as unknown as typeof TS.isTypeAssertionExpression,
   }
   const program = project?.program
