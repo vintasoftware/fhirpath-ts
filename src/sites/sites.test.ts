@@ -877,6 +877,7 @@ describe('real source', () => {
       expect(expected.flatMap(scan => scan.typed.sites).length).toBeGreaterThan(1000)
       expect(scansOf(typescript.api, typescript.typesOf(files, typescript.optionsOf(config)!))).toEqual(expected)
     },
-    60_000
+    // Under coverage this takes three times as long: 28 s on a fast machine, more on a CI runner.
+    240_000
   )
 })
