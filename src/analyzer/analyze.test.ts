@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
 import { r4, r4Model } from '../r4/index.ts'
-import { analyzeExpression, analyzeExpressionDetailed, type AnalyzerDiagnostic, analyzeSite } from './analyze.ts'
+import {
+  analyzeExpression,
+  analyzeExpressionDetailed,
+  type AnalyzerDiagnostic,
+  analyzeSite,
+  usesUntypedInput,
+} from './analyze.ts'
+import { OPERATOR_RESULT_RULES } from './operator-rules.ts'
+import { FUNCTION_SIGNATURES } from './signatures.ts'
 import { SOURCE_VARIABLE_DEFAULTS } from './source-options.ts'
 
 const options = { model: r4Model, inputType: 'Patient' }
@@ -1384,6 +1392,46 @@ describe('analyzeSite', () => {
       ])
     expect(codes()).toEqual([['unchecked-navigation', 'subject']])
     expect(codes('Condition')).toEqual([])
+  })
+
+  it('says that the type of an untyped input matters wherever it changes the report of a function or an operator', () => {
+    const report = (expression: string, inputType?: string): string =>
+      analyzeSite(
+        { expression, ...(inputType !== undefined && { inputType, inputFromArgument: true as const }) },
+        { model: r4Model }
+      )
+        .map(({ code, span }) => `${code}@${span.start}`)
+        .join()
+    const calls = Object.entries(FUNCTION_SIGNATURES).flatMap(([name, { args }]) =>
+      (args?.[0] === 'type-name' ? ['Observation'] : ['', "'a'", '1']).map(argument => `${name}(${argument})`)
+    )
+    const operations = Object.keys(OPERATOR_RESULT_RULES).flatMap(operator => [
+      `$this ${operator} 1`,
+      `1 ${operator} $this`,
+    ])
+    const changed = [...calls, ...operations].filter(expression => report(expression) !== report(expression, 'Patient'))
+    expect(changed).toEqual(expect.arrayContaining(['toString()', 'ofType(Observation)', '$this > 1']))
+    expect(changed.filter(expression => !usesUntypedInput(expression, r4Model))).toEqual([])
+  })
+
+  it.each([
+    'first().toString()',
+    'iif(Patient.active, %context & 1)',
+    // A host function may declare the input it takes.
+    'summary()',
+  ])('says that the type of an untyped input may matter to %s', expression => {
+    expect(usesUntypedInput(expression, r4Model)).toBe(true)
+  })
+
+  it.each([
+    'Patient.birthDate <= today()',
+    "iif(Patient.active, 'yes', 'no')",
+    'exists() and count() = 1',
+    'Patient.summary()',
+    '%limit > 1',
+    'toString(',
+  ])('says that the type of an untyped input does not matter to %s', expression => {
+    expect(usesUntypedInput(expression, r4Model)).toBe(false)
   })
 
   it('analyzes a DTO column against its fhirType', () => {

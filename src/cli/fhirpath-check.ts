@@ -13,7 +13,7 @@ import { dirname, resolve } from 'node:path'
 
 import type TS from 'typescript'
 
-import { analyzeSite } from '../analyzer/analyze.ts'
+import { analyzeSite, usesUntypedInput } from '../analyzer/analyze.ts'
 import { r4Model } from '../r4/index.ts'
 import {
   createSiteScanner,
@@ -209,16 +209,18 @@ for (const file of args.files) {
   }
 }
 /**
- * A site whose path reads an input of unknown type. A typed input argument may
- * supply that type; a path that starts at a type name needs none.
+ * A site whose path, operator, or function reads an input of unknown type. A
+ * typed input argument may supply that type; a path that starts at a type name
+ * needs none.
  */
 function readsUntypedInput(site: ExpressionSite): boolean {
   return (
     site.inputType === undefined &&
     site.dto !== true &&
-    analyzeSite(site, { model: r4Model, reportUnchecked: true }).some(
-      diagnostic => diagnostic.code === 'unchecked-navigation'
-    )
+    (usesUntypedInput(site.expression, r4Model) ||
+      analyzeSite(site, { model: r4Model, reportUnchecked: true }).some(
+        diagnostic => diagnostic.code === 'unchecked-navigation'
+      ))
   )
 }
 

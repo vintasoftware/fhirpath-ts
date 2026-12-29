@@ -250,6 +250,20 @@ it, so the parity corpus does not cover it; `src/sites/sites.test.ts` does.
 `EngineInputRoot` infers, or give none. A path from an untyped root is an
 `unchecked-navigation` warning under `reportUnchecked`, never an error.
 
+The CLI builds a TypeScript program only for a file that needs one
+(`needsTypes`), because the program doubles the time of a clean run. So
+`readsUntypedInput` must be true for every site where the input's type changes
+what is reported, or a finding depends on what else the file holds. There are
+two exceptions, to keep clean runs fast. A path that starts at a type name, such
+as `Patient.name`, loads nothing, so a finding on it depends on the rest of the
+file: `Patient.name` on a typed Condition is an error only with the types, and
+`Resource.birthDate` on a typed Patient only without them. A host function called
+on anything but the input loads nothing either, because the engines load later
+and its signature and body are unknown here: `Patient.name.owner() > 1`, where
+`owner()` returns `%resource`, is an error only with the types. An operator or a
+function on an untyped input gets no `unchecked-navigation`, which is about
+paths: `count()` is quiet.
+
 `analyzeDto` is the loaded counterpart. It has the class, model, functions, and
 environment, so it should perform the full check. Source analysis must avoid
 false positives; loaded DTO analysis must not omit checks that its context can

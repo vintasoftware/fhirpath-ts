@@ -296,24 +296,25 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
     expect(strict.output).toContain('5 problem(s) found')
   })
 
-  it.each(['first().statuss', 'where(statuss = %wanted.status)'])(
-    'checks a typed input that only a function reads in %s',
-    expression => {
-      const directory = tempDirectory('fhirpath-check-function-input-')
-      writeFileSync(
-        join(directory, 'source.ts'),
-        [
-          "import { r4 } from 'fhirpath-ts/r4'",
-          "const order = { resourceType: 'ServiceRequest' as const }",
-          `r4.evaluate('${expression}', order, { env: { wanted } })`,
-        ].join('\n')
-      )
+  it.each([
+    ['first().statuss', "[unknown-element] Element 'statuss' is not defined on FHIR.ServiceRequest"],
+    ['where(statuss = %wanted.status)', "[unknown-element] Element 'statuss' is not defined on FHIR.ServiceRequest"],
+    ['first().toString()', '[operand-type] toString() converts primitive values'],
+  ])('checks a typed input that only a function reads in %s', (expression, message) => {
+    const directory = tempDirectory('fhirpath-check-function-input-')
+    writeFileSync(
+      join(directory, 'source.ts'),
+      [
+        "import { r4 } from 'fhirpath-ts/r4'",
+        "const order = { resourceType: 'ServiceRequest' as const }",
+        `r4.evaluate('${expression}', order, { env: { wanted } })`,
+      ].join('\n')
+    )
 
-      const result = run(['--no-import', 'source.ts'], directory)
-      expect(result.status).toBe(1)
-      expect(result.output).toContain("[unknown-element] Element 'statuss' is not defined on FHIR.ServiceRequest")
-    }
-  )
+    const result = run(['--no-import', 'source.ts'], directory)
+    expect(result.status).toBe(1)
+    expect(result.output).toContain(message)
+  })
 
   it('checks a compiled expression where it is compiled, not where it is evaluated', () => {
     const directory = tempDirectory('fhirpath-check-compiled-')
