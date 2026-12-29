@@ -8,6 +8,16 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-29
+
+This release adds TypeScript 7 support, and the checkers find mistakes they
+missed before. `fhirpath-check` also reads an input's type where an expression
+uses the input only through a function or an operator, so a run that passed on
+0.8.0 may report errors, also without `--strict`. An argument of a custom
+function is read as the engine reads it, so expressions that were refused by
+mistake pass. One change is breaking, for types only: `TypeScriptApi` from
+`fhirpath-ts/sites`.
+
 ### Added
 
 - TypeScript 7 support. The optional `typescript` peer range is `>=5.4.0 <8.0.0`
@@ -51,9 +61,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   when they have no `signature` for it: a custom function that declares none, one
   in a call's own `functions` option, an engine function called in a DTO column
   under ESLint or `--no-import`, `subsumes()`, and the `%terminologies`
-  functions. They read it on the function's input, so `name.near(birthDate)` on a Patient was an
-  `unknown-element`, strict evaluation threw, and a mistake such as
-  `name.near(family)` was not reported (#214).
+  functions. They read it on the function's input, so `name.near(birthDate)` on a
+  Patient was an `unknown-element`, strict evaluation threw, and a mistake such
+  as `name.near(family)` was not reported (#214).
 - `fhirpath-check` reads the types of a file that starts with a byte order mark,
   and reports the columns that an editor shows on its first line.
 - `createSiteFinder()` and `createSiteScanner()` with a program read syntax only
