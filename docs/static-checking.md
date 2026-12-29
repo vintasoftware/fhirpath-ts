@@ -424,10 +424,11 @@ analyzeExpression('%limit < value.count()', {
 ```
 
 Set `reportUnchecked: true` to receive warning diagnostics when navigation starts
-from a declared variable with no type, also through a function that keeps its
-items, as in `%items.first().name` and `%items.where(name.exists())`. A path that
-starts at a type name, such as `%items.where(Patient.name.exists())`, is reported
-too, because it is empty when the items are of another type. The CLI enables this
+from an input or a declared variable with no type, also through a function that
+keeps the items, as in `first().name` and `%items.where(name.exists())`. A type
+name at the start of a path, as in `Patient.name`, gives the input a type. It does
+not give a variable one: `%items.where(Patient.name.exists())` is reported,
+because it is empty when the items are of another type. The CLI enables this
 coverage check. It is opt-in for direct analyzer callers because an untyped
 variable may intentionally hold arbitrary non-FHIR objects.
 

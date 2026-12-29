@@ -12,8 +12,8 @@ export interface StaticStateLike {
    * navigation and cardinality-preserving functions; absent means unknown.
    */
   targets?: string[]
-  /** Untyped host variable the items may come from, so navigation from them cannot be checked. */
-  opaqueVariable?: string
+  /** The untyped input or `%variable` the items may come from, so navigation from them cannot be checked. */
+  untypedSource?: 'input' | `%${string}`
 }
 
 /** Cardinality of a value combined from two parts: single only when both are. */
@@ -186,13 +186,13 @@ export function singleState(types: string[] | undefined): StaticStateLike {
  * types of all the input's items.
  */
 export function withSingle(input: StaticStateLike, single: boolean | undefined): StaticStateLike {
-  const { types, ordered, targets, opaqueVariable } = input
+  const { types, ordered, targets, untypedSource } = input
   return {
     types,
     single,
     ordered: singletonOrder(single, ordered),
     ...(targets !== undefined && { targets }),
-    ...(opaqueVariable !== undefined && { opaqueVariable }),
+    ...(untypedSource !== undefined && { untypedSource }),
   }
 }
 
@@ -214,7 +214,7 @@ export function sequentialOrder(a: boolean | undefined, b: boolean | undefined):
  * merged collections): all candidate types, single only when every alternative
  * is, and reference targets preserved when every non-empty alternative
  * declares them (a statically empty side contributes nothing). One untyped
- * variable among them leaves navigation from the union unchecked.
+ * source among them leaves navigation from the union unchecked.
  */
 export function unionStates(states: (StaticStateLike | undefined)[]): StaticStateLike {
   const present = states.filter((state): state is StaticStateLike => state !== undefined)
@@ -236,13 +236,15 @@ export function unionStates(states: (StaticStateLike | undefined)[]): StaticStat
     present.length === 0 || present.some(state => state.types === undefined)
       ? undefined
       : [...new Set(present.flatMap(state => state.types as string[]))]
-  const opaqueVariable = present.find(state => state.opaqueVariable !== undefined)?.opaqueVariable
+  // A variable before the input, because a type name does not make a path from a variable checkable.
+  const sources = present.flatMap(state => state.untypedSource ?? [])
+  const untypedSource = sources.find(source => source !== 'input') ?? sources[0]
   return {
     types,
     single,
     ordered,
     ...(targets !== undefined && { targets }),
-    ...(opaqueVariable !== undefined && { opaqueVariable }),
+    ...(untypedSource !== undefined && { untypedSource }),
   }
 }
 

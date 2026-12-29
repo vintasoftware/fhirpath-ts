@@ -296,22 +296,24 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
     expect(strict.output).toContain('5 problem(s) found')
   })
 
-  it('checks a typed input that only a function argument reads, next to an untyped variable', () => {
-    const directory = tempDirectory('fhirpath-check-input-join-')
-    writeFileSync(
-      join(directory, 'source.ts'),
-      [
-        "import { r4 } from 'fhirpath-ts/r4'",
-        "const order = { resourceType: 'ServiceRequest' as const }",
-        "r4.evaluate('where(statuss = %wanted.status)', order, { env: { wanted } })",
-      ].join('\n')
-    )
+  it.each(['first().statuss', 'where(statuss = %wanted.status)'])(
+    'checks a typed input that only a function reads in %s',
+    expression => {
+      const directory = tempDirectory('fhirpath-check-function-input-')
+      writeFileSync(
+        join(directory, 'source.ts'),
+        [
+          "import { r4 } from 'fhirpath-ts/r4'",
+          "const order = { resourceType: 'ServiceRequest' as const }",
+          `r4.evaluate('${expression}', order, { env: { wanted } })`,
+        ].join('\n')
+      )
 
-    // The analyzer reports only the variable, and that must still make the CLI read the input's type.
-    const result = run(['--no-import', 'source.ts'], directory)
-    expect(result.status).toBe(1)
-    expect(result.output).toContain("[unknown-element] Element 'statuss' is not defined on FHIR.ServiceRequest")
-  })
+      const result = run(['--no-import', 'source.ts'], directory)
+      expect(result.status).toBe(1)
+      expect(result.output).toContain("[unknown-element] Element 'statuss' is not defined on FHIR.ServiceRequest")
+    }
+  )
 
   it('checks a compiled expression where it is compiled, not where it is evaluated', () => {
     const directory = tempDirectory('fhirpath-check-compiled-')

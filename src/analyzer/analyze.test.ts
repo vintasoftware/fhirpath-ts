@@ -1334,6 +1334,7 @@ describe('analyzeSite', () => {
     ["defineVariable('one', %items.first()).select(%one.name)", 'name'],
     // The path is empty when the items are of another type.
     ['%items.where(Patient.name.exists())', 'Patient'],
+    ['($this | %items).Patient.name', 'Patient'],
   ])('reports navigation from the items of an untyped variable in %s', (expression, name) => {
     const variables = { items: {}, patients: { types: ['Patient'] } }
     const found = analyzeExpression(expression, { model: r4Model, variables, reportUnchecked: true })
@@ -1360,10 +1361,29 @@ describe('analyzeSite', () => {
     ])
     // A type-name root or a declared input type makes the path checkable.
     expect(analyzeExpression('Condition.clinicalStatus', { model: r4Model, reportUnchecked: true })).toEqual([])
+    expect(analyzeExpression('where(Condition.code.exists())', { model: r4Model, reportUnchecked: true })).toEqual([])
     expect(
       analyzeExpression('clinicalStatus', { model: r4Model, inputType: 'Condition', reportUnchecked: true })
     ).toEqual([])
     expect(analyzeExpression('clinicalStatuz', { model: r4Model })).toEqual([])
+  })
+
+  it.each([
+    'first().subject',
+    '$this[0].subject',
+    'where(subject.exists())',
+    'select($this).subject',
+    '(%context | %patients).subject',
+    "defineVariable('one', first()).select(%one.subject)",
+  ])('reports navigation from the items of an untyped input in %s', expression => {
+    const options = { model: r4Model, variables: { patients: { types: ['Patient'] } }, reportUnchecked: true }
+    const codes = (inputType?: string) =>
+      analyzeExpression(expression, { ...options, ...(inputType !== undefined && { inputType }) }).map(diagnostic => [
+        diagnostic.code,
+        diagnostic.name,
+      ])
+    expect(codes()).toEqual([['unchecked-navigation', 'subject']])
+    expect(codes('Condition')).toEqual([])
   })
 
   it('analyzes a DTO column against its fhirType', () => {

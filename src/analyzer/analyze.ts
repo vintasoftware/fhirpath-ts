@@ -168,7 +168,10 @@ export interface AnalyzeOptions {
   vars?: Readonly<Record<string, VarBinding>>
   /** Explicit types for `vars`, as in `EvaluateOptions`. They win over the values. */
   varTypes?: FhirpathTypeDeclarations
-  /** Report navigation that remains unchecked because the input or a declared host variable has no type. */
+  /**
+   * Report navigation that remains unchecked because the input or a declared host variable has no type,
+   * also through a function that keeps the items.
+   */
   reportUnchecked?: boolean
 }
 
@@ -643,6 +646,7 @@ class Analyzer {
       // Strict evaluation gives a root a type only for data that has it: JSON says it in
       // `resourceType`, a declared datatype root refuses JSON, and a DTO types its subject.
       rawInput: !this.runtime,
+      ...(this.root.types === undefined && { untypedSource: 'input' }),
       ...(this.root.exactTypes !== undefined && { exactTypes: this.root.exactTypes }),
     }
     this.frames = [this.rootFocus]
@@ -847,35 +851,27 @@ class Analyzer {
       }
     }
     if (input.types === undefined) {
-      // A type name is reported too: it selects nothing when the variable holds another type.
-      if (input.opaqueVariable !== undefined && this.reportUnchecked) {
-        this.report(
-          'unchecked-navigation',
-          `Element '${node.name}' after untyped environment variable %${input.opaqueVariable} was not checked; declare the variable's type`,
-          node.span,
-          'warning',
-          node.name
-        )
-      }
       // Even with an unknown input, a root identifier naming a model type anchors
       // the state — this is what checks `Patient.nope` without an inputType option.
       // As at runtime, a lowercase name is an element, never a primitive type.
       const asType = isTypeIdentifier(node.name)
         ? (this.model?.resolveType(node.name) ?? resolveSystemTypeName(node.name))
         : undefined
-      if (asType !== undefined) {
-        return singleState([asType])
-      }
-      if (input.rawInput === true && this.reportUnchecked) {
+      // A type name states the type of the input. After a variable it is reported
+      // too, because it selects nothing when the variable holds another type.
+      const source = asType !== undefined && input.untypedSource === 'input' ? undefined : input.untypedSource
+      if (source !== undefined && this.reportUnchecked) {
         this.report(
           'unchecked-navigation',
-          `Element '${node.name}' was not checked: the input type is unknown; start the path with a resource type or declare the input type`,
+          source === 'input'
+            ? `Element '${node.name}' was not checked: the input type is unknown; start the path with a resource type or declare the input type`
+            : `Element '${node.name}' after untyped environment variable ${source} was not checked; declare the variable's type`,
           node.span,
           'warning',
           node.name
         )
       }
-      return { ...UNKNOWN, ordered: input.ordered }
+      return asType === undefined ? { ...UNKNOWN, ordered: input.ordered } : singleState([asType])
     }
     const asType = this.model?.resolveType(node.name) ?? resolveSystemTypeName(node.name)
     // Root rule: an identifier naming the type of the context, its supertype, or its subtype filters the context.
@@ -1411,7 +1407,7 @@ class Analyzer {
       ordered: singletonOrder(declared.single, declared.ordered),
       ...(declared.targets !== undefined && { targets: declared.targets.map(type => this.canonicalize(type)) }),
       ...(exactTypes !== undefined && { exactTypes }),
-      ...(declared.types === undefined && name !== undefined && { opaqueVariable: name }),
+      ...(declared.types === undefined && name !== undefined && { untypedSource: `%${name}` }),
     }
   }
 
