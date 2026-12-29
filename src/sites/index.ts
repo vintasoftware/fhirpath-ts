@@ -2,12 +2,11 @@
  * Finds FHIRPath expressions in a TypeScript AST. The caller supplies TypeScript,
  * which keeps this entry point free of runtime dependencies. The ESLint rule has
  * a separate ESTree walker that uses the same expression policy.
+ *
+ * The walker is written against the types of TypeScript 5. `compiler.ts` gives
+ * it TypeScript 7 in the same shape.
  */
-// A default import, not `* as TS`. Under Node's ESM resolution a namespace
-// import of `typescript` (a CommonJS `export =` module) carries a synthetic
-// `default` property that a caller's own `import ts from 'typescript'` does not,
-// so `typeof TS` would reject the very value callers pass. The default form
-// names the same namespace — `TS.Node` still resolves — and accepts both.
+// A default import, as `compiler.ts` explains.
 import type TS from 'typescript'
 
 import {
@@ -37,12 +36,20 @@ import {
   type SourceBindings,
   TAG_NAME,
 } from '../analyzer/expression-policy.ts'
+import { type CheckedProgram, compilerOf, type Syntax } from './compiler.ts'
+import type { TypeScriptApi, TypeScriptTypes } from './typescript-api.ts'
+
+export type {
+  TypeScript7Api,
+  TypeScript7Project,
+  TypeScriptApi,
+  TypeScriptNamespace,
+  TypeScriptProgram,
+  TypeScriptTypes,
+} from './typescript-api.ts'
 
 /** The package's DTO base class export, whose `column`/`criteria` methods a type-aware scan recognizes. */
 const DTO_BASE_EXPORT = 'DtoBase'
-
-/** The TypeScript namespace accepted by `createSiteFinder`. */
-export type TypeScriptApi = typeof TS
 
 export interface ExpressionSite {
   expression: string
@@ -99,12 +106,13 @@ export type SiteFinder = (sourceText: string, fileName: string, options?: LocalM
 export type SiteScanner = (sourceText: string, fileName: string, options?: LocalModuleOptions) => SiteScanResult
 
 /**
- * Creates a finder for the calls and tags in `CALL_SITES`. DTO fields include a
- * root type when the class declares one, and each column is exposed as a local
- * function declaration. Dynamic expressions are skipped.
+ * The walk of one source file. With a program, `source` must be one of its
+ * files: a checker answers for the nodes of its own program only.
  */
-export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): SiteScanner {
-  const checker = program?.getTypeChecker()
+function createWalker(
+  ts: Syntax,
+  program: CheckedProgram | undefined
+): (source: TS.SourceFile, options: LocalModuleOptions) => SiteScanResult {
   const engineSymbolsByOptions = new Map<string, ReadonlySet<TS.Symbol>>()
   const dtoBaseSymbolsByOptions = new Map<string, ReadonlySet<TS.Symbol>>()
   /** How the shared shape extractor reads TypeScript AST nodes. */
@@ -322,9 +330,10 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
   /** Package engine declarations reached through a real `fhirpath-ts` import. */
   function collectTrustedEngineSymbols(options: LocalModuleOptions): ReadonlySet<TS.Symbol> {
     const symbols = new Set<TS.Symbol>()
-    if (checker === undefined || program === undefined) {
+    if (program === undefined) {
       return symbols
     }
+    const { checker } = program
     const resolvedSymbol = (initial: TS.Symbol | undefined): TS.Symbol | undefined => {
       let symbol = initial
       const seen = new Set<TS.Symbol>()
@@ -391,7 +400,12 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
       return cached
     }
     const symbols = new Set<TS.Symbol>()
-    for (const source of program?.getSourceFiles() ?? []) {
+    dtoBaseSymbolsByOptions.set(key, symbols)
+    if (program === undefined) {
+      return symbols
+    }
+    const { checker } = program
+    for (const source of program.getSourceFiles()) {
       for (const statement of source.statements) {
         if (
           !ts.isImportDeclaration(statement) ||
@@ -400,15 +414,14 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
         ) {
           continue
         }
-        const module = checker?.getSymbolAtLocation(statement.moduleSpecifier)
-        const exported = module === undefined ? undefined : checker?.getExportsOfModule(module)
+        const module = checker.getSymbolAtLocation(statement.moduleSpecifier)
+        const exported = module === undefined ? undefined : checker.getExportsOfModule(module)
         const base = exported?.find(entry => entry.name === DTO_BASE_EXPORT)
         if (base !== undefined) {
-          symbols.add((base.flags & ts.SymbolFlags.Alias) !== 0 ? checker!.getAliasedSymbol(base) : base)
+          symbols.add((base.flags & ts.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(base) : base)
         }
       }
     }
-    dtoBaseSymbolsByOptions.set(key, symbols)
     return symbols
   }
 
@@ -421,11 +434,12 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
     callee: TS.PropertyAccessExpression,
     options: LocalModuleOptions
   ): DtoClassFact | undefined {
-    if (checker === undefined) {
+    if (program === undefined) {
       return undefined
     }
-    const declaration = checker.getSymbolAtLocation(callee.name)?.declarations?.[0]
-    const owner = declaration?.parent
+    const { checker } = program
+    const method = checker.getSymbolAtLocation(callee.name)
+    const owner = method === undefined ? undefined : program.declarationsOf(method)[0]?.parent
     const ownerSymbol =
       owner !== undefined && ts.isClassDeclaration(owner) && owner.name !== undefined
         ? checker.getSymbolAtLocation(owner.name)
@@ -435,26 +449,29 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
     }
     const fhirType = checker.getTypeAtLocation(callee.expression).getProperty('fhirType')
     const root = fhirType === undefined ? undefined : checker.getTypeOfSymbolAtLocation(fhirType, callee)
-    return { root: root?.isStringLiteral() === true ? root.value : undefined }
+    return { root: root === undefined ? undefined : program.stringLiteralOf(root) }
   }
 
   /** Whether TypeScript resolved an expression to this package's engine class. */
   function isEngineExpression(node: TS.Expression, engineSymbols: ReadonlySet<TS.Symbol>): boolean {
-    if (checker === undefined || engineSymbols.size === 0 || node.getSourceFile().isDeclarationFile) {
+    if (program === undefined || engineSymbols.size === 0 || node.getSourceFile().isDeclarationFile) {
       return false
     }
+    const { checker } = program
     const hasEngineSymbol = (type: TS.Type, seen: Set<TS.Type>): boolean => {
       if (seen.has(type)) {
         return false
       }
       seen.add(type)
-      if (type.isUnion()) {
-        return type.types.length > 0 && type.types.every(member => hasEngineSymbol(member, new Set(seen)))
+      const union = program.unionMembers(type)
+      if (union !== undefined) {
+        return union.length > 0 && union.every(member => hasEngineSymbol(member, new Set(seen)))
       }
-      if (type.isIntersection()) {
-        return type.types.some(member => hasEngineSymbol(member, new Set(seen)))
+      const intersection = program.intersectionMembers(type)
+      if (intersection !== undefined) {
+        return intersection.some(member => hasEngineSymbol(member, new Set(seen)))
       }
-      const symbol = type.aliasSymbol ?? type.getSymbol()
+      const symbol = program.aliasSymbolOf(type) ?? type.getSymbol()
       if (symbol !== undefined && engineSymbols.has(symbol)) {
         return true
       }
@@ -462,18 +479,8 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
       if (constraint !== undefined && constraint !== type && hasEngineSymbol(constraint, seen)) {
         return true
       }
-      if ((type.flags & ts.TypeFlags.Object) === 0) {
-        return false
-      }
-      const object = type as TS.ObjectType
-      // Only a class or interface, or a reference to one, has base types. A
-      // tuple is also a reference, and asking it for base types throws.
-      const declared =
-        (object.objectFlags & ts.ObjectFlags.Reference) !== 0 ? (object as TS.TypeReference).target : object
-      if (!declared.isClassOrInterface()) {
-        return false
-      }
-      return checker.getBaseTypes(declared).some(base => hasEngineSymbol(base, seen))
+      const declared = program.classOf(type)
+      return declared !== undefined && checker.getBaseTypes(declared).some(base => hasEngineSymbol(base, seen))
     }
     return hasEngineSymbol(checker.getTypeAtLocation(node), new Set())
   }
@@ -485,11 +492,11 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
    * union disagree.
    */
   function inputEvidenceOf(node: TS.Expression | undefined): InputTypeEvidence | undefined {
-    if (checker === undefined || node === undefined || node.getSourceFile().isDeclarationFile) {
+    if (program === undefined || node === undefined || node.getSourceFile().isDeclarationFile) {
       return undefined
     }
-    const type = checker.getNonNullableType(checker.getTypeAtLocation(node))
-    const members = type.isUnion() ? type.types : [type]
+    const type = program.checker.getNonNullableType(program.checker.getTypeAtLocation(node))
+    const members = program.unionMembers(type) ?? [type]
     const items = members.map(member => {
       const name = member.getSymbol()?.name
       return name === 'Array' || name === 'ReadonlyArray' ? member.getNumberIndexType() : undefined
@@ -498,21 +505,20 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
     if (array && !items.every(item => item !== undefined)) {
       return undefined
     }
-    const resourceType = resourceTypeOf(array ? items[0]! : type)
-    return resourceType === undefined || items.some(item => item !== undefined && resourceTypeOf(item) !== resourceType)
+    const resourceType = resourceTypeOf(program, array ? items[0]! : type)
+    return resourceType === undefined ||
+      items.some(item => item !== undefined && resourceTypeOf(program, item) !== resourceType)
       ? undefined
       : { resourceType, array }
   }
 
   /** The literal of a required `resourceType` property, when the type has exactly one. */
-  function resourceTypeOf(type: TS.Type): string | undefined {
-    const apparent = checker!.getApparentType(type)
-    const property = checker!.getPropertyOfType(apparent, 'resourceType')
+  function resourceTypeOf({ checker, stringLiteralOf }: CheckedProgram, type: TS.Type): string | undefined {
+    const property = checker.getPropertyOfType(checker.getApparentType(type), 'resourceType')
     if (property === undefined || (property.flags & ts.SymbolFlags.Optional) !== 0) {
       return undefined
     }
-    const value = checker!.getTypeOfSymbol(property)
-    return value.isStringLiteral() ? value.value : undefined
+    return stringLiteralOf(checker.getTypeOfSymbol(property))
   }
 
   /**
@@ -521,10 +527,11 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
    * source may wrap this API, so it is not foreign.
    */
   function isForeignMethod(callee: TS.Expression, options: LocalModuleOptions): boolean {
-    if (checker === undefined || program === undefined || !ts.isPropertyAccessExpression(callee)) {
+    if (program === undefined || !ts.isPropertyAccessExpression(callee)) {
       return false
     }
-    const declarations = checker.getSymbolAtLocation(callee.name)?.declarations ?? []
+    const method = program.checker.getSymbolAtLocation(callee.name)
+    const declarations = method === undefined ? [] : program.declarationsOf(method)
     return (
       declarations.length > 0 &&
       declarations.every(declaration => {
@@ -557,19 +564,19 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
    * that analyzes or reports it.
    */
   function isNeverString(node: TS.Node): boolean {
-    if (checker === undefined || node.getSourceFile().isDeclarationFile) {
+    if (program === undefined || node.getSourceFile().isDeclarationFile) {
       return false
     }
-    const type = checker.getNonNullableType(checker.getTypeAtLocation(node))
-    return (type.isUnion() ? type.types : [type]).every(member => (member.flags & ts.TypeFlags.Object) !== 0)
+    const type = program.checker.getNonNullableType(program.checker.getTypeAtLocation(node))
+    return (program.unionMembers(type) ?? [type]).every(member => (member.flags & ts.TypeFlags.Object) !== 0)
   }
 
   /** An unresolved receiver may still be an engine; a resolved non-engine is not our call site. */
   function shouldReportUnrecognized(node: TS.Expression): boolean {
-    if (checker === undefined || node.getSourceFile().isDeclarationFile) {
+    if (program === undefined || node.getSourceFile().isDeclarationFile) {
       return true
     }
-    const flags = checker.getTypeAtLocation(node).flags
+    const flags = program.checker.getTypeAtLocation(node).flags
     return (flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0
   }
 
@@ -716,16 +723,7 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
     return { exported, aliases }
   }
 
-  return function scanExpressionSites(
-    sourceText: string,
-    fileName: string,
-    options: LocalModuleOptions = {}
-  ): SiteScanResult {
-    const programSource = program?.getSourceFile(fileName)
-    const source =
-      programSource !== undefined && programSource.text === sourceText
-        ? programSource
-        : ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true)
+  return function walk(source, options) {
     const engineSymbols = engineSymbolsFor(options)
     const { bindings, dtoClasses, heritage } = collectFile(source, options, engineSymbols)
     const mayBeUnprovenDto = mayBeUnprovenDtoOf([...heritage.values()])
@@ -790,8 +788,8 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
           if (policy.receiver === 'dto-field') {
             if (!checked && field !== undefined && mayBeUnprovenDto(heritage.get(enclosingClass!))) {
               const unresolved =
-                checker === undefined ||
-                checker.getSymbolAtLocation((node.expression as TS.PropertyAccessExpression).name) === undefined
+                program === undefined ||
+                program.checker.getSymbolAtLocation((node.expression as TS.PropertyAccessExpression).name) === undefined
               if (unresolved) {
                 skip(
                   node.expression,
@@ -915,8 +913,29 @@ export function createSiteScanner(ts: TypeScriptApi, program?: TS.Program): Site
   }
 }
 
+/**
+ * Creates a finder for the calls and tags in `CALL_SITES`. DTO fields include a
+ * root type when the class declares one, and each column is exposed as a local
+ * function declaration. Dynamic expressions are skipped.
+ *
+ * `types` lets the scan follow types: a program of TypeScript 5.4 to 6, or a
+ * project of a TypeScript 7 snapshot. A scan of text that differs from the
+ * program's file, such as an unsaved edit, reads syntax only.
+ */
+export function createSiteScanner(typescript: TypeScriptApi, types?: TypeScriptTypes): SiteScanner {
+  const { ts, parse, program } = compilerOf(typescript, types)
+  const walkSyntax = createWalker(ts, undefined)
+  const walkTyped = program && createWalker(ts, program)
+  return (sourceText, fileName, options = {}) => {
+    const file = program?.getSourceFile(fileName)
+    return walkTyped !== undefined && file?.text === sourceText
+      ? walkTyped(file, options)
+      : walkSyntax(parse(fileName, sourceText), options)
+  }
+}
+
 /** Creates the compatibility finder that returns only expressions successfully extracted. */
-export function createSiteFinder(ts: TypeScriptApi, program?: TS.Program): SiteFinder {
-  const scan = createSiteScanner(ts, program)
+export function createSiteFinder(typescript: TypeScriptApi, types?: TypeScriptTypes): SiteFinder {
+  const scan = createSiteScanner(typescript, types)
   return (sourceText, fileName, options) => scan(sourceText, fileName, options).sites
 }

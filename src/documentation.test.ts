@@ -182,6 +182,8 @@ const documentation: readonly DocumentExpectation[] = [
       valid('answer.value | %qitem.linkId | %context.linkId'),
       valid('code | %context.linkId'),
       valid(),
+      valid(),
+      valid(),
     ],
   },
   { path: 'docs/precompiled-dtos.md', fences: [valid(), valid(), valid()] },

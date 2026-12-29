@@ -8,6 +8,25 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ## Unreleased
 
+### Added
+
+- TypeScript 7 support. The optional `typescript` peer range is `>=5.4.0 <8.0.0`
+  (was `<7.0.0`), so npm installs the package in a project on TypeScript 7.
+  `fhirpath-check`, `precompileDtos()`, and `fhirpath-ts/sites` read source with
+  the compiler API of TypeScript 7.1 and later. TypeScript 7.0 has no stable
+  compiler API: type inference works there, and the CLI and the plugin stop with
+  an error that names the versions they can use. For `createSiteFinder()` and
+  `createSiteScanner()` on TypeScript 7.1, see
+  [Shared expression-site rules](docs/static-checking.md#shared-expression-site-rules)
+  ([#154](https://github.com/vintasoftware/fhirpath-ts/issues/154)).
+
+### Changed
+
+- **Breaking (types):** `TypeScriptApi` from `fhirpath-ts/sites` describes the
+  TypeScript that a caller passes to `createSiteFinder()`, from either compiler.
+  It was `typeof ts`, so code that calls the compiler through a value of this
+  type should use `typeof ts` itself.
+
 ### Fixed
 
 - `reportUnchecked`, which `fhirpath-check` turns on, reports
@@ -23,6 +42,11 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   problem in `fp.first('first().nope', patient)` with a typed Patient, and reports
   `unknown-element`. A run without `--strict` may fail on errors it missed
   before (#153).
+- `fhirpath-check` reads the types of a file that starts with a byte order mark,
+  and reports the columns that an editor shows on its first line.
+- `createSiteFinder()` and `createSiteScanner()` with a program read syntax only
+  in text that differs from the program's file, such as an unsaved edit. They
+  asked the program's checker about nodes it does not have, which could throw.
 
 ## 0.8.0 - 2026-12-25
 

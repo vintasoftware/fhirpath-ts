@@ -25,7 +25,16 @@ assert.deepEqual(analyzeExpression('Patient.name'), [])
 assert.equal(plugin.meta.name, packageMetadata.name)
 assert.equal(plugin.meta.version, packageMetadata.version)
 const source = "import { compile } from 'fhirpath-ts'\nconst path = compile('Patient.name')"
-assert.equal(createSiteFinder(ts)(source, 'consumer.ts').length, 1)
+if ('createSourceFile' in ts) {
+  assert.equal(createSiteFinder(ts)(source, 'consumer.ts').length, 1)
+} else {
+  const ast = await import('typescript/ast')
+  const sync = await import('typescript/sync')
+  const api = new sync.API()
+  assert.equal(createSiteFinder({ ast, sync, api })(source, 'consumer.ts').length, 1)
+  api.close()
+  assert.throws(() => createSiteFinder(ts), /pass `\{ ast, sync, api \}`/)
+}
 const sdcResponse = { resourceType: 'QuestionnaireResponse', item: [{ linkId: 'q', answer: [{ valueInteger: 2 }] }] }
 const sdcQuestionnaire = { resourceType: 'Questionnaire', item: [{ linkId: 'q', type: 'integer' }] }
 const [, item] = sdcScope(r4, sdcQuestionnaire).contexts(sdcResponse)

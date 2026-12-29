@@ -713,6 +713,22 @@ describe('fhirpath-check CLI', { timeout: 15_000 }, () => {
     expect(result.output).not.toContain('%typo')
   })
 
+  it('reads the types and the positions of a file that starts with a byte order mark', () => {
+    const directory = tempDirectory('fhirpath-check-bom-')
+    writeFileSync(
+      join(directory, 'source.ts'),
+      [
+        '\uFEFFdeclare class FhirPathEngine { first(expression: unknown, input?: unknown): unknown }',
+        "declare const patient: { resourceType: 'Patient' }",
+        'const fp = new FhirPathEngine()',
+        "fp.first('nam1', patient)",
+      ].join('\n')
+    )
+    const result = run(['--no-import', 'source.ts'], directory)
+    expect(result.status).toBe(1)
+    expect(result.output).toContain("source.ts:4:11 [unknown-element] Element 'nam1' is not defined on FHIR.Patient")
+  })
+
   it('resolves tsconfig paths from the config file directory, not the working directory', () => {
     const directory = tempDirectory('fhirpath-check-tsconfig-paths-')
     mkdirSync(join(directory, 'node_modules'), { recursive: true })

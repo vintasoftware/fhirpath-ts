@@ -10,6 +10,11 @@
       "commonPath": 139484,
       "fullLanguage": 814438,
       "apiSurface": 381505
+    },
+    "typescript-7-1": {
+      "commonPath": 134422,
+      "fullLanguage": 794183,
+      "apiSurface": 285311
     }
   },
   "fullLanguageLimit": 5000000,

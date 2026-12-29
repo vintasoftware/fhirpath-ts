@@ -75,7 +75,7 @@ it too.
 The plugin imports the matched modules in a separate Node process, as the
 [`fhirpath-check` DTO scan](static-checking.md#dto-discovery) does, honoring
 `tsconfig.json` `paths` and Vite's `resolve.alias`. The project needs `typescript`
-installed. Vite's `import.meta.env` does not exist in that process, so a matched
+installed, in a version that [`fhirpath-check`](static-checking.md#cli) can use. Vite's `import.meta.env` does not exist in that process, so a matched
 module, or one it imports, that reads it as it loads fails the build with
 `Cannot read properties of undefined`. Read it inside a function or a getter,
 which runs in the browser, or in a module that no matched module imports.

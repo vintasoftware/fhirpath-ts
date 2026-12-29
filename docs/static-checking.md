@@ -110,8 +110,10 @@ complete configuration.
 ### CLI
 
 `fhirpath-check` uses the same analyzer without requiring ESLint. Install
-TypeScript 5.4 or later, below 7, in the consuming project because the CLI uses
-it to read source and load DTO modules.
+TypeScript in the consuming project, because the CLI uses it to read source and
+load DTO modules: 5.4 to 6, or 7.1 and later. TypeScript 7.0 has no stable
+compiler API, so the CLI stops there with an error that says so. Type inference
+works on 7.0.
 
 ```sh
 pnpm exec fhirpath-check "src/**/*.ts"
@@ -509,9 +511,35 @@ a value the engine's `env` binds and a declaration in its `envTypes`.
 ## Shared expression-site rules
 
 The ESLint rule walks ESLint's ESTree. The CLI, playground, and other tools walk
-the TypeScript AST through `fhirpath-ts/sites`. The TypeScript namespace is
-supplied by the caller, so importing the package does not add a runtime
-TypeScript dependency.
+the TypeScript AST through `fhirpath-ts/sites`. TypeScript is supplied by the
+caller, so importing the package does not add a runtime TypeScript dependency.
+
+With TypeScript 5.4 to 6, pass the namespace, and a program for a scan that
+follows types:
+
+```ts
+import { createSiteFinder } from 'fhirpath-ts/sites'
+import ts from 'typescript'
+
+const program = ts.createProgram({ rootNames: files, options })
+const find = createSiteFinder(ts, program)
+```
+
+TypeScript 7.1 and later have the compiler API in two modules and a compiler
+process, and the types belong to a project:
+
+```ts
+import { createSiteFinder } from 'fhirpath-ts/sites'
+import * as ast from 'typescript/ast'
+import * as sync from 'typescript/sync'
+
+const api = new sync.API()
+const snapshot = api.createSnapshot({ createPrograms: [{ rootFiles: files, compilerOptions }] })
+const project = snapshot.getProject(snapshot.operation.createdPrograms[0].id)
+const find = createSiteFinder({ ast, sync, api }, project)
+```
+
+Call `api.close()` after the last scan. The second argument is optional in both.
 
 Both walkers use the same expression-site policy and send sites through
 `analyzeSite()`. A shared test corpus compares their positions, context, and
