@@ -154,8 +154,8 @@ lockfile-installed optional peers, imports every public entry point, emits
 declarations for a library that exports engines and DTOs, type-checks the entry
 points and those declarations without `skipLibCheck`, and runs the installed
 `fhirpath-check` binary through both source-only and loaded-DTO checks. It runs
-that consumer three times: with the lockfile `typescript`, with the `typescript`
-peer range's floor linked in its place, and with TypeScript 7.1 (see
+that consumer four times: with the lockfile `typescript`, with the `typescript`
+peer range's floor linked in its place, and with TypeScript 6.0 and 7.1 (see
 [Dependencies](#dependencies)). This covers
 emitted imports, `bin`, `dist/cli/ts-loader.mjs`, and peer resolution rather
 than testing the source tree twice.
