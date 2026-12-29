@@ -1114,19 +1114,15 @@ class Analyzer {
         'error',
         node.name
       )
-      this.walkUncheckedArguments(node, scope)
+      this.walkArguments(node, this.toSignature(), input, scope)
       return UNKNOWN
     }
     this.checkArity(node, arityOf(resolved))
     if (custom !== undefined) {
       this.checkRecursion(node, custom)
     }
-    const signature = registered !== undefined ? FUNCTION_SIGNATURES[node.name] : this.toSignature(custom?.signature)
-    if (!signature) {
-      this.walkUncheckedArguments(node, scope)
-      const expressionResult = this.expressionFunctionResult(node, custom, input, scope)
-      return expressionResult === undefined ? UNKNOWN : callResult(expressionResult, this.runtime)
-    }
+    const signature =
+      (registered !== undefined ? FUNCTION_SIGNATURES[node.name] : undefined) ?? this.toSignature(custom?.signature)
     this.checkCallInput(node, signature, input)
     const { argStates, typeTarget } = this.walkArguments(node, signature, input, scope)
     if (node.name === 'defineVariable') {
@@ -1190,13 +1186,11 @@ class Analyzer {
       return possible === undefined
         ? undefined
         : unionStates(
-            possible.map(candidate => {
-              const declared = this.toSignature(candidate.signature)?.result
-              return (
+            possible.map(
+              candidate =>
                 this.expressionFunctionResult(node, candidate, input, scope, false) ??
-                (declared === undefined ? UNKNOWN : applyResultRule(declared, input, []))
-              )
-            })
+                applyResultRule(this.toSignature(candidate.signature).result, input, [])
+            )
           )
     }
     if (this.runtime && !this.typingBody && declaration.signature?.input?.types !== undefined) {
@@ -1468,13 +1462,6 @@ class Analyzer {
     }
     const possible = fitting.length === 0 ? candidates : fitting
     return { ...mergedDeclaration(possible), possibleBodies: possible }
-  }
-
-  /** Without a signature the arguments still walk (for their own diagnostics), on `$this` and each in a scope fork. */
-  private walkUncheckedArguments(node: AstNode & { kind: 'call' }, scope: VariableScope): void {
-    for (const argument of node.args) {
-      this.walk(argument, this.focusState(), forkScope(scope))
-    }
   }
 
   private checkArity(node: AstNode & { kind: 'call' }, arity: { minArity?: number; maxArity?: number }): void {
@@ -1799,14 +1786,11 @@ class Analyzer {
   /**
    * Converts a host function's declared signature into the analyzer's internal
    * shape. Result type names canonicalize once here, and a missing result stays
-   * unknown. The input passes through as declared, because `unsatisfiedInput`
-   * canonicalizes the names it compares, so a local name such as
-   * 'CodeableConcept' works without a second pass.
+   * unknown, as everything does without a signature. The input passes through
+   * as declared, because `unsatisfiedInput` canonicalizes the names it compares,
+   * so a local name such as 'CodeableConcept' works without a second pass.
    */
-  private toSignature(declared: CustomFunctionSignature | undefined): FunctionSignature | undefined {
-    if (declared === undefined) {
-      return undefined
-    }
+  private toSignature(declared: CustomFunctionSignature = {}): FunctionSignature {
     const types = declared.result?.types?.map(type => this.canonicalize(type))
     return {
       ...(declared.input !== undefined && { input: declared.input }),
