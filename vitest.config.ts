@@ -14,6 +14,23 @@ export default defineConfig({
           include: ['src/**/*.{test,spec}.{ts,tsx}', 'dogfood/**/*.{test,spec}.{ts,tsx}'],
         },
       },
+      // The tests that read TypeScript source again, on TypeScript 7.
+      {
+        extends: true,
+        test: {
+          name: 'typescript-7',
+          include: [
+            'src/analyzer/expression-policy.test.ts',
+            'src/cli/*.test.ts',
+            'src/precompile/vite.test.ts',
+            'src/sites/*.test.ts',
+          ],
+          env: {
+            FHIRPATH_TEST_TYPESCRIPT: '7',
+            NODE_OPTIONS: `--import=${new URL('src/testing/typescript-7-loader.mjs', import.meta.url).href}`,
+          },
+        },
+      },
       // The dogfood mappers again, on the columns a production build ships, as an
       // application's CI runs its DTO tests with `tests: true`. The plugin compiles
       // them before any test runs, which a local run of one file should not wait for.

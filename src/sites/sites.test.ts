@@ -2,15 +2,16 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
 import { analyzeSite } from '../analyzer/index.ts'
 import { r4Model } from '../r4/index.ts'
 import { tempDirectory } from '../testing/temp-directory.ts'
-import { createSiteFinder, createSiteScanner } from './index.ts'
+import { typescript } from '../testing/typescript.ts'
+import { createSiteFinder, createSiteScanner, type TypeScriptApi } from './index.ts'
 
-const findExpressionSites = createSiteFinder(ts)
+const { ModuleKind, ModuleResolutionKind } = typescript.enums
+const findExpressionSites = createSiteFinder(typescript.api)
 
 describe('expression site extraction', () => {
   it('finds tags and literal call arguments with positions', () => {
@@ -122,7 +123,7 @@ describe('expression site extraction', () => {
       "import { r4 } from 'fhirpath-ts/r4'",
       "r4.evaluate('%value', patient, { vars: { value: '%typo', ...shared } })",
     ].join('\n')
-    const result = createSiteScanner(ts)(source, 'sample.ts')
+    const result = createSiteScanner(typescript.api)(source, 'sample.ts')
     expect(result.sites.map(site => site.expression)).toEqual(['%value'])
     expect(result.skipped.map(site => [site.reason, site.message])).toEqual([
       [
@@ -240,6 +241,13 @@ describe('expression site extraction', () => {
   })
 })
 
+describe('the TypeScript a caller supplies', () => {
+  it('names the modules to pass when the root of TypeScript 7 is given', () => {
+    const root = { version: '7.1.2', versionMajorMinor: '7.1' } as unknown as TypeScriptApi
+    expect(() => createSiteFinder(root)).toThrow('pass `{ ast, sync, api }`')
+  })
+})
+
 describe('extraction ignores computed callees', () => {
   it('skips calls whose callee has no name', () => {
     const sites = findExpressionSites("const x = arr[0]('Patient.name')", 'sample.ts')
@@ -282,7 +290,7 @@ describe('DTO declarations', () => {
   it('reports a column of a class the source cannot prove to be a DTO, and ignores other classes', () => {
     // An imported base may be a DTO, so its column is a coverage gap. A class
     // extending nothing cannot be one, so its own `column` method is not ours.
-    expect(createSiteScanner(ts)(source, 'sample.ts').skipped).toEqual([
+    expect(createSiteScanner(typescript.api)(source, 'sample.ts').skipped).toEqual([
       {
         reason: 'unrecognized-receiver',
         message: 'column(...) expression not analyzed: the class is not recognized as a DTO',
@@ -308,7 +316,7 @@ describe('DTO declarations', () => {
       'class Loop extends Cycle {}',
       "class Cycle extends Loop { w = this.column('x') }",
     ].join('\n')
-    expect(createSiteScanner(ts)(chained, 'chained.ts').skipped.map(skip => skip.line)).toEqual([4, 7])
+    expect(createSiteScanner(typescript.api)(chained, 'chained.ts').skipped.map(skip => skip.line)).toEqual([4, 7])
   })
 
   it('declares a function per column field, with the type it is written against', () => {
@@ -417,7 +425,7 @@ describe('DTO declarations', () => {
 })
 
 describe('DTO export reachability', () => {
-  const scan = createSiteScanner(ts)
+  const scan = createSiteScanner(typescript.api)
   const loadableOf = (code: string): Record<string, boolean> =>
     Object.fromEntries(scan(code, 'sample.ts').dtoDeclarations.map(dto => [dto.name, dto.loadable]))
   const dto = [
@@ -600,16 +608,13 @@ describe('module options', () => {
     const file = join(directory, 'source.ts')
     const source = "import { fp } from './engine.ts'\nfp.first('Patient.name', patient)"
     writeFileSync(file, source)
-    const program = ts.createProgram({
-      rootNames: [file],
-      options: {
-        module: ts.ModuleKind.NodeNext,
-        moduleResolution: ts.ModuleResolutionKind.NodeNext,
-        noLib: true,
-      },
+    const types = typescript.typesOf([file], {
+      module: ModuleKind.NodeNext,
+      moduleResolution: ModuleResolutionKind.NodeNext,
+      noLib: true,
     })
 
-    const scan = createSiteScanner(ts, program)
+    const scan = createSiteScanner(typescript.api, types)
     expect(scan(source, file, { packages: ['@acme/fhirpath'] }).sites.map(site => site.expression)).toEqual([
       'Patient.name',
     ])
@@ -641,12 +646,13 @@ describe('module options', () => {
       "fp.first('Patient.name', patient)",
     ].join('\n')
     writeFileSync(file, source)
-    const program = ts.createProgram({
-      rootNames: [file],
-      options: { module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, noLib: true },
+    const types = typescript.typesOf([file], {
+      module: ModuleKind.NodeNext,
+      moduleResolution: ModuleResolutionKind.NodeNext,
+      noLib: true,
     })
 
-    const scanned = createSiteScanner(ts, program)(source, file, { packages: ['@acme/fhirpath'] })
+    const scanned = createSiteScanner(typescript.api, types)(source, file, { packages: ['@acme/fhirpath'] })
     expect(scanned.sites.map(site => site.expression)).toEqual(['Patient.name'])
     expect(scanned.skipped).toEqual([])
   }, 15_000)
@@ -679,13 +685,13 @@ describe('module options', () => {
       "fp.first('i', bundle)",
     ].join('\n')
     writeFileSync(file, source)
-    const program = ts.createProgram({ rootNames: [file], options: { strict: true } })
+    const types = typescript.typesOf([file], { strict: true })
 
     // The same roots EngineInputRoot infers: one resource, a Bundle included,
     // or the items of an array for a per-item call. A root collection, a union
     // of resources, a value that may omit resourceType, and a Bundle read per
     // entry stay unknown.
-    const scanned = createSiteScanner(ts, program)(source, file)
+    const scanned = createSiteScanner(typescript.api, types)(source, file)
     expect(scanned.sites.map(site => [site.expression, site.inputType])).toEqual([
       ['a', 'Condition'],
       ['b', 'Condition'],
@@ -698,7 +704,7 @@ describe('module options', () => {
       ['i', 'Bundle'],
     ])
     expect(scanned.skipped).toEqual([])
-    expect(createSiteScanner(ts)(source, file).sites.every(site => site.inputType === undefined)).toBe(true)
+    expect(createSiteScanner(typescript.api)(source, file).sites.every(site => site.inputType === undefined)).toBe(true)
   }, 15_000)
 
   it('leaves out methods that only another package or the default library declares', () => {
@@ -723,21 +729,18 @@ describe('module options', () => {
       "wrapper.evaluate('Patient.name', {})",
     ].join('\n')
     writeFileSync(file, source)
-    const program = ts.createProgram({
-      rootNames: [file],
-      options: {
-        module: ts.ModuleKind.NodeNext,
-        moduleResolution: ts.ModuleResolutionKind.NodeNext,
-        lib: ['lib.dom.d.ts', 'lib.es2022.d.ts'],
-      },
+    const types = typescript.typesOf([file], {
+      module: ModuleKind.NodeNext,
+      moduleResolution: ModuleResolutionKind.NodeNext,
+      lib: ['lib.dom.d.ts', 'lib.es2022.d.ts'],
     })
 
     // A method declared in project source may wrap this API, so it stays a site.
-    const scanned = createSiteScanner(ts, program)(source, file)
+    const scanned = createSiteScanner(typescript.api, types)(source, file)
     expect(scanned.sites.map(site => site.expression)).toEqual(['Patient.name'])
     expect(scanned.skipped).toEqual([])
     // Without the types, every `.evaluate()` call reads as this API.
-    expect(createSiteScanner(ts)(source, file).sites).toHaveLength(3)
+    expect(createSiteScanner(typescript.api)(source, file).sites).toHaveLength(3)
   }, 15_000)
 
   it('leaves a compiled expression to the site that compiled it', () => {
@@ -754,17 +757,17 @@ describe('module options', () => {
       'fp.evaluate(either, {})',
     ].join('\n')
     writeFileSync(file, source)
-    const program = ts.createProgram({ rootNames: [file], options: { strict: true } })
+    const types = typescript.typesOf([file], { strict: true })
 
     // Only a value that can be text is a dynamic expression at this call.
     const reasons = (scan: ReturnType<ReturnType<typeof createSiteScanner>>) =>
       scan.skipped.map(skipped => [skipped.line, skipped.reason])
-    expect(reasons(createSiteScanner(ts, program)(source, file))).toEqual([
+    expect(reasons(createSiteScanner(typescript.api, types)(source, file))).toEqual([
       [7, 'dynamic-expression'],
       [8, 'dynamic-expression'],
     ])
     // Without the types, any non-literal may be text.
-    expect(reasons(createSiteScanner(ts)(source, file))).toHaveLength(3)
+    expect(reasons(createSiteScanner(typescript.api)(source, file))).toHaveLength(3)
   }, 15_000)
 
   it('reads the columns of a DTO whose base only the types reveal', () => {
@@ -800,21 +803,22 @@ describe('module options', () => {
       "class Report extends Table { header = this.column('First name') }",
     ].join('\n')
     writeFileSync(file, source)
-    const program = ts.createProgram({
-      rootNames: [file],
-      options: { module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, noLib: true },
+    const types = typescript.typesOf([file], {
+      module: ModuleKind.NodeNext,
+      moduleResolution: ModuleResolutionKind.NodeNext,
+      noLib: true,
     })
 
     // The source sees two imported bases. The types show which one is a DTO,
     // and its fhirType, so that column is checked like one declared in place;
     // the other class's own `column` method is not ours, and is not a gap.
-    const scanned = createSiteScanner(ts, program)(source, file, { packages: ['@acme/fhirpath'] })
+    const scanned = createSiteScanner(typescript.api, types)(source, file, { packages: ['@acme/fhirpath'] })
     expect(scanned.sites.map(site => [site.expression, site.inputType, site.dto])).toEqual([
       ['value.ofType(Quantity).value', 'Observation', true],
     ])
     expect(scanned.skipped).toEqual([])
     // Without the types, both remain possible DTOs the scan cannot read.
-    expect(createSiteScanner(ts)(source, file, { packages: ['@acme/fhirpath'] }).skipped).toHaveLength(2)
+    expect(createSiteScanner(typescript.api)(source, file, { packages: ['@acme/fhirpath'] }).skipped).toHaveLength(2)
   }, 15_000)
 })
 

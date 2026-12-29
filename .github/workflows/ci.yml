@@ -41,6 +41,8 @@ jobs:
       - name: Lint (ESLint + FHIRPath analyzer + Prettier)
         run: pnpm lint
 
+      # On the lockfile TypeScript and on TypeScript 7, so the type-level tests
+      # hold on both compilers.
       - name: Typecheck
         run: pnpm typecheck
 
@@ -55,8 +57,8 @@ jobs:
       - name: Check DTOs (fhirpath-check)
         run: pnpm check:fhirpath
 
-      # Instantiation counts are deterministic for the lockfile-pinned and
-      # previous-minor TypeScript versions, so inference-cost regressions in FhirpathResult
+      # Instantiation counts are deterministic for the lockfile-pinned, previous-minor,
+      # and 7.1 TypeScript versions, so inference-cost regressions in FhirpathResult
       # fail here against scripts/type-perf-budget.json instead of landing
       # silently. `pnpm check:type-perf --update` re-baselines deliberately.
       - name: Type-inference perf budget

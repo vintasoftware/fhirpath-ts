@@ -1,11 +1,11 @@
 import { Linter } from 'eslint'
-import ts from 'typescript'
 import tseslint from 'typescript-eslint'
 import { describe, expect, it } from 'vitest'
 
 import eslintPlugin from '../eslint/index.ts'
 import { r4, r4Model } from '../r4/index.ts'
 import { createSiteFinder } from '../sites/index.ts'
+import { typescript } from '../testing/typescript.ts'
 import { analyzeSite } from './analyze.ts'
 import {
   CALL_SITES,
@@ -16,7 +16,7 @@ import {
   optionScopes,
 } from './expression-policy.ts'
 
-const findExpressionSites = createSiteFinder(ts)
+const findExpressionSites = createSiteFinder(typescript.api)
 
 type MiniNode =
   | { kind: 'string'; value: string }

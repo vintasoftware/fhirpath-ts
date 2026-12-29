@@ -81,14 +81,24 @@ if (process.argv.includes('--update')) {
   process.exit(1)
 }
 
-function measureProject(compilerPackage: string, config: string): number {
-  return instantiations(
-    execFileSync(
-      process.execPath,
-      [`node_modules/${compilerPackage}/bin/tsc`, '-p', config, '--noEmit', '--extendedDiagnostics'],
-      { cwd: root, encoding: 'utf8' }
-    )
+/** Runs one compiler in `cwd` and reads how many types it instantiated. */
+function measure(compilerPackage: string, cwd: string, args: string[]): number {
+  const directory = join(root, 'node_modules', compilerPackage)
+  const { version } = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as { version: string }
+  // TypeScript 7 checks files in parallel, and each checker instantiates the types it shares with the others.
+  const singleThreaded = version.startsWith('7.') ? ['--singleThreaded'] : []
+  const output = execFileSync(
+    process.execPath,
+    [join(directory, 'bin', 'tsc'), '--noEmit', '--extendedDiagnostics', ...singleThreaded, ...args],
+    { cwd, encoding: 'utf8' }
   )
+  const match = /^Instantiations:\s+(\d+)/m.exec(output)
+  if (!match?.[1]) throw new Error(`Could not find an Instantiations line:\n${output}`)
+  return Number(match[1])
+}
+
+function measureProject(compilerPackage: string, config: string): number {
+  return measure(compilerPackage, root, ['-p', config])
 }
 
 function measureExpression(compilerPackage: string, expression: string): number {
@@ -100,36 +110,22 @@ function measureExpression(compilerPackage: string, expression: string): number 
       fixture,
       `import type { FhirpathResult } from ${JSON.stringify(inferPath)}\nexport type Result = FhirpathResult<${JSON.stringify(expression)}>\n`
     )
-    return instantiations(
-      execFileSync(
-        process.execPath,
-        [
-          `${root}/node_modules/${compilerPackage}/bin/tsc`,
-          '--noEmit',
-          '--extendedDiagnostics',
-          '--strict',
-          '--skipLibCheck',
-          '--target',
-          'es2022',
-          '--module',
-          'nodenext',
-          '--moduleResolution',
-          'nodenext',
-          '--allowImportingTsExtensions',
-          fixture,
-        ],
-        { cwd: root, encoding: 'utf8' }
-      )
-    )
+    // TypeScript 7 refuses a file on the command line in a directory that has a tsconfig.json.
+    return measure(compilerPackage, directory, [
+      '--strict',
+      '--skipLibCheck',
+      '--target',
+      'es2022',
+      '--module',
+      'nodenext',
+      '--moduleResolution',
+      'nodenext',
+      '--allowImportingTsExtensions',
+      fixture,
+    ])
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
-}
-
-function instantiations(output: string): number {
-  const match = /^Instantiations:\s+(\d+)/m.exec(output)
-  if (!match?.[1]) throw new Error(`Could not find an Instantiations line:\n${output}`)
-  return Number(match[1])
 }
 
 function signed(value: number): string {

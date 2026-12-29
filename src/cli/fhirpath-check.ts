@@ -11,11 +11,17 @@
 import { existsSync, globSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 
-import ts from 'typescript'
+import type TS from 'typescript'
 
 import { analyzeSite } from '../analyzer/analyze.ts'
 import { r4Model } from '../r4/index.ts'
-import { createSiteScanner, type ExpressionSite, type SiteScanner, type SiteScanResult } from '../sites/index.ts'
+import {
+  createSiteScanner,
+  type ExpressionSite,
+  type SiteScanner,
+  type SiteScanResult,
+  type TypeScriptTypes,
+} from '../sites/index.ts'
 import {
   checkDtoModules,
   DEFAULT_DTO_GLOB,
@@ -24,6 +30,7 @@ import {
   EngineMergeError,
   IGNORED,
 } from './dto-check.ts'
+import { findConfigFile, type InstalledTypeScript, loadTypeScript } from './installed-typescript.ts'
 
 interface Args {
   files: string[]
@@ -78,39 +85,37 @@ if (args.files.length === 0 && !args.imports) {
 }
 const dtoGlobs = args.dtoGlobs.length > 0 ? args.dtoGlobs : [DEFAULT_DTO_GLOB]
 
-/** A type-aware program lets the site finder follow imported and aliased engine receivers. */
-function sourceProgram(files: readonly string[], configPath: string | undefined): ts.Program {
-  const defaults: ts.CompilerOptions = {
+let typescript: InstalledTypeScript
+try {
+  typescript = await loadTypeScript()
+} catch (error) {
+  console.error(`fhirpath-check: ${error instanceof Error ? error.message : String(error)}`)
+  process.exit(2)
+}
+
+/** Types let the site finder follow imported and aliased engine receivers. */
+function sourceTypes(files: readonly string[], configPath: string | undefined): TypeScriptTypes {
+  const { ModuleKind, ModuleResolutionKind, ScriptTarget } = typescript.enums
+  const defaults: TS.CompilerOptions = {
     allowJs: true,
     skipLibCheck: true,
-    target: ts.ScriptTarget.Latest,
+    target: ScriptTarget.Latest,
   }
-  const nodeNext: ts.CompilerOptions = {
-    module: ts.ModuleKind.NodeNext,
-    moduleResolution: ts.ModuleResolutionKind.NodeNext,
+  const nodeNext: TS.CompilerOptions = {
+    module: ModuleKind.NodeNext,
+    moduleResolution: ModuleResolutionKind.NodeNext,
   }
-  let options: ts.CompilerOptions = { ...defaults, ...nodeNext }
-  if (configPath !== undefined) {
-    const config = ts.readConfigFile(configPath, ts.sys.readFile)
-    if (config.error === undefined) {
-      // Resolve `extends`/`paths` from the config's own directory, and layer
-      // the declared options over the defaults instead of replacing them —
-      // a `strict`-only tsconfig must not lose the module resolution the
-      // checker needs to follow package exports. The NodeNext pair applies
-      // only when the config declares neither half, so an explicit
-      // module/moduleResolution keeps TypeScript's own pairing rules.
-      const declared = ts.parseJsonConfigFileContent(
-        config.config,
-        ts.sys,
-        dirname(configPath),
-        undefined,
-        configPath
-      ).options
-      const resolution = declared.module === undefined && declared.moduleResolution === undefined ? nodeNext : {}
-      options = { ...defaults, ...resolution, ...declared }
-    }
-  }
-  return ts.createProgram({ rootNames: files.map(file => resolve(file)), options })
+  // Layer the declared options over the defaults instead of replacing them —
+  // a `strict`-only tsconfig must not lose the module resolution the
+  // checker needs to follow package exports. The NodeNext pair applies
+  // only when the config declares neither half, so an explicit
+  // module/moduleResolution keeps TypeScript's own pairing rules.
+  const declared = (configPath === undefined ? undefined : typescript.optionsOf(configPath)) ?? {}
+  const resolution = declared.module === undefined && declared.moduleResolution === undefined ? nodeNext : {}
+  return typescript.typesOf(
+    files.map(file => resolve(file)),
+    { ...defaults, ...resolution, ...declared }
+  )
 }
 
 /**
@@ -123,7 +128,7 @@ function sourceScanners(files: readonly string[]): ReadonlyMap<string, SiteScann
   const filesByConfig = new Map<string | undefined, string[]>()
   for (const file of files) {
     const absolute = resolve(file)
-    const configPath = ts.findConfigFile(dirname(absolute), ts.sys.fileExists)
+    const configPath = findConfigFile(dirname(absolute))
     const grouped = filesByConfig.get(configPath)
     if (grouped === undefined) {
       filesByConfig.set(configPath, [absolute])
@@ -134,7 +139,7 @@ function sourceScanners(files: readonly string[]): ReadonlyMap<string, SiteScann
 
   const scannersByFile = new Map<string, SiteScanner>()
   for (const [configPath, groupedFiles] of filesByConfig) {
-    const scanner = createSiteScanner(ts, sourceProgram(groupedFiles, configPath))
+    const scanner = createSiteScanner(typescript.api, sourceTypes(groupedFiles, configPath))
     for (const file of groupedFiles) {
       scannersByFile.set(file, scanner)
     }
@@ -142,7 +147,7 @@ function sourceScanners(files: readonly string[]): ReadonlyMap<string, SiteScann
   return scannersByFile
 }
 
-const syntaxScanner = createSiteScanner(ts)
+const syntaxScanner = createSiteScanner(typescript.api)
 let semanticScannersByFile: ReadonlyMap<string, SiteScanner> = new Map()
 
 let failures = 0

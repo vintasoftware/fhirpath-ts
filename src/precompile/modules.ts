@@ -9,10 +9,12 @@ import { resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { MessageChannel, type MessagePort, receiveMessageOnPort } from 'node:worker_threads'
 
-// A default import, as `src/sites/index.ts` explains.
+// A default import, as `src/sites/compiler.ts` explains.
 import type TS from 'typescript'
 
 import { type DtoClass, isDtoClass } from '../api/dto.ts'
+import { loadTypeScript } from '../cli/installed-typescript.ts'
+import { type Compiler, compilerOf } from '../sites/compiler.ts'
 import { DtoCompiler, HELPER_PREFIX, type UnsupportedExpression } from './dto.ts'
 
 /** Internal virtual specifier the Vite plugin resolves to the precompiled runtime. */
@@ -78,7 +80,7 @@ export async function matchedFiles(patterns: readonly string[], cwd: string): Pr
  * Read from the module's top-level statements, so a class declared inside a
  * function, as a factory declares it, is never taken for a name in scope.
  */
-function ownExports(ts: typeof TS, file: string, source: string): Map<string, string | undefined> {
+function ownExports({ ts, parse }: Compiler, file: string, source: string): Map<string, string | undefined> {
   const declared = new Set<string>()
   const exported: [name: string, local: string | undefined][] = []
   const has = (statement: TS.Statement, kind: TS.SyntaxKind): boolean =>
@@ -93,7 +95,7 @@ function ownExports(ts: typeof TS, file: string, source: string): Map<string, st
       exported.push([local, local])
     }
   }
-  for (const statement of ts.createSourceFile(file, source, ts.ScriptTarget.Latest).statements) {
+  for (const statement of parse(file, source).statements) {
     if (ts.isClassDeclaration(statement)) {
       declare(statement, statement.name?.text)
     } else if (ts.isVariableStatement(statement)) {
@@ -124,16 +126,16 @@ function ownExports(ts: typeof TS, file: string, source: string): Map<string, st
  * another's on the precompiled runtime.
  */
 export async function precompileDtoModules(patterns: readonly string[], cwd: string): Promise<PrecompiledModules> {
+  // Loaded here and not at the top: the build's own process imports this file
+  // for `RUNTIME_SPECIFIER` and must not load TypeScript. This function runs in
+  // the worker, whose module loader needs TypeScript already.
+  const typescript = compilerOf((await loadTypeScript()).api)
   if (loads === undefined) {
     const { port1, port2 } = new MessageChannel()
     register(new URL('../cli/ts-loader.mjs', import.meta.url), { data: { loads: port2 }, transferList: [port2] })
     loads = port1
     loads.unref()
   }
-  // Imported here and not at the top: the build's own process imports this file
-  // for `RUNTIME_SPECIFIER` and must not load TypeScript. This function runs in
-  // the worker, whose module loader needs TypeScript already.
-  const { default: ts } = await import('typescript')
   const files = await matchedFiles(patterns, cwd)
   // A class is attached in every module that binds it, so its columns are in
   // the bundle whenever one of those modules is: an application may import the
@@ -142,7 +144,7 @@ export async function precompileDtoModules(patterns: readonly string[], cwd: str
   const exported = new Map<DtoClass, [Exported, ...Exported[]]>()
   const unbound = new Map<DtoClass, { file: string; name: string; unnamed: boolean }>()
   for (const file of files) {
-    const own = ownExports(ts, file, await readFile(file, 'utf8'))
+    const own = ownExports(typescript, file, await readFile(file, 'utf8'))
     const module = (await import(pathToFileURL(file).href)) as Record<string, unknown>
     for (const [name, value] of Object.entries(module)) {
       if (!isDtoClass(value)) {

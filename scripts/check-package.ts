@@ -10,6 +10,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -130,6 +131,11 @@ function checkConsumer(typescriptPackage: string): string {
   const { version } = readJson<PackageManifest>(join(consumerDirectory, 'node_modules', 'typescript', 'package.json'))
   assertString(version, `${typescriptPackage} does not declare a version`)
   console.log(`package check: consumer with TypeScript ${version}`)
+  // TypeScript 7 supplies `fhirpath-ts/sites` with other modules than 5 and 6 do.
+  copyFileSync(
+    join(fixturesDirectory, `sites.typescript-${version.startsWith('7.') ? 7 : 5}.ts`),
+    join(consumerDirectory, 'sites.ts')
+  )
 
   execFileSync(process.execPath, ['runtime.mjs'], { cwd: consumerDirectory, stdio: 'inherit' })
   const compileProject = (project: string): void => {
@@ -157,6 +163,7 @@ function checkConsumer(typescriptPackage: string): string {
   assert.match(factory.stdout, /TS4094: Property 'column'/, `${factory.stdout}${factory.stderr}`)
   copyFileSync(join(consumerDirectory, 'declarations.use.ts'), join(emitted, 'declarations.use.ts'))
   compileProject('tsconfig.json')
+  compileProject('tsconfig.sites.json')
 
   const sourceCheck = runCli(['--no-import', 'bad.ts'])
   const sourceOutput = `${sourceCheck.stdout}${sourceCheck.stderr}`
@@ -168,6 +175,20 @@ function checkConsumer(typescriptPackage: string): string {
   assert.equal(dtoCheck.status, 0, dtoOutput)
   assert.match(dtoOutput, /analyzed 1 DTO\(s\) from 1 module\(s\)/)
   return version
+}
+
+/** TypeScript 7.0 is in the peer range for its types alone: the CLI must name the versions it can use. */
+function checkCliWithoutCompilerApi(): void {
+  const directory = join(consumerDirectory, 'node_modules', 'typescript')
+  rmSync(directory)
+  mkdirSync(directory)
+  // What 7.0 exports at the paths that the CLI imports.
+  const manifest = { name: 'typescript', version: '7.0.2', type: 'module', exports: { '.': './version.cjs' } }
+  writeFileSync(join(directory, 'package.json'), JSON.stringify(manifest))
+  writeFileSync(join(directory, 'version.cjs'), "exports.version = '7.0.2'")
+  const { status, stdout, stderr } = runCli(['--no-import', 'bad.ts'])
+  assert.equal(status, 2, `${stdout}${stderr}`)
+  assert.match(`${stderr}`, /TypeScript 7\.0\.2 has no stable compiler API.*Install TypeScript 7\.1 or later/)
 }
 
 try {
@@ -244,7 +265,8 @@ try {
   // Use the exact optional peers from the repository lockfile without a second
   // registry resolution in the temporary consumer.
   linkPeer('eslint')
-  const typescriptVersions = [checkConsumer('typescript'), checkConsumer(floorPackage)]
+  const typescriptVersions = ['typescript', floorPackage, 'typescript-7-1'].map(checkConsumer)
+  checkCliWithoutCompilerApi()
 
   if (output !== undefined) {
     mkdirSync(dirname(output), { recursive: true })
@@ -252,7 +274,7 @@ try {
   }
 
   console.log(
-    `package check: runtime, types, declaration emit, source CLI, and DTO CLI passed with TypeScript ${typescriptVersions.join(' and ')}${output ? `; wrote ${output}` : ''}`
+    `package check: runtime, types, declaration emit, source CLI, and DTO CLI passed with TypeScript ${typescriptVersions.join(', ')}${output ? `; wrote ${output}` : ''}`
   )
 } finally {
   rmSync(temporaryRoot, { recursive: true, force: true })

@@ -8,6 +8,25 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ## Unreleased
 
+### Added
+
+- TypeScript 7 support. The optional `typescript` peer range is `>=5.4.0 <8.0.0`
+  (was `<7.0.0`), so npm installs the package in a project on TypeScript 7.
+  `fhirpath-check`, `precompileDtos()`, and `fhirpath-ts/sites` read source with
+  the compiler API of TypeScript 7.1 and later. TypeScript 7.0 has no stable
+  compiler API: type inference works there, and the CLI and the plugin stop with
+  an error that names the versions they can use. For `createSiteFinder()` and
+  `createSiteScanner()` on TypeScript 7.1, see
+  [Shared expression-site rules](docs/static-checking.md#shared-expression-site-rules)
+  ([#154](https://github.com/vintasoftware/fhirpath-ts/issues/154)).
+
+### Changed
+
+- `TypeScriptApi` from `fhirpath-ts/sites` describes the TypeScript that a caller
+  passes to `createSiteFinder()`, from either compiler. It was `typeof ts`, so
+  code that calls the compiler through a value of this type should use
+  `typeof ts` itself.
+
 ## 0.8.0 - 2026-12-25
 
 This release adds `precompileDtos()`, a Vite plugin that compiles DTO and view
