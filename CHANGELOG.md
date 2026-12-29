@@ -44,12 +44,14 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   before (#153).
 - `fhirpath-check` also reads that type for an operator or a function on the
   input, such as `$this > 1` or `first().toString()`. It reported these only when
-  something else in the file needed TypeScript's types (#211).
+  something else in the file needed TypeScript's types. A run without `--strict`
+  may fail on errors it missed before. On a typed Patient, `ofType(Observation).nope`
+  is now an `always-empty` warning in place of an error on `nope` (#211).
 - The checkers read an argument of a function on `$this`, as the engine does, also
-  when they have no `signature` for it: a custom function that declares none, an
-  engine function called in a DTO column under ESLint or `--no-import`,
-  `subsumes()`, and the `%terminologies` functions. They read it on the
-  function's input, so `name.near(birthDate)` on a Patient was an
+  when they have no `signature` for it: a custom function that declares none, one
+  in a call's own `functions` option, an engine function called in a DTO column
+  under ESLint or `--no-import`, `subsumes()`, and the `%terminologies`
+  functions. They read it on the function's input, so `name.near(birthDate)` on a Patient was an
   `unknown-element`, strict evaluation threw, and a mistake such as
   `name.near(family)` was not reported (#214).
 - `fhirpath-check` reads the types of a file that starts with a byte order mark,
