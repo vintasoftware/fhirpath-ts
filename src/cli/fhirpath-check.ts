@@ -204,14 +204,13 @@ for (const file of args.files) {
 }
 /**
  * A site whose path reads an input of unknown type. A typed input argument may
- * supply that type; a path that starts at a type name needs none. The types
- * say nothing about a variable, so the call's variables are left out.
+ * supply that type; a path that starts at a type name needs none.
  */
 function readsUntypedInput(site: ExpressionSite): boolean {
   return (
     site.inputType === undefined &&
     site.dto !== true &&
-    analyzeSite({ expression: site.expression }, { model: r4Model, reportUnchecked: true }).some(
+    analyzeSite(site, { model: r4Model, reportUnchecked: true }).some(
       diagnostic => diagnostic.code === 'unchecked-navigation'
     )
   )
