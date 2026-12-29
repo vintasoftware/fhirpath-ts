@@ -180,8 +180,9 @@ export function singleState(types: string[] | undefined): StaticStateLike {
 
 /**
  * The input's items at a different cardinality — the composition every
- * selection/projection result goes through, so what is known of the items
- * survives by construction instead of by per-function special cases.
+ * selection/projection result goes through, so every fact of `StaticStateLike`
+ * survives by construction instead of by per-function special cases. The facts
+ * `StaticState` adds hold for the input alone, so they are left out.
  */
 export function withSingle(input: StaticStateLike, single: boolean | undefined): StaticStateLike {
   const { types, ordered, targets, opaqueVariable } = input

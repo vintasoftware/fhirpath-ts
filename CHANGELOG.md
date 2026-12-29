@@ -15,7 +15,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   It missed a path after `first()`, an indexer, or a union, one inside a function
   argument, as in `%items.where(name.exists())`, and one that starts at a type
   name, as in `%items.where(Patient.name.exists())`. A `--strict` run may fail on
-  the new warnings; declare the variable's type to resolve them (#153).
+  the new warnings. Declaring the variable's type resolves them. A variable that
+  holds plain objects has no FHIR type to declare, so read it in TypeScript
+  instead (#153).
 
 ## 0.8.0 - 2026-12-25
 

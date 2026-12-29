@@ -207,18 +207,8 @@ export interface StaticState extends StaticStateLike {
 const UNKNOWN: StaticState = { types: undefined, single: undefined, ordered: undefined }
 
 /** A runtime-analyzed function result no longer has exact facts about its input focus. */
-function callResult(
-  state: Pick<StaticState, 'types' | 'single' | 'ordered' | 'targets'>,
-  runtime: boolean
-): StaticState {
-  return runtime
-    ? {
-        types: state.types,
-        single: state.single,
-        ordered: state.ordered,
-        ...(state.targets !== undefined && { targets: state.targets }),
-      }
-    : state
+function callResult(state: StaticStateLike, runtime: boolean): StaticState {
+  return runtime ? withSingle(state, state.single) : state
 }
 
 /**
