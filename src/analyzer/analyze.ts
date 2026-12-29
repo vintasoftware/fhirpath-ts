@@ -548,6 +548,34 @@ export function analyzeAstStates(
   return { ...details, states }
 }
 
+/**
+ * Whether an operator or a function uses an input of unknown type, so that knowing the type may change
+ * what is reported. A path is not one of these: it is an `unchecked-navigation`. Nor is a function without
+ * a rule for its input, such as `today()`, `count()`, or `iif()`, which takes any type.
+ */
+export function usesUntypedInput(expression: string, model: ModelProvider): boolean {
+  const ast = bodyOf(expression)
+  let uses = false
+  if (ast !== undefined) {
+    analyzeAstDetailed(ast, { model }, undefined, (node, input, result) => {
+      uses ||= result.untypedSource === 'input' || (input.untypedSource === 'input' && readsInputType(node))
+    })
+  }
+  return uses
+}
+
+/**
+ * A host function has no signature here, and may declare the input it takes. `ofType()` takes any input,
+ * but reports a type that the input cannot have.
+ */
+function readsInputType(node: AstNode): boolean {
+  if (node.kind !== 'call') {
+    return false
+  }
+  const signature = FUNCTION_SIGNATURES[node.name]
+  return signature === undefined || signature.input !== undefined || node.name === 'ofType'
+}
+
 /** The state that covers both: every candidate type, and a fact only when both agree on it. */
 function unionOfStates(a: StaticState, b: StaticState): StaticState {
   return {

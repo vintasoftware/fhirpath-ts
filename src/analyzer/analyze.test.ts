@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import { r4, r4Model } from '../r4/index.ts'
-import { analyzeExpression, analyzeExpressionDetailed, type AnalyzerDiagnostic, analyzeSite } from './analyze.ts'
+import {
+  analyzeExpression,
+  analyzeExpressionDetailed,
+  type AnalyzerDiagnostic,
+  analyzeSite,
+  usesUntypedInput,
+} from './analyze.ts'
 import { SOURCE_VARIABLE_DEFAULTS } from './source-options.ts'
 
 const options = { model: r4Model, inputType: 'Patient' }
@@ -1384,6 +1390,29 @@ describe('analyzeSite', () => {
       ])
     expect(codes()).toEqual([['unchecked-navigation', 'subject']])
     expect(codes('Condition')).toEqual([])
+  })
+
+  it.each([
+    'toString()',
+    'first().toString()',
+    '$this > 1',
+    'iif(Patient.active, %context & 1)',
+    'ofType(Observation)',
+    // A host function may declare the input it takes.
+    'summary()',
+  ])('says that the type of an untyped input may matter to %s', expression => {
+    expect(usesUntypedInput(expression, r4Model)).toBe(true)
+  })
+
+  it.each([
+    'Patient.birthDate <= today()',
+    "iif(Patient.active, 'yes', 'no')",
+    'exists() and count() = 1',
+    'Patient.summary()',
+    '%limit > 1',
+    'toString(',
+  ])('says that the type of an untyped input does not matter to %s', expression => {
+    expect(usesUntypedInput(expression, r4Model)).toBe(false)
   })
 
   it('analyzes a DTO column against its fhirType', () => {

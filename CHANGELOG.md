@@ -23,6 +23,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   problem in `fp.first('first().nope', patient)` with a typed Patient, and reports
   `unknown-element`. A run without `--strict` may fail on errors it missed
   before (#153).
+- `fhirpath-check` also reads that type for an operator or a function on the
+  input, such as `$this > 1` or `first().toString()`. It reported these only when
+  something else in the file needed TypeScript's types (#211).
 
 ## 0.8.0 - 2026-12-25
 
