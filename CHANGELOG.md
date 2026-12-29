@@ -18,9 +18,11 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   `%items.where(Patient.name.exists())`. A `--strict` run may fail on the new
   warnings. Declaring the type resolves them. A variable that holds plain objects
   has no FHIR type to declare, so read it in TypeScript instead (#153).
-- `fhirpath-check` reads the type of an input argument that an expression uses
-  only through a function. It found no problem in `fp.first('first().nope', patient)`
-  with a typed Patient, and reports `unknown-element` (#153).
+- `fhirpath-check` reads an input argument's type for a relative path after a
+  function that keeps the items, or inside a function argument. It found no
+  problem in `fp.first('first().nope', patient)` with a typed Patient, and reports
+  `unknown-element`. A run without `--strict` may fail on errors it missed
+  before (#153).
 
 ## 0.8.0 - 2026-12-25
 
