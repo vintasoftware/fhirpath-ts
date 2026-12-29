@@ -29,6 +29,19 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ### Fixed
 
+- `reportUnchecked`, which `fhirpath-check` turns on, reports
+  `unchecked-navigation` wherever a path reads the items of an untyped input or
+  variable. It missed a path after `first()`, an indexer, or a union, and one
+  inside a function argument, as in `%items.where(name.exists())`. It also missed
+  a path from a variable that starts at a type name, as in
+  `%items.where(Patient.name.exists())`. A `--strict` run may fail on the new
+  warnings. Declaring the type resolves them. A variable that holds plain objects
+  has no FHIR type to declare, so read it in TypeScript instead (#153).
+- `fhirpath-check` reads an input argument's type for a relative path after a
+  function that keeps the items, or inside a function argument. It found no
+  problem in `fp.first('first().nope', patient)` with a typed Patient, and reports
+  `unknown-element`. A run without `--strict` may fail on errors it missed
+  before (#153).
 - `fhirpath-check` reads the types of a file that starts with a byte order mark,
   and reports the columns that an editor shows on its first line.
 - `createSiteFinder()` and `createSiteScanner()` with a program read syntax only

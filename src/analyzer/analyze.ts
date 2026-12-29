@@ -82,6 +82,7 @@ import {
   singleAnd,
   singleState,
   singletonOrder,
+  type StaticStateLike,
   unionStates,
   withSingle,
 } from './signatures.ts'
@@ -167,7 +168,10 @@ export interface AnalyzeOptions {
   vars?: Readonly<Record<string, VarBinding>>
   /** Explicit types for `vars`, as in `EvaluateOptions`. They win over the values. */
   varTypes?: FhirpathTypeDeclarations
-  /** Report navigation that remains unchecked because the input or a declared host variable has no type. */
+  /**
+   * Report navigation that remains unchecked because the input or a declared host variable has no type,
+   * also through a function that keeps the items.
+   */
   reportUnchecked?: boolean
 }
 
@@ -196,40 +200,18 @@ export interface RuntimeAnalyzeOptions extends Omit<AnalyzeOptions, 'variables' 
  * means unknown and pauses checks that need that fact. `single` is true for at
  * most one item, false for a possible collection, and undefined when unknown.
  */
-export interface StaticState {
-  types: string[] | undefined
-  single: boolean | undefined
-  /** True: ordered. False: unordered. Undefined: ordering is unknown. */
-  ordered: boolean | undefined
+export interface StaticState extends StaticStateLike {
   /** Exact runtime focus types, present only while strict analysis can still prove them. */
   exactTypes?: string[]
-  /**
-   * Canonical resource types a Reference-valued state may point to (from
-   * `Reference.targetProfile`) — what resolve() yields. Carried by element
-   * navigation and cardinality-preserving functions; absent means unknown.
-   */
-  targets?: string[]
   /** True until the raw input has been narrowed or navigated through the model. */
   rawInput?: boolean
-  /** Untyped host variable whose first element navigation cannot be checked. */
-  opaqueVariable?: string
 }
 
 const UNKNOWN: StaticState = { types: undefined, single: undefined, ordered: undefined }
 
 /** A runtime-analyzed function result no longer has exact facts about its input focus. */
-function callResult(
-  state: Pick<StaticState, 'types' | 'single' | 'ordered' | 'targets'>,
-  runtime: boolean
-): StaticState {
-  return runtime
-    ? {
-        types: state.types,
-        single: state.single,
-        ordered: state.ordered,
-        ...(state.targets !== undefined && { targets: state.targets }),
-      }
-    : state
+function callResult(state: StaticStateLike, runtime: boolean): StaticState {
+  return runtime ? withSingle(state, state.single) : state
 }
 
 /**
@@ -664,6 +646,7 @@ class Analyzer {
       // Strict evaluation gives a root a type only for data that has it: JSON says it in
       // `resourceType`, a declared datatype root refuses JSON, and a DTO types its subject.
       rawInput: !this.runtime,
+      ...(this.root.types === undefined && { untypedSource: 'input' }),
       ...(this.root.exactTypes !== undefined && { exactTypes: this.root.exactTypes }),
     }
     this.frames = [this.rootFocus]
@@ -874,27 +857,21 @@ class Analyzer {
       const asType = isTypeIdentifier(node.name)
         ? (this.model?.resolveType(node.name) ?? resolveSystemTypeName(node.name))
         : undefined
-      if (asType !== undefined) {
-        return singleState([asType])
-      }
-      if (input.opaqueVariable !== undefined && this.reportUnchecked) {
+      // A type name states the type of the input. After a variable it is reported
+      // too, because it selects nothing when the variable holds another type.
+      const source = asType !== undefined && input.untypedSource === 'input' ? undefined : input.untypedSource
+      if (source !== undefined && this.reportUnchecked) {
         this.report(
           'unchecked-navigation',
-          `Element '${node.name}' after untyped environment variable %${input.opaqueVariable} was not checked; declare the variable's type`,
-          node.span,
-          'warning',
-          node.name
-        )
-      } else if (input.rawInput === true && this.reportUnchecked) {
-        this.report(
-          'unchecked-navigation',
-          `Element '${node.name}' was not checked: the input type is unknown; start the path with a resource type or declare the input type`,
+          source === 'input'
+            ? `Element '${node.name}' was not checked: the input type is unknown; start the path with a resource type or declare the input type`
+            : `Element '${node.name}' after untyped environment variable ${source} was not checked; declare the variable's type`,
           node.span,
           'warning',
           node.name
         )
       }
-      return { ...UNKNOWN, ordered: input.ordered }
+      return asType === undefined ? { ...UNKNOWN, ordered: input.ordered } : singleState([asType])
     }
     const asType = this.model?.resolveType(node.name) ?? resolveSystemTypeName(node.name)
     // Root rule: an identifier naming the type of the context, its supertype, or its subtype filters the context.
@@ -1430,7 +1407,7 @@ class Analyzer {
       ordered: singletonOrder(declared.single, declared.ordered),
       ...(declared.targets !== undefined && { targets: declared.targets.map(type => this.canonicalize(type)) }),
       ...(exactTypes !== undefined && { exactTypes }),
-      ...(declared.types === undefined && name !== undefined && { opaqueVariable: name }),
+      ...(declared.types === undefined && name !== undefined && { untypedSource: `%${name}` }),
     }
   }
 
