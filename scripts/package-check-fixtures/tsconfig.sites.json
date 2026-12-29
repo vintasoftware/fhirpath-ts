@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // The declarations of the TypeScript 7 API use `Symbol.dispose`.
+    "lib": ["esnext"]
+  },
+  "include": ["sites.ts"]
+}

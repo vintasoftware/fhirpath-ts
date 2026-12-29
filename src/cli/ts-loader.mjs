@@ -5,16 +5,18 @@
  * any Vite `resolve.alias` entries forwarded via `FHIRPATH_PRECOMPILE_ALIASES`.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve as resolvePath } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import ts from 'typescript'
+import { findConfigFile, isFile, loadTypeScript } from './installed-typescript.ts'
+
+const typescript = await loadTypeScript()
 
 const COMPILER_OPTIONS = {
-  target: ts.ScriptTarget.ES2022,
-  module: ts.ModuleKind.ESNext,
+  target: typescript.enums.ScriptTarget.ES2022,
+  module: typescript.enums.ModuleKind.ESNext,
   useDefineForClassFields: true,
   inlineSourceMap: true,
   inlineSources: true,
@@ -73,7 +75,7 @@ function tsconfigOptionsFor(directory) {
   if (tsconfigCache.has(directory)) {
     return tsconfigCache.get(directory)
   }
-  const configPath = ts.findConfigFile(directory, ts.sys.fileExists, 'tsconfig.json')
+  const configPath = findConfigFile(directory)
   if (configPath === undefined) {
     tsconfigCache.set(directory, undefined)
     return undefined
@@ -83,16 +85,10 @@ function tsconfigOptionsFor(directory) {
     tsconfigCache.set(directory, cached)
     return cached
   }
-  const read = ts.readConfigFile(configPath, ts.sys.readFile)
-  if (read.error !== undefined) {
-    tsconfigCache.set(configPath, undefined)
-    tsconfigCache.set(directory, undefined)
-    return undefined
-  }
-  const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, dirname(configPath))
-  tsconfigCache.set(configPath, parsed.options)
-  tsconfigCache.set(directory, parsed.options)
-  return parsed.options
+  const options = typescript.optionsOf(configPath)
+  tsconfigCache.set(configPath, options)
+  tsconfigCache.set(directory, options)
+  return options
 }
 
 /** A file's URL by its real path, as Node names a module, so a file reached through a link loads once. */
@@ -112,7 +108,7 @@ function resolveFileCandidate(filePath) {
         `${filePath}/index.tsx`,
       ]
   for (const candidate of candidates) {
-    if (existsSync(candidate) && ts.sys.fileExists(candidate)) {
+    if (isFile(candidate)) {
       return moduleUrl(candidate)
     }
   }
@@ -162,8 +158,7 @@ export async function resolve(specifier, context, nextResolve) {
       const parentFile = fileURLToPath(context.parentURL)
       const options = tsconfigOptionsFor(dirname(parentFile))
       if (options !== undefined && (options.paths !== undefined || options.baseUrl !== undefined)) {
-        const result = ts.resolveModuleName(specifier, parentFile, options, ts.sys)
-        const fileName = result.resolvedModule?.resolvedFileName
+        const fileName = typescript.resolveModule(specifier, parentFile, options)
         if (fileName !== undefined && !fileName.endsWith('.d.ts')) {
           return { url: moduleUrl(fileName), shortCircuit: true }
         }
@@ -188,9 +183,6 @@ export async function load(url, context, nextLoad) {
     return nextLoad(url, context)
   }
   const fileName = fileURLToPath(url)
-  const { outputText } = ts.transpileModule(await readFile(fileName, 'utf8'), {
-    fileName,
-    compilerOptions: COMPILER_OPTIONS,
-  })
-  return { format: 'module', shortCircuit: true, source: outputText }
+  const source = typescript.transpile(await readFile(fileName, 'utf8'), fileName, COMPILER_OPTIONS)
+  return { format: 'module', shortCircuit: true, source }
 }

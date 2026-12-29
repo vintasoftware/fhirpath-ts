@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFile, type ExecFileException, execFileSync, spawnSync } from 'node:child_process'
 import {
   constants,
   copyFileSync,
@@ -10,10 +10,12 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
 interface PackageManifest {
   version?: string
@@ -125,38 +127,43 @@ function runCli(args: string[]): ReturnType<typeof spawnSync> {
  * DTOs, a type check of the fixtures against the published declarations and the
  * emitted ones, and the CLI, which loads the consumer's `typescript`.
  */
-function checkConsumer(typescriptPackage: string): string {
+async function checkConsumer(typescriptPackage: string): Promise<string> {
   linkPeer('typescript', typescriptPackage)
   const { version } = readJson<PackageManifest>(join(consumerDirectory, 'node_modules', 'typescript', 'package.json'))
   assertString(version, `${typescriptPackage} does not declare a version`)
   console.log(`package check: consumer with TypeScript ${version}`)
+  // TypeScript 7 supplies `fhirpath-ts/sites` with other modules than 5 and 6 do.
+  copyFileSync(
+    join(fixturesDirectory, `sites.typescript-${version.startsWith('7.') ? 7 : 5}.ts`),
+    join(consumerDirectory, 'sites.ts')
+  )
 
-  execFileSync(process.execPath, ['runtime.mjs'], { cwd: consumerDirectory, stdio: 'inherit' })
-  const compileProject = (project: string): void => {
-    execFileSync(process.execPath, [packageBin(typescriptPackage, 'tsc'), '--project', project], {
-      cwd: consumerDirectory,
-      stdio: 'inherit',
-    })
-  }
+  const tsc = packageBin(typescriptPackage, 'tsc')
+  /** Runs Node in the consumer, and gives what a failed run printed. */
+  const failureOf = (...args: string[]): Promise<string> =>
+    promisify(execFile)(process.execPath, args, { cwd: consumerDirectory }).then(
+      () => '',
+      (error: ExecFileException) => `${error.message}\n${error.stdout}`
+    )
   const emitted = join(consumerDirectory, 'emitted')
   rmSync(emitted, { recursive: true, force: true })
   // One program each: a shared one loads both entry points, whichever a library imports.
-  compileProject('tsconfig.declarations.json')
-  compileProject('tsconfig.declarations-root.json')
-  // The heap limit makes a type that expands without end fail in seconds.
-  const factory = spawnSync(
-    process.execPath,
-    [
-      '--max-old-space-size=1024',
-      packageBin(typescriptPackage, 'tsc'),
-      '--project',
-      'tsconfig.declarations-factory.json',
-    ],
-    { cwd: consumerDirectory, encoding: 'utf8' }
+  const [factory, ...failures] = await Promise.all([
+    // The heap limit makes a type that expands without end fail in seconds.
+    failureOf('--max-old-space-size=1024', tsc, '--project', 'tsconfig.declarations-factory.json'),
+    failureOf(tsc, '--project', 'tsconfig.declarations.json'),
+    failureOf(tsc, '--project', 'tsconfig.declarations-root.json'),
+    failureOf(tsc, '--project', 'tsconfig.sites.json'),
+    failureOf('runtime.mjs'),
+  ])
+  assert.match(factory, /TS4094: Property 'column'/, factory)
+  assert(
+    failures.every(failure => failure === ''),
+    failures.join('\n')
   )
-  assert.match(factory.stdout, /TS4094: Property 'column'/, `${factory.stdout}${factory.stderr}`)
   copyFileSync(join(consumerDirectory, 'declarations.use.ts'), join(emitted, 'declarations.use.ts'))
-  compileProject('tsconfig.json')
+  const failure = await failureOf(tsc, '--project', 'tsconfig.json')
+  assert(failure === '', failure)
 
   const sourceCheck = runCli(['--no-import', 'bad.ts'])
   const sourceOutput = `${sourceCheck.stdout}${sourceCheck.stderr}`
@@ -168,6 +175,20 @@ function checkConsumer(typescriptPackage: string): string {
   assert.equal(dtoCheck.status, 0, dtoOutput)
   assert.match(dtoOutput, /analyzed 1 DTO\(s\) from 1 module\(s\)/)
   return version
+}
+
+/** TypeScript 7.0 is in the peer range for its types alone: the CLI must name the versions it can use. */
+function checkCliWithoutCompilerApi(): void {
+  const directory = join(consumerDirectory, 'node_modules', 'typescript')
+  rmSync(directory)
+  mkdirSync(directory)
+  // What 7.0 exports at the paths that the CLI imports.
+  const manifest = { name: 'typescript', version: '7.0.2', type: 'module', exports: { '.': './version.cjs' } }
+  writeFileSync(join(directory, 'package.json'), JSON.stringify(manifest))
+  writeFileSync(join(directory, 'version.cjs'), "exports.version = '7.0.2'")
+  const { status, stdout, stderr } = runCli(['--no-import', 'bad.ts'])
+  assert.equal(status, 2, `${stdout}${stderr}`)
+  assert.match(`${stderr}`, /TypeScript 7\.0\.2 has no stable compiler API.*Install TypeScript 7\.1 or later/)
 }
 
 try {
@@ -244,7 +265,11 @@ try {
   // Use the exact optional peers from the repository lockfile without a second
   // registry resolution in the temporary consumer.
   linkPeer('eslint')
-  const typescriptVersions = [checkConsumer('typescript'), checkConsumer(floorPackage)]
+  const typescriptVersions: string[] = []
+  for (const typescriptPackage of ['typescript', floorPackage, 'typescript-6-0', 'typescript-7-1']) {
+    typescriptVersions.push(await checkConsumer(typescriptPackage))
+  }
+  checkCliWithoutCompilerApi()
 
   if (output !== undefined) {
     mkdirSync(dirname(output), { recursive: true })
@@ -252,7 +277,7 @@ try {
   }
 
   console.log(
-    `package check: runtime, types, declaration emit, source CLI, and DTO CLI passed with TypeScript ${typescriptVersions.join(' and ')}${output ? `; wrote ${output}` : ''}`
+    `package check: runtime, types, declaration emit, source CLI, and DTO CLI passed with TypeScript ${typescriptVersions.join(', ')}${output ? `; wrote ${output}` : ''}`
   )
 } finally {
   rmSync(temporaryRoot, { recursive: true, force: true })

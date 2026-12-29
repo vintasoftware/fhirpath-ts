@@ -24,6 +24,14 @@
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true,
+
+    // The compiler API of TypeScript 7, which the lockfile `typescript` does not
+    // have. For types only: `src/cli/installed-typescript.ts` imports these from
+    // the package that the consumer installed.
+    "paths": {
+      "typescript/ast": ["./node_modules/typescript-7-1/dist/ast/index.d.ts"],
+      "typescript/sync": ["./node_modules/typescript-7-1/dist/api/sync/api.d.ts"]
+    },
     "allowUnusedLabels": false,
     "allowUnreachableCode": false,
     "erasableSyntaxOnly": true,

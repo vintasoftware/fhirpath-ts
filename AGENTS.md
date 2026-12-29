@@ -26,10 +26,25 @@ There are two source walkers because their callers receive different ASTs:
 - `src/sites/index.ts` walks the TypeScript AST for the CLI, demo, and other
   source tools.
 
-`createSiteFinder(ts)` receives the TypeScript namespace from its caller. The
+`createSiteFinder(typescript)` receives TypeScript from its caller. The
 `fhirpath-ts/sites` entry point imports TypeScript types only. This keeps
 TypeScript out of runtime dependencies and lets Monaco use the compiler already
 inside its worker.
+
+TypeScript 7 has another compiler API, so two modules give the rest of the code
+one shape for both. Keep every version difference in them:
+
+- `src/sites/compiler.ts` gives the walker syntax and types. The walker is
+  written against the types of TypeScript 5, so there is one walker for both.
+- `src/cli/installed-typescript.ts` loads the project's `typescript` for the CLI,
+  `ts-loader.mjs`, and the build plugin's worker. It tells the versions apart by
+  what they export.
+
+Types that `fhirpath-ts/sites` publishes go in `src/sites/typescript-api.ts` and
+name no type of `typescript`: `TS.Program` is an error in a declaration that
+TypeScript 7 reads without `skipLibCheck`. The `typescript-7` project of
+`vitest.config.ts` runs the tests that read source again on TypeScript 7; add a
+test file that reads source to its `include`.
 
 Do not add a third walker unless a real consumer cannot supply either supported
 AST.

@@ -153,9 +153,10 @@ The same command then installs the tarball into a temporary consumer, links the
 lockfile-installed optional peers, imports every public entry point, emits
 declarations for a library that exports engines and DTOs, type-checks the entry
 points and those declarations without `skipLibCheck`, and runs the installed
-`fhirpath-check` binary through both source-only and loaded-DTO checks. It runs that consumer twice:
-once with the lockfile `typescript`, and once with the `typescript` peer range's
-floor linked in its place (see [Dependencies](#dependencies)). This covers
+`fhirpath-check` binary through both source-only and loaded-DTO checks. It runs
+that consumer four times: with the lockfile `typescript`, with the `typescript`
+peer range's floor linked in its place, and with TypeScript 6.0 and 7.1 (see
+[Dependencies](#dependencies)). This covers
 emitted imports, `bin`, `dist/cli/ts-loader.mjs`, and peer resolution rather
 than testing the source tree twice.
 
@@ -216,17 +217,19 @@ globs, so adding a module under `src/functions/` needs no change here.
 
 The package has **no runtime dependencies**. It has two optional peers:
 
-- **`typescript`** (`>=5.4.0 <7.0.0`) — needed only by `fhirpath-ts/sites` and
-  the `fhirpath-check` CLI, which read `.ts` source. The lower bound is also what
+- **`typescript`** (`>=5.4.0 <8.0.0`) — needed only by `fhirpath-ts/sites`, the
+  `fhirpath-check` CLI, and the `fhirpath-ts/vite` plugin, which read `.ts`
+  source. The lower bound is also what
   a consumer's compiler needs to check the published declarations: they use
   `NoInfer`, added in TypeScript 5.4. `pnpm check:package` type-checks the
   consumer fixtures and runs the CLI with the floor version, from the
   `typescript-5-4` devDependency alias, so moving the floor means moving the
-  alias; the check fails until they agree. The upper bound is real: the
-  native port's `typescript` entry point exports `version` and little else, so
-  `ts.ScriptTarget` and `ts.transpileModule` are absent and the CLI throws at
-  startup. Raise the bound only with the CLI actually exercised against that
-  version from an installed tarball.
+  alias; the check fails until they agree. TypeScript 7 has another compiler API,
+  stable from 7.1 on, which the `typescript-7-1` alias runs through the same
+  check. 7.0 is in the range for the projects that use only the types: there the
+  CLI and the plugin stop with an error that names the versions they can use.
+  Raise the upper bound only with the CLI actually exercised against that version
+  from an installed tarball.
 - **`eslint`** (`>=9.0.0`) — needed only by `fhirpath-ts/eslint`, whose
   declarations import `Rule` from it.
 
