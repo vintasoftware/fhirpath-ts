@@ -173,6 +173,7 @@ describe('equality (=, !=)', () => {
           { given: ['A', 'B'], _given: [null, null] },
           { given: ['A', 'B'], _given: [mode('x'), null] },
           { given: ['A', 'B'], _given: [null, mode('x')] },
+          { given: ['A', 'B'], _given: [null] },
         ],
       }
       const runNames = (expression: string) => evaluate(expression, names, options)
@@ -180,6 +181,10 @@ describe('equality (=, !=)', () => {
       expect(runNames('name[1] = name[2]')).toEqual([true])
       expect(runNames('name[0] = name[3]')).toEqual([false])
       expect(runNames('name[0] = name[4]')).toEqual([true])
+      // A sibling array may be shorter than the other: the entries it lacks hold no extension.
+      expect(runNames('name[0] = name[5]')).toEqual([false])
+      expect(runNames('name[5] = name[0]')).toEqual([false])
+      expect(runNames('name[1] = name[5]')).toEqual([true])
       expect(runNames('name.distinct().count()')).toEqual([3])
     })
 
@@ -345,6 +350,11 @@ describe('equality (=, !=)', () => {
           { x: undefined },
           { a: 1, b: 0, x: undefined },
           { _a: [null, { x: undefined }] },
+          { a: null },
+          { a: false },
+          { a: [] },
+          { a: [null] },
+          { a: [false] },
         ]
         for (const a of samples) {
           const keyA = jsonEqualityKey(a)
@@ -825,6 +835,8 @@ describe('date/time arithmetic', () => {
   it('out-of-range years are empty', () => {
     expect(evaluate('@9999 + 1 year')).toEqual([])
     expect(evaluate('@0001 - 1 year')).toEqual([])
+    // evaluate() leaves out an item without a value, so ask the expression too.
+    expect(evaluate('(@9999 + 1 year).exists()')).toEqual([false])
     // Past the JavaScript Date range, and past the number range.
     expect(evaluate('@2020-01-01 + 100000000 days')).toEqual([])
     expect(evaluate("@2020-01-01T00:00:00Z - 100000000 'd'")).toEqual([])
@@ -867,6 +879,11 @@ describe('membership and union', () => {
     // A FHIR string-like element equals a String of the same value.
     const patient = { resourceType: 'Patient', id: 'p1', gender: 'male' }
     expect(evaluate("(id | 'p1' | gender | 'male').count()", patient, { model: r4Model })).toEqual([2])
+  })
+
+  it('keeps a time and a dateTime with the same clock time apart', () => {
+    // A time is ordered on 1970-01-01, so only its kind tells it from this dateTime.
+    expect(evaluate('(@T10:30 | @1970-01-01T10:30).count()')).toEqual([2])
   })
 
   it('keeps apart the items `=` tells apart when a string element holds an object', () => {
@@ -1347,6 +1364,9 @@ describe('a dateTime with a timezone against one without', () => {
     ['@2024-04-30T09:59:59Z < @2024-05-01T00:00:00', [true]],
     ['@2024-05-01T10:00:00Z = @2024-05-01T10:00:00', []],
     ['@2024-05-01T10:00:00Z ~ @2024-05-01T10:00:00', [false]],
+    // The hour is the least precise value that can have a timezone.
+    ['@2024-05-01T10+00:00 = @2024-05-01T10', []],
+    ['(@2024-05-01T10+00:00 | @2024-05-01T10).count()', [2]],
   ])('%s -> %j', (expression, expected) => {
     expect(evaluate(expression)).toEqual(expected)
   })

@@ -406,6 +406,8 @@ describe('UCUM special units', () => {
       "1 'Cel{body}' + 2 'Cel{body}'",
     ]) {
       expect(evaluate(expression), expression).toEqual([])
+      // evaluate() leaves out an item without a value, so ask the expression too.
+      expect(evaluate(`(${expression}).exists()`), expression).toEqual([false])
     }
     expect(evaluate("1 'K' + 1 'K'")).toEqual([{ value: 2, unit: 'K' }])
   })
