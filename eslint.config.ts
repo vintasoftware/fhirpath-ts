@@ -22,6 +22,8 @@ export default tseslint.config(
       '**/dist/**',
       '**/build/**',
       '**/coverage/**',
+      'reports/**',
+      '.stryker-tmp/**',
       'src/r4/generated/**',
       'demo/src/monaco/**',
       'test-data/**',

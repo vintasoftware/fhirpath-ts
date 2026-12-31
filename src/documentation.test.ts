@@ -189,6 +189,7 @@ const documentation: readonly DocumentExpectation[] = [
   { path: 'docs/precompiled-dtos.md', fences: [valid(), valid(), valid()] },
   { path: 'docs/conformance.md', fences: [] },
   { path: 'docs/engine-comparison.md', fences: [] },
+  { path: 'docs/mutation-testing.md', fences: [] },
   { path: 'demo/README.md', fences: [valid('Patient.name.given')] },
 ]
 

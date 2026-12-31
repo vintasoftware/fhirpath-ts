@@ -1,0 +1,70 @@
+# Mutation testing of one twelfth of the runtime each month (report-only): it
+# opens an issue that lists the changes to the source no test noticed. It runs no
+# pull request check. docs/mutation-testing.md says how to work through the issue.
+name: Mutation sweep
+
+on:
+  schedule:
+    # The first day of each month, 05:00 UTC.
+    - cron: '0 5 1 * *'
+  workflow_dispatch:
+    inputs:
+      month:
+        description: The part to run, 1 to 12. Empty runs the part of the current month.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-sweep
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Mutate this month's part of the runtime
+        env:
+          MONTH: ${{ inputs.month }}
+        run: node scripts/mutate.ts sweep ${MONTH:+"$MONTH"}
+
+      - name: Upload the full report
+        id: report
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report
+          path: reports/mutation/
+          retention-days: 90
+
+      - name: Open an issue with the survivors
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT_URL: ${{ steps.report.outputs.artifact-url }}
+        run: |
+          {
+            echo "Work through this list as [docs/mutation-testing.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/mutation-testing.md) says."
+            echo "The run was on $GITHUB_SHA. The [full report]($REPORT_URL) shows each change in its source, for 90 days."
+            echo
+            # An issue body holds 65,536 characters.
+            head -c 60000 reports/mutation/survivors.md
+          } > issue.md
+          gh label create mutation-testing --color 5319e7 \
+            --description "Changes to the source that no test noticed" --force
+          gh issue create --title "Mutation sweep $(date -u +%Y-%m)" --label mutation-testing --body-file issue.md
