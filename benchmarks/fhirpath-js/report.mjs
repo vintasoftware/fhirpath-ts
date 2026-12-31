@@ -14,6 +14,8 @@ import path from 'node:path'
 const [root] = process.argv.slice(2)
 const worst = Number(process.argv.find(arg => arg.startsWith('--worst='))?.slice(8) ?? '25')
 const SLOWER = 0.95
+/** How many changed answers are named. */
+const LISTED = 20
 
 const json = file => JSON.parse(readFileSync(file, 'utf8'))
 const median = list => {
@@ -93,7 +95,8 @@ if (cases.length > 0) {
     )
   )
   console.log(`Cases where this branch answers differently from the base build: ${changed.length}\n`)
-  for (const { info } of changed.slice(0, 20)) console.log(`- ${info.suite}/${info.name}: ${code(info.expr)}`)
+  for (const { info } of changed.slice(0, LISTED)) console.log(`- ${info.suite}/${info.name}: ${code(info.expr)}`)
+  if (changed.length > LISTED) console.log(`- and ${changed.length - LISTED} more`)
 
   for (const [metric, title] of Object.entries(METRICS)) {
     console.log(`\n### ${title}\n`)
@@ -176,9 +179,7 @@ if (usecases.length > 0) {
   for (const entry of usecases) {
     const each = entry.runners.map(({ js, head }) => js.ns / head.ns)
     const answer = ({ result, size }) => `${result}#${size}`
-    const same = entry.runners.every(
-      ({ js, base, head }) => answer(js) === answer(head) && answer(base) === answer(head)
-    )
+    const same = entry.runners.every(({ js, head }) => answer(js) === answer(head))
     row([
       entry.info.name,
       ...['js', 'base', 'head'].map(engine => time(typical(entry, 'ns', engine))),

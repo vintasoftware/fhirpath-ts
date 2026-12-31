@@ -3,9 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { evaluate } from '../../api/evaluate.ts'
 import { FhirPathRuntimeError, FhirPathTypeError } from '../../errors.ts'
 import { r4, r4Model } from '../../r4/index.ts'
+import { indexesHolding, UNRELATED } from '../../testing/equality-index.ts'
 import { Decimal } from '../../values/decimal.ts'
 import { jsonEquals, JsonKeys } from '../../values/json-equality.ts'
-import { EqualityIndex, itemEquals } from './equality.ts'
+import { itemEquals } from './equality.ts'
 
 /** `{}` for empty, `true`/`false` for booleans — mirrors the spec's truth tables. */
 function triLiteral(value: boolean | undefined): string {
@@ -392,26 +393,35 @@ describe('equality (=, !=)', () => {
         expect(itemEquals(fhirMeters, fhirCentimeters)).toBe(true)
         expect(itemEquals(fhirCentimeters, untypedMeters)).toBe(false)
 
-        const qtyFirst = new EqualityIndex([fhirMeters])
-        expect(qtyFirst.has(untypedMeters)).toBe(true)
-        expect(qtyFirst.has(fhirCentimeters)).toBe(true)
-
-        const untypedFirst = new EqualityIndex([untypedMeters])
-        expect(untypedFirst.has(fhirMeters)).toBe(true)
-        expect(untypedFirst.has(fhirCentimeters)).toBe(false)
+        for (const qtyFirst of indexesHolding(fhirMeters)) {
+          expect(qtyFirst.has(untypedMeters)).toBe(true)
+          expect(qtyFirst.has(fhirCentimeters)).toBe(true)
+        }
+        for (const untypedFirst of indexesHolding(untypedMeters)) {
+          expect(untypedFirst.has(fhirMeters)).toBe(true)
+          expect(untypedFirst.has(fhirCentimeters)).toBe(false)
+        }
 
         // Non-plain object fallback and String-typed object fallback agree in both orders.
         const plainEmpty = { type: 'Object', value: {} }
         const dateObject = { type: 'Object', value: new Date(1) }
-        expect(new EqualityIndex([plainEmpty]).has(dateObject)).toBe(itemEquals(plainEmpty, dateObject))
-        expect(new EqualityIndex([dateObject]).has(plainEmpty)).toBe(itemEquals(dateObject, plainEmpty))
+        for (const index of indexesHolding(plainEmpty)) {
+          expect(index.has(dateObject)).toBe(itemEquals(plainEmpty, dateObject))
+        }
+        for (const index of indexesHolding(dateObject)) {
+          expect(index.has(plainEmpty)).toBe(itemEquals(dateObject, plainEmpty))
+        }
 
         const stringObjA = { type: 'System.String', value: { a: 1 } }
         const stringObjB = { type: 'System.String', value: { a: 1 } }
         const untypedObj = { type: 'Object', value: { a: 1 } }
-        expect(new EqualityIndex([stringObjA]).has(stringObjB)).toBe(false)
-        expect(new EqualityIndex([stringObjA]).has(untypedObj)).toBe(true)
-        expect(new EqualityIndex([untypedObj]).has(stringObjA)).toBe(true)
+        for (const index of indexesHolding(stringObjA)) {
+          expect(index.has(stringObjB)).toBe(false)
+          expect(index.has(untypedObj)).toBe(true)
+        }
+        for (const index of indexesHolding(untypedObj)) {
+          expect(index.has(stringObjA)).toBe(true)
+        }
       })
     })
   })
@@ -881,6 +891,10 @@ describe('membership and union', () => {
   it('keeps a time and a dateTime with the same clock time apart', () => {
     // A time is ordered on 1970-01-01, so only its kind tells it from this dateTime.
     expect(evaluate('(@T10:30 | @1970-01-01T10:30).count()')).toEqual([2])
+    const env = { unrelated: UNRELATED }
+    expect(evaluate('(%unrelated | @T10:30 | @1970-01-01T10:30).count()', undefined, { env })).toEqual([
+      UNRELATED.length + 2,
+    ])
   })
 
   it('keeps apart the items `=` tells apart when a string element holds an object', () => {
@@ -1327,8 +1341,13 @@ describe('duplicates among durations', () => {
     })
     expect(items).toHaveLength(amounts.length * 3)
     for (const a of items) {
+      const indexes = indexesHolding(a.item)
       for (const b of items) {
-        expect(new EqualityIndex([a.item]).has(b.item), `${a.label} and ${b.label}`).toBe(itemEquals(a.item, b.item))
+        const equal = itemEquals(a.item, b.item)
+        expect(
+          indexes.map(index => index.has(b.item)),
+          `${a.label} and ${b.label}`
+        ).toEqual(indexes.map(() => equal))
       }
     }
   })

@@ -70,13 +70,6 @@ function choiceKeys(info: ElementInfo, name: string): readonly ChoiceKey[] {
   return keys
 }
 
-/** The JSON keys that can hold an element, `_field` siblings included. */
-export function jsonKeysOf(info: ElementInfo | undefined, name: string): readonly string[] {
-  return info?.isChoice === true
-    ? choiceKeys(info, name).flatMap(({ key, sibling }) => [key, sibling])
-    : [name, siblingKey(name)]
-}
-
 /**
  * Read one element with model knowledge: choice elements resolve their suffixed
  * JSON key, primitives parse into System values (dates become Temporal, decimals
@@ -97,32 +90,137 @@ export function readModelProperty(model: ModelProvider, item: TypedValue, name: 
   if (typeof container !== 'object' || container === null || Array.isArray(container)) {
     return []
   }
-  const record = container as Record<string, unknown>
   if (info.isChoice) {
-    for (const { type: typeName, key, sibling: siblingName } of choiceKeys(info, name)) {
-      const raw = record[key]
-      if (raw !== undefined && raw !== null) {
-        return convertValues(raw, record[siblingName], typeName, item, name, key)
-      }
-      // A choice primitive may be present through its `_field` sibling alone,
-      // e.g. { _valueString: { extension: [...] } } with no valueString.
-      const sibling = record[siblingName]
-      if (sibling !== undefined && sibling !== null && isFhirPrimitiveType(typeName)) {
-        return convertValues(undefined, sibling, typeName, item, name, key)
+    for (const { type, key, sibling } of choiceKeys(info, name)) {
+      const items = readKey(item, name, type, key, sibling)
+      if (items !== undefined) {
+        return items
       }
     }
     return []
   }
-  const raw = record[name]
-  if (raw === undefined || raw === null) {
-    // A primitive may be present through its `_field` sibling alone.
-    const sibling = record[siblingKey(name)]
-    if (sibling !== undefined && sibling !== null && isFhirPrimitiveType(info.types[0] as string)) {
-      return convertValues(undefined, sibling, info.types[0] as string, item, name, name)
-    }
-    return []
+  return readKey(item, name, info.types[0] as string, name, siblingKey(name)) ?? []
+}
+
+/**
+ * The items of element `name` that an object holds under a JSON key and its
+ * `_field` sibling. Undefined when it holds none there. A primitive may be
+ * present through the sibling alone, as in `{ _valueString: { extension: [...] } }`.
+ */
+function readKey(item: TypedValue, name: string, type: string, key: string, sibling: string): TypedValue[] | undefined {
+  const record = item.value as Record<string, unknown>
+  const raw = record[key] ?? undefined
+  const metadata = record[sibling] ?? undefined
+  return raw === undefined && (metadata === undefined || !isFhirPrimitiveType(type))
+    ? undefined
+    : convertValues(raw, metadata, type, item, name, key)
+}
+
+/** One type of an element with the JSON keys it is written under, and its place among the children of its parent. */
+interface ElementKey extends ChoiceKey {
+  name: string
+  /** The place in the model's order: by element, then by the type of a choice. */
+  rank: number
+}
+
+/**
+ * The elements that each JSON key of a type can hold, with the element list
+ * they were built from. They belong to one model: a model spread from another
+ * returns the same lists and may give an element other types, so other keys.
+ */
+const elementKeysByModel = new WeakMap<
+  ModelProvider,
+  Map<string, { elements: readonly string[]; keys: ReadonlyMap<string, readonly ElementKey[]> }>
+>()
+
+function elementKeys(
+  model: ModelProvider,
+  type: string,
+  elements: readonly string[]
+): ReadonlyMap<string, readonly ElementKey[]> {
+  let byType = elementKeysByModel.get(model)
+  if (byType === undefined) {
+    byType = new Map()
+    elementKeysByModel.set(model, byType)
   }
-  return convertValues(raw, record[siblingKey(name)], info.types[0] as string, item, name, name)
+  const known = byType.get(type)
+  if (known?.elements === elements) {
+    return known.keys
+  }
+  const keys = new Map<string, ElementKey[]>()
+  let rank = 0
+  for (const name of elements) {
+    const info = model.getElement(type, name)
+    if (info === undefined) {
+      continue
+    }
+    const written = info.isChoice
+      ? choiceKeys(info, name)
+      : [{ type: info.types[0] as string, key: name, sibling: siblingKey(name) }]
+    for (const choice of written) {
+      const entry = { ...choice, name, rank: rank++ }
+      for (const key of [choice.key, choice.sibling]) {
+        const entries = keys.get(key)
+        if (entries === undefined) {
+          keys.set(key, [entry])
+        } else {
+          entries.push(entry)
+        }
+      }
+    }
+  }
+  byType.set(type, { elements, keys })
+  return keys
+}
+
+/**
+ * The children of an object in the model's order: the items `readModelProperty`
+ * gives for each of `elements`. A plain object names them by its own keys, which
+ * are few where a type may have dozens of elements and `Extension.value[x]`
+ * alone has 50 keys. Any other item is asked for every element: a class instance
+ * may have getters, and a primitive that holds an object has its `id` and
+ * `extension` in its `_field` sibling.
+ */
+export function readModelChildren(model: ModelProvider, item: TypedValue, elements: readonly string[]): TypedValue[] {
+  const children: TypedValue[] = []
+  const value = item.value as object
+  const prototype: unknown = Object.getPrototypeOf(value)
+  if (
+    item.primitiveElement !== undefined ||
+    !Object.isFrozen(elements) ||
+    (prototype !== Object.prototype && prototype !== null)
+  ) {
+    for (const element of elements) {
+      for (const child of readModelProperty(model, item, element) ?? []) {
+        children.push(child)
+      }
+    }
+    return children
+  }
+  const keys = elementKeys(model, item.type, elements)
+  // Kept in order by insertion: an object has few keys, and this runs for every object of a tree walk.
+  const present: ElementKey[] = []
+  for (const key of Object.getOwnPropertyNames(value)) {
+    for (const entry of keys.get(key) ?? []) {
+      let at = present.length
+      for (; at > 0 && (present[at - 1] as ElementKey).rank > entry.rank; at--) {
+        present[at] = present[at - 1] as ElementKey
+      }
+      present[at] = entry
+    }
+  }
+  let read: string | undefined
+  for (const { name, type, key, sibling } of present) {
+    // One type of a choice gives the element: the first that holds a value.
+    const items = name === read ? undefined : readKey(item, name, type, key, sibling)
+    if (items !== undefined) {
+      read = name
+      for (const child of items) {
+        children.push(child)
+      }
+    }
+  }
+  return children
 }
 
 /** `id` and `extension` on an already-navigated primitive come from its `_field` sibling. */

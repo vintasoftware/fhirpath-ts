@@ -4,6 +4,7 @@ import { evaluate } from '../api/evaluate.ts'
 import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import { r4Model } from '../r4/index.ts'
+import { UNRELATED } from '../testing/equality-index.ts'
 import type { TypedValue } from '../values/typed-value.ts'
 import { MAX_REPEAT_ITEMS } from './filtering.ts'
 
@@ -179,6 +180,8 @@ describe('filtering and projection', () => {
       "100 '%'",
       "1 '{tablet}'",
       "1 '[foo]'",
+      "1.0 '[foo]'",
+      "1 '[bar]'",
       "1 'cm'",
       "10 'mm'",
       "1 'g/m'",
@@ -203,10 +206,14 @@ describe('filtering and projection', () => {
     for (const a of values) {
       for (const b of values) {
         const equal = evaluate(`${a} = ${b}`)[0] === true
-        expect([`${a}, ${b}`, evaluate(`(${a}).combine(${b}).distinct().count()`)]).toEqual([
-          `${a}, ${b}`,
-          [equal ? 1 : 2],
-        ])
+        const pair = `(${a}).combine(${b})`
+        const kept = equal ? 1 : 2
+        expect([pair, evaluate(`${pair}.distinct().count()`)]).toEqual([pair, [kept]])
+        // Among more items, distinct() finds the pair by key.
+        const among = evaluate(`%unrelated.combine(${pair}).distinct().count()`, undefined, {
+          env: { unrelated: UNRELATED },
+        })
+        expect([pair, among]).toEqual([pair, [UNRELATED.length + kept]])
       }
     }
   })
@@ -339,6 +346,28 @@ describe('tree navigation', () => {
     expect(descendants).toContain('official')
     expect(descendants).toContain(true)
     expect(descendants.some(item => (item as { resourceType?: string }).resourceType === 'Patient')).toBe(false)
+  })
+
+  it('children() of a primitive whose JSON holds an object are its id and extensions', () => {
+    // Not valid FHIR, but input is not validated.
+    const malformed = { resourceType: 'Patient', gender: { a: 1 }, _gender: { id: 'g', extension: [{ url: 'u' }] } }
+    expect(evaluate('gender.children()', malformed, { model: r4Model })).toEqual([{ url: 'u' }, 'g'])
+  })
+
+  it('children() keep the order of the model, whatever the order of the JSON keys', () => {
+    const inOrder = { resourceType: 'Patient', active: true, birthDate: '1980-01-01', gender: 'other', id: 'p' }
+    const reversed = Object.fromEntries(Object.entries(inOrder).reverse())
+    expect(evaluate('children()', inOrder, { model: r4Model })).toEqual([true, '1980-01-01', 'other', 'p'])
+    expect(evaluate('children()', reversed, { model: r4Model })).toEqual([true, '1980-01-01', 'other', 'p'])
+  })
+
+  it('children() read one type of a choice element, the first that holds a value', () => {
+    const extension = { url: 'u', valueString: 's', valueBoolean: true, _valueBase64Binary: { id: 'b' } }
+    const input = { resourceType: 'Patient', extension: [extension] }
+    const children = (text: string): unknown[] => evaluate(text, input, { model: r4Model })
+    expect(children('extension.value.id')).toEqual(['b'])
+    expect(children('extension.children().id')).toEqual(['b'])
+    expect(children('extension.children().count()')).toEqual([2])
   })
 
   it('descendants() keeps every node, equal ones included', () => {

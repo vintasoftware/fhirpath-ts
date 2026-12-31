@@ -135,13 +135,14 @@ const COLUMNS = {
   vip: "extension('http://example.org/vip').value",
   active: 'active = true',
 }
-// Patient and datatype invariants of R4 that a server checks on each write.
+// Patient and datatype invariants of R4 that a server checks on each write. The patient has no narrative:
+// `hasValue()` is false for its `div` in fhirpath.js, whose `all()` would then stop there and do less work.
+const { text: _narrative, ...withoutNarrative } = onePatient
 const INVARIANTS = [
   'contained.contained.empty()',
   "contained.where((('#'+id in (%resource.descendants().reference | %resource.descendants().as(canonical) | %resource.descendants().as(uri) | %resource.descendants().as(url))) or descendants().where(reference = '#').exists() or descendants().where(as(canonical) = '#').exists() or descendants().where(as(canonical) = '#').exists()).not()).trace('unmatched', id).empty()",
   'contained.meta.versionId.empty() and contained.meta.lastUpdated.empty()',
   'contained.meta.security.empty()',
-  'text.`div`.exists()',
   'contact.all(name.exists() or telecom.exists() or address.exists() or organization.exists())',
   'telecom.all(value.empty() or system.exists())',
   'descendants().all(hasValue() or (children().count() > id.count()))',
@@ -168,7 +169,7 @@ const CASES = {
     kind: 'filter',
   },
   'project 1000 patients x 10 columns': { over: patients, columns: COLUMNS, kind: 'project' },
-  'check 8 invariants on a patient': { input: onePatient, exprs: INVARIANTS, kind: 'constraints' },
+  'check 7 invariants on a patient': { input: withoutNarrative, exprs: INVARIANTS, kind: 'constraints' },
   'bundle of 2000: select values by code': {
     input: bigBundle,
     expr: `Bundle.entry.resource.ofType(Observation).where(status = 'final' and code.coding.exists(system = '${LOINC}' and code = '8867-4')).value.ofType(Quantity).value`,

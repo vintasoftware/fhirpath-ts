@@ -14,8 +14,8 @@ branch. Runners differ in speed, so the report compares builds only within a
 runner and gives the median ratio of three runners. A branch without a change to
 `src` shows the noise of the measurement.
 
-The report also lists every corpus case where the branch gives another value,
-type, or error than the base.
+The report also counts the corpus cases where the branch gives another value,
+type, or error than the base, and names the first 20.
 
 ## On your machine
 
@@ -43,9 +43,11 @@ samples. `report.mjs` needs the directory layout that its header describes.
 | `fhirpathjs-benchmark` | the benchmark that fhirpath.js publishes with its source |
 | use cases | filters, projections, Bundles, questionnaire responses, and small expressions on synthetic resources |
 
-A case counts only when both libraries give the same answer. fhirpath.js runs
-with its default options, so it calculates with floating-point numbers;
-fhirpath-ts is always exact.
+A suite's case counts only when both libraries give the same answer. The use
+cases are all timed, and the last column of their table says whether the branch
+and fhirpath.js agree. fhirpath.js runs with its default options, so it
+calculates with floating-point numbers, and a sum of decimals differs in the last
+digits; fhirpath-ts is always exact.
 
 `evaluate(string)` favors fhirpath-ts by design: it caches parsed expressions,
 and fhirpath.js parses on each call. Compare compiled expressions to compare the

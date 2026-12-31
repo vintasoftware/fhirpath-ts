@@ -200,8 +200,10 @@ remain:
 calls it "a shorthand for `repeat(children())`", which keeps one of several
 equal items: 30 references to one patient anywhere in a Bundle would count as 1.
 The official suites pass with either reading, and HAPI, Firely, and fhirpath.js
-return every node. For the shorthand, write `repeat(children())`, or
-`descendants().distinct()`.
+return every node. For distinct nodes, write `descendants().distinct()`. The
+shorthand written out, `repeat(children())`, gives fewer: it never reads the
+children of a node that it drops, such as the `1000 'mg'` beside an equal
+`1 'g'`, and it fails after 10,000 items.
 
 `union()`, `|`, and `combine()` keep the order of their sources: the input's
 items, then the argument's. FHIRPath 3.0.0 gives `union()` no order, and

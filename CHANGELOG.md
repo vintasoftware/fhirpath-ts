@@ -24,7 +24,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   then stay the same.
 - Evaluation is faster: 1.5 times on average over the expressions of the test
   suites, and more for `children()`, `descendants()`, `repeat()`, `distinct()`
-  on objects and Quantities, unit conversion, and Integer arithmetic. `benchmarks/fhirpath-js` compares the speed with fhirpath.js.
+  on objects and Quantities, unit conversion, and Integer arithmetic. One case is
+  slower, by about half: removing duplicates among more than eight large objects
+  that differ only deep inside. `benchmarks/fhirpath-js` compares the speed with fhirpath.js.
 
 ### Fixed
 

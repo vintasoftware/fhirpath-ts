@@ -2,7 +2,10 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import { evaluate } from '../../api/evaluate.ts'
+import { indexesHolding, UNRELATED } from '../../testing/equality-index.ts'
 import { jsonEquals, jsonHash, JsonKeys } from '../../values/json-equality.ts'
+import { toTypedValue } from '../../values/typed-value.ts'
+import { itemEquals } from './equality.ts'
 
 /**
  * Laws for `=`, `~`, and the JSON equality under them. An equality that
@@ -100,6 +103,19 @@ describe('jsonEquals laws (values host code can build)', () => {
     )
   })
 
+  it('EqualityIndex finds a value exactly when it equals one, however it holds that one', () => {
+    fc.assert(
+      fc.property(hostValueArb, hostValueArb, (a, b) => {
+        const [held, sought] = [toTypedValue(a), toTypedValue(b)]
+        const indexes = indexesHolding(held)
+        expect(indexes.map(index => index.has(sought))).toEqual(indexes.map(() => itemEquals(held, sought)))
+        const spelled = toTypedValue(respelled(a))
+        expect(indexes.map(index => index.has(spelled))).toEqual(indexes.map(() => itemEquals(held, spelled)))
+      }),
+      MANY_PAIRS
+    )
+  })
+
   it('JsonKeys gives equal values one key, and unequal values two', () => {
     fc.assert(
       fc.property(hostValueArb, hostValueArb, (a, b) => {
@@ -146,7 +162,11 @@ function expectPairLaws(x: string, y: string, env: Env = {}): void {
     expect(equivalent, `(${x}) ~ (${y})`).toBe(true)
   }
   const union = `((${x}) | (${y})).count()`
-  expect(evaluate(union, {}, { env }), union).toEqual([equal === true ? 1 : 2])
+  const kept = equal === true ? 1 : 2
+  expect(evaluate(union, {}, { env }), union).toEqual([kept])
+  // Among more items, `|` finds them by key.
+  const among = `(%unrelated | (${x}) | (${y})).count()`
+  expect(evaluate(among, {}, { env: { ...env, unrelated: UNRELATED } }), among).toEqual([UNRELATED.length + kept])
 }
 
 /**
