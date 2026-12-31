@@ -115,7 +115,8 @@ function readPrimitives(
       out.push(value)
       continue
     }
-    // Only an element without a value, or one that repeats, needs its sibling.
+    // Only an element without a value, or one that repeats, needs its sibling. The
+    // lookup would slow every other read.
     let name = key
     let sibling = property(item, siblingKey(name))
     for (let index = 0; others !== undefined && isMissing(sibling) && index < others.length; index++) {
@@ -193,6 +194,11 @@ export class SystemQuantity {
 }
 
 /** An item as a row holds it; undefined for a primitive without a value. */
+/**
+ * One item of `plain`. Every column goes through here, so every bundle holds
+ * `Decimal`. Leaving it out where no column can hold one saves about 1 KiB, and
+ * needs a proof at every rule of the compiler.
+ */
 function plainItem(item: unknown): unknown {
   if (typeof item !== 'object') {
     return item

@@ -15,9 +15,9 @@ import { FhirPathEngine } from './engine.ts'
 
 /*
  * Which names a DTO column may read, by the kind of name and by the route the
- * column runs on. KINDS holds the documented rule for each pair (AGENTS.md
- * "DTO function dispatch", docs/api.md "DTO environment and variables"), and
- * every cell compares it with the evaluation and with the checkers.
+ * column runs on. KINDS holds the documented rule for each pair (docs/api.md
+ * "DTO environment and variables"), and every cell compares it with the
+ * evaluation and with the checkers.
  */
 
 const observation: Observation = { resourceType: 'Observation', status: 'final', code: { text: 'Weight' } }

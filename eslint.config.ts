@@ -6,6 +6,14 @@ import tseslint from 'typescript-eslint'
 
 import fhirpath from './src/eslint/index.ts'
 
+/** A package that code may import types from, and nothing else. */
+const PACKAGES = { regex: '^(?!\\.|node:)', allowTypeImports: true }
+const NO_DEPENDENCIES = {
+  ...PACKAGES,
+  message:
+    'The library has no runtime dependencies, so import only types from a package. A caller passes in what it needs, as `createSiteFinder(typescript)` does, and the CLI loads the TypeScript of the project in src/cli/installed-typescript.ts.',
+}
+
 /**
  * Flat ESLint config. This repo dogfoods its own `fhirpath/no-invalid-expressions`
  * rule — the spec §11 analyzer runs as a real lint rule over the library source,
@@ -67,6 +75,56 @@ export default tseslint.config(
     ignores: ['**/*.test.ts'],
     plugins: { fhirpath },
     rules: { 'fhirpath/no-invalid-expressions': ['error', { localImports: true }] },
+  },
+  // The library's own rules. Each message says what to write instead.
+  {
+    files: ['src/**/*.ts'],
+    ignores: ['**/*.test.ts', 'src/testing/**'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': ['error', { patterns: [NO_DEPENDENCIES] }],
+      'no-restricted-syntax': [
+        'error',
+        {
+          // `holder[key]` as the argument, also under `as number` or `!`.
+          selector:
+            "CallExpression:matches([callee.name='toTypedValue'], [callee.property.name='fromNumber']) > :matches([computed=true], [expression.computed=true]).arguments",
+          message:
+            'Read a JSON value with toTypedChild(holder, key) or jsonValue(holder, key). The number alone cannot find the text that parseFhirJson() kept for it, so 1.50 would read as 1.5.',
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/cli/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            NO_DEPENDENCIES,
+            {
+              group: ['**/eslint/**'],
+              message:
+                'Share code through src/analyzer/expression-policy.ts. The CLI runs in projects without ESLint and keeps warning severities, which the ESLint rule drops.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['scripts/check-upstream-drift.ts', 'scripts/test-corpus-utils.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { ...PACKAGES, message: 'Use Node built-ins: the drift-watch workflow runs this without `pnpm install`.' },
+          ],
+        },
+      ],
+    },
   },
   // CLIs, codegen scripts and benchmarks report through the console.
   {

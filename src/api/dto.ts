@@ -115,7 +115,11 @@ export type DtoColumnOptions =
 /** The column options of a view: every projection option, or a required column. */
 export type ViewColumnOptions = ColumnOptions | RequiredColumnOptions
 
-/** Data a DTO reads in addition to the projected resource. */
+/**
+ * Data a DTO reads in addition to the projected resource. These are options and
+ * not class members, because `this.column()` is typed by the base class that the
+ * engine returns, which sees only the options.
+ */
 export interface DtoOptions {
   /**
    * Values owned by the DTO, with keys written with or without `%`. They apply
@@ -136,9 +140,10 @@ export interface DtoOptions {
  * this class inherits. Its root is this root or one of its model base types
  * (`Resource`, `DomainResource`, or the same type), and it was defined on this
  * engine or one this engine derives from. A DTO takes a DTO as base; a view
- * takes a DTO or a view. The class's own options win on a name clash, and a
- * redeclared column overrides. `base` lives outside `DtoOptions` so a function
- * forwarding `DtoOptions` to `defineView()` keeps a statically known base class.
+ * takes a DTO or a view. The class's own options cannot bind a name that the
+ * base binds, and a redeclared column overrides. `base` lives outside
+ * `DtoOptions` so a function forwarding `DtoOptions` to `defineView()` keeps a
+ * statically known base class.
  */
 export interface DtoBaseOptions extends DtoOptions {
   readonly base: DtoClass
@@ -152,9 +157,10 @@ declare const dtoTypes: unique symbol
 
 /**
  * The base class's own context (its env, vars, caller environment, and row
- * variables), read from the type-only static the engine's base carries. The
- * engine context is not part of it: the subclass merges its own engine's once,
- * and that engine is the base's or derives from it.
+ * variables), read from the type-only static the engine's base carries. It is a
+ * static because a member of the instance would read as a row key. The engine
+ * context is not part of it: the subclass merges its own engine's once, and that
+ * engine is the base's or derives from it.
  */
 type BaseContext<Options> = Options extends {
   readonly base: { readonly [dtoTypes]: { readonly context: infer Context extends object } }
@@ -759,7 +765,9 @@ type FunctionsOption<Options> = Options extends { readonly functions?: infer Fun
 /**
  * The options type of the engine `register()` returns: the same options, with
  * each registered column added to `functions`. Keeping them there means a call
- * on an engine types exactly as a host function declared at construction.
+ * on an engine types exactly as a host function declared at construction. A second
+ * type parameter on the engine would cost every engine call, because TypeScript
+ * measures its variance.
  */
 export type RegisteredOptions<Options, Added extends readonly unknown[]> = {
   readonly [Key in keyof Options | 'functions']: Key extends 'functions'
@@ -894,8 +902,8 @@ function describeClass(value: unknown): string {
 
 /**
  * Checks and normalizes the options once, when the base is created. With a
- * `base`, its env, vars, and caller environment sit under this class's own, so
- * the subclass wins on a name clash, as its columns do.
+ * `base`, its env, vars, and caller environment are added to this class's own,
+ * which cannot bind the same names.
  */
 function baseDefinition(
   engine: FhirPathEngine,
@@ -957,6 +965,8 @@ function baseDefinition(
       `${call}: vars names '${overriding}', an environment variable of every row; the engine refuses a var that overrides one`
     )
   }
+  // The vars of a row bind in one order: the engine's, the call's, the DTO's. If a DTO var replaced an
+  // engine var, another engine var could read it before the vars it reads are bound.
   const engineVars = normalizeEnvKeys(engine.defaults.vars)
   const taken = [...Object.keys(normalizeEnvKeys({ ...ownEnv, ...vars })), ...callerEnvNames].find(name =>
     Object.hasOwn(engineVars, name)

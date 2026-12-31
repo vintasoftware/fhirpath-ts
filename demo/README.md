@@ -56,7 +56,7 @@ npm run preview
 
 The static output is written to `demo/dist`.
 
-## Browser check before a release
+## Browser check before a release or after a Monaco upgrade
 
 `npm test` compiles and runs the samples and checks the explorer's examples, and
 `npm run typecheck` checks the demo code. No test drives the page itself. Before a
@@ -71,8 +71,12 @@ npm run preview   # serves http://localhost:4173
 Check the explorer, then open every playground tab. No tab should show an error,
 and each runnable sample should run. After the Pages deployment, repeat the check
 against the live site. This catches problems that unit tests cannot reach, such
-as the worker start-up order described in
-[AGENTS.md](../AGENTS.md#monaco-worker-integration).
+as the worker start-up order that `src/playground/monaco.ts` describes.
+
+The playground relies on three details of Monaco that an upgrade can change: its
+TypeScript worker puts the compiler in `globalThis.ts`, Monaco ignores messages
+without `vsWorker` in both directions, and `MonacoEnvironment.getWorker` lets the
+page create the worker and keep its handle.
 
 A script needs these details:
 

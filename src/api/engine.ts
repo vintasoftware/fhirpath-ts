@@ -80,7 +80,8 @@ import { CompiledXFhirQuery } from './x-fhir-query.ts'
  * expression that starts at a resource type holds to that type, or an array,
  * evaluated as one collection. A Bundle is one resource, as in FHIRPath; the
  * per-resource methods (`filter`, `project`, `checkConstraints`) read its
- * entries instead.
+ * entries instead. The method alone decides, so that no expression is ambiguous
+ * between the two.
  */
 export type EngineInput<Expr extends string = string> = FhirpathInput<Expr> | readonly unknown[]
 
@@ -126,12 +127,20 @@ export type EngineRootResult<Expr extends string, Root extends string, Defaults,
  * What an engine call accepts for an expression with declared root `Root`: the
  * `RootedInput` that `engine.compile(expression, type)` accepts. Without a
  * declared root, the expression text decides.
+ *
+ * Methods take all of it in `NoInfer`. `NoInfer` on `Expr` alone is correct too,
+ * but costs about 4% of the API surface budget.
  */
 type EngineCallInput<Expr extends string, Root extends string> = Root extends 'opaque'
   ? EngineInput<Expr>
   : RootedInput<DeclaredInput<Root>>
 
-/** The input a declared root allows. */
+/**
+ * The input a declared root allows, computed from `Root`: inferring the
+ * expression's `TInput` keeps one candidate for a union of expressions. The
+ * `FhirTypeName` test stays inside `RootedInput`'s argument, because around it the
+ * test costs about 9k API surface instantiations.
+ */
 type DeclaredInput<Root extends string> = Root extends FhirTypeName ? DeclaredRootInput<Root> : never
 
 /**
@@ -366,6 +375,10 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
    * Returns a new engine with each DTO's columns added as FHIRPath functions.
    * This engine does not change. Each DTO must come from `defineDto()` on this
    * engine or one it derives from, and hold only columns and methods.
+   *
+   * The result is a new engine because TypeScript fixes a value's type where it
+   * is declared. No method derives an engine with another `env` or model, which
+   * the DTOs defined on this one were typed from.
    */
   register<const Added extends readonly RegisteredDtoClass[]>(
     ...dtos: Added
@@ -554,8 +567,8 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
    * parse cache. A second argument declares the type the expression runs
    * against, as for the package-root `compile()`: a relative expression infers
    * against it, the input must be that type or an array of it, and the static
-   * checkers and strict evaluation analyze the expression against it. It is not
-   * checked against the data.
+   * checkers and strict evaluation analyze the expression against it. Evaluation
+   * checks typed input against it, and takes JSON only under a resource root.
    */
   compile<const Expr extends string, const Root extends FhirTypeName>(
     expression: Expr,
@@ -564,7 +577,9 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
   compile<const Expr extends string>(expression: Expr): BoundExpression<Expr, Defaults>
   compile(expression: string, inputType?: FhirTypeName): BoundExpression<string, Defaults> {
     // One runtime BoundExpression serves both overloads. A rooted expression's
-    // types live in RootedBoundExpression, so the class holds it untyped.
+    // types live in RootedBoundExpression, so the class holds it untyped. The type
+    // arguments are explicit because inferring `Root` from a wide `FhirTypeName`
+    // doubles the check time, which the instantiation count does not show.
     const compiled = new CompiledExpression<string, unknown, InferredExpressionResult, string>(expression, inputType)
     return new BoundExpression(this, compiled as CompiledExpression<string>)
   }
@@ -646,6 +661,8 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
    * path never is; a DTO with one refuses it, and the caller reads the entries
    * with `ofType()` and narrows them.
    */
+  // Keep three overloads. With four, TypeScript explains only the last one, and the
+  // caller no longer sees why `BundleInput` refuses a Bundle.
   project<C extends DtoClass, const Input extends DtoProjectionInput<C>>(
     input: Input,
     dto: C,

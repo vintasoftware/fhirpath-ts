@@ -51,6 +51,9 @@ export function itemMatchesType(
  * `ofType` and `as` match the same way, and none of the three treats a FHIR
  * primitive as its System twin: a FHIR string is not a System.String, so
  * `Patient.name.given.as(System.String)` is empty (testTypeNames15).
+ *
+ * The evaluator, the precompiler, and the analyzer all ask this function, so their
+ * answers agree.
  */
 export function typeMatches(
   model: ModelProvider | undefined,

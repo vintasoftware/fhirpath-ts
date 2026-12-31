@@ -16,6 +16,8 @@ export default defineConfig({
       },
       // The tests that read TypeScript source again, on TypeScript 7: the alias
       // gives it to the test process, and NODE_OPTIONS to the processes it starts.
+      // Add a test that reads source through `src/cli/installed-typescript.ts`, or
+      // starts a process that does.
       {
         extends: true,
         resolve: { alias: [{ find: /^typescript(?=$|\/)/, replacement: 'typescript-7-1' }] },

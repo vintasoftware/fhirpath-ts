@@ -1946,6 +1946,18 @@ describe('analyzeDto', () => {
     expect(Row.from(patient, { strict: true }).gender).toBe('male')
   })
 
+  it('checks a called body on a Quantity as a Quantity where the column is rooted at Age', () => {
+    class AgeDto extends r4.defineDto('Age') {
+      shown = this.column('iif($this is Age, code, $this)')
+    }
+    class Row extends r4.register(AgeDto).defineView('Observation') {
+      unit = this.column('value.ofType(Quantity).shown().unit')
+    }
+    const observation = { resourceType: 'Observation', valueQuantity: { value: 5, unit: 'mg' } } as const
+    expect({ ...Row.from(observation, { strict: true }) }).toEqual({ unit: 'mg' })
+    expect(analyzeDto(Row)).toEqual([])
+  })
+
   it('strict evaluation reports a called body on its declared input, as analyzeDto does', () => {
     const engine = new FhirPathEngine({
       model: r4Model,

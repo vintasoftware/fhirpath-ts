@@ -16,6 +16,8 @@
  * each helper reads a value, and the compiler refuses (`Unsupported`) a value
  * whose static types (`analyzeAstStates`) do not prove that reading right. A
  * date or a Quantity still passes through every helper that does not read it.
+ * Do not guess a type or fall back at run time: a wrong column would show only in
+ * a production build.
  */
 import type { NodeStates } from '../analyzer/analyze.ts'
 import { typeSpecifierParts } from '../analyzer/type-guards.ts'
@@ -57,8 +59,9 @@ export interface Unit {
    * that: a column of a DTO rooted at `Element` is called on strings,
    * decimals, and Quantities. Every rule that reads what a value is in JSON
    * (its kind, whether it is a primitive, whether `ofType()` keeps it) reads
-   * these types. A type that comes from a declaration (an env name's, a column
-   * call's) holds only where `external` and `host` check it.
+   * these types. A rule that reads the static types alone says why a subtype
+   * cannot change its answer. A type that comes from a declaration (an env
+   * name's, a column call's) holds only where `external` and `host` check it.
    */
   possible: (types: readonly string[]) => readonly string[]
   states: Map<AstNode, NodeStates>
@@ -92,7 +95,11 @@ const READINGS: Readonly<Record<Reading, readonly Kind[]>> = {
   quantity: [...SCALARS, 'Quantity'],
 }
 
-/** The functions that compile, each to the helper of its name. */
+/**
+ * The functions that compile, each to the helper of its name. Add a new one to
+ * the corpus in `precompile.test.ts` too, and to `Writer.step` in
+ * `src/testing/precompile/expressions.ts`, which writes what the fuzz test runs.
+ */
 const FUNCTIONS: ReadonlyMap<string, FunctionRule> = new Map<string, FunctionRule>(
   Object.entries({
     ...SHARED_FUNCTIONS,

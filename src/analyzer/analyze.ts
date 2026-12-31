@@ -529,7 +529,8 @@ type NodeObserver = (node: AstNode, input: StaticState, result: StaticState) => 
 /**
  * `analyzeExpressionDetailed` for a parsed expression, plus the states of each
  * of its nodes. The column compiler reads them to choose typed code. A node the
- * analyzer reads more than once keeps the union of what it saw.
+ * analyzer reads more than once keeps the union of what it saw. A type that only
+ * the compiler needs still goes into the analyzer for every caller.
  */
 export function analyzeAstStates(
   ast: AstNode,

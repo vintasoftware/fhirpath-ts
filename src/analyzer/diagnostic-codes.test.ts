@@ -22,20 +22,26 @@ function outcome(expression: string, input: unknown): unknown {
 const codes = (expression: string, inputType = 'Patient') =>
   analyzeExpression(expression, { model: r4Model, inputType }).map(({ code }) => code)
 
+/** An expression for each code whose marked part throws or is empty whatever the data: here, with and without a name. */
+const DATA_INDEPENDENT = [
+  ['syntax', 'name.', 'Patient', [patient, named]],
+  ['unknown-element', 'name.famly', 'Patient', [patient, named]],
+  ['unknown-function', 'name.frist()', 'Patient', [patient, named]],
+  ['unknown-variable', '%nope', 'Patient', [patient, named]],
+  ['unknown-type', 'name.ofType(Foo)', 'Patient', [patient, named]],
+  ['wrong-arity', 'name.first(1)', 'Patient', [patient, named]],
+  ['variable-override', "name.defineVariable('context', 1)", 'Patient', [patient, named]],
+  ['variable-redefined', "name.defineVariable('a', 1).defineVariable('a', 2)", 'Patient', [patient, named]],
+  ['invalid-value', "Coding { code: 'a  b' }", 'Patient', [patient, named]],
+] as const
+
 describe('DATA_INDEPENDENT_ERROR_CODES', () => {
-  // Each expression's marked part throws or is empty whatever the data: here, with and without a name.
-  it.each([
-    ['syntax', 'name.', 'Patient', [patient, named]],
-    ['unknown-element', 'name.famly', 'Patient', [patient, named]],
-    ['unknown-function', 'name.frist()', 'Patient', [patient, named]],
-    ['unknown-variable', '%nope', 'Patient', [patient, named]],
-    ['unknown-type', 'name.ofType(Foo)', 'Patient', [patient, named]],
-    ['wrong-arity', 'name.first(1)', 'Patient', [patient, named]],
-    ['variable-override', "name.defineVariable('context', 1)", 'Patient', [patient, named]],
-    ['variable-redefined', "name.defineVariable('a', 1).defineVariable('a', 2)", 'Patient', [patient, named]],
-    ['invalid-value', "Coding { code: 'a  b' }", 'Patient', [patient, named]],
-  ] as const)('%s is wrong whatever the data: %s', (code, expression, inputType, inputs) => {
-    expect(DATA_INDEPENDENT_ERROR_CODES.has(code)).toBe(true)
+  it('has a case here for every code, because hosts refuse expressions on these codes alone', () => {
+    const tested = [...DATA_INDEPENDENT.map(([code]) => code), 'recursive-call']
+    expect(tested.sort()).toEqual([...DATA_INDEPENDENT_ERROR_CODES].sort())
+  })
+
+  it.each(DATA_INDEPENDENT)('%s is wrong whatever the data: %s', (code, expression, inputType, inputs) => {
     expect(codes(expression, inputType)).toEqual([code])
     for (const input of inputs) {
       expect([[], 'FhirPathSyntaxError', 'FhirPathTypeError', 'FhirPathRuntimeError']).toContainEqual(
@@ -46,7 +52,6 @@ describe('DATA_INDEPENDENT_ERROR_CODES', () => {
 
   it('recursive-call is wrong whatever the data', () => {
     const functions = { loop: { expression: 'name.loop()' } }
-    expect(DATA_INDEPENDENT_ERROR_CODES.has('recursive-call')).toBe(true)
     expect(analyzeExpression('loop()', { model: r4Model, inputType: 'Patient', functions })).toMatchObject([
       { code: 'recursive-call' },
     ])

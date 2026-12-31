@@ -1,7 +1,7 @@
 import { forEachCollecting, requestAsync } from '../engine/async.ts'
 import { ancestors, childValue, owningResource, rootResourceOf } from '../fhir/element-origin.ts'
 import { serverBase } from '../fhir/reference-resolver.ts'
-import { toTypedValue, type TypedValue } from '../values/typed-value.ts'
+import { toTypedChild, toTypedValue, type TypedValue } from '../values/typed-value.ts'
 import { registerFunction } from './registry.ts'
 
 /**
@@ -62,7 +62,7 @@ function resolveFragment(reference: string, item: TypedValue, root: TypedValue |
   const contained = record(scope.value)?.['contained']
   if (!Array.isArray(contained)) return undefined
   const index = contained.findIndex(value => record(value)?.['id'] === reference.slice(1))
-  return index === -1 ? undefined : childValue(toTypedValue(contained[index]), scope, 'contained', index)
+  return index === -1 ? undefined : childValue(toTypedChild(contained, index), scope, 'contained', index)
 }
 
 /**
