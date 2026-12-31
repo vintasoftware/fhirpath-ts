@@ -1,9 +1,10 @@
 import type { EvaluationContext } from '../engine/context.ts'
 import { typedItems } from '../engine/typed-items.ts'
 import { FhirPathTypeError } from '../errors.ts'
+import type { AstNode } from '../parser/ast.ts'
 import { wrapBoolean } from '../values/collection.ts'
 import { SYSTEM_INTEGER, SYSTEM_STRING, type TypedValue } from '../values/typed-value.ts'
-import { type FhirPathFunction, registerFunction } from './registry.ts'
+import { type FhirPathFunction, quotedLiteral, registerFunction } from './registry.ts'
 
 const str = (value: string): TypedValue[] => [{ type: SYSTEM_STRING, value }]
 
@@ -15,7 +16,7 @@ const int = (value: number): TypedValue[] => [{ type: SYSTEM_INTEGER, value }]
 function stringFunction(
   name: string,
   arity: { min: number; max: number },
-  body: (value: string, args: (string | undefined)[], context: EvaluationContext) => TypedValue[]
+  body: (value: string, args: (string | undefined)[], context: EvaluationContext, nodes: AstNode[]) => TypedValue[]
 ): void {
   const fn: FhirPathFunction = {
     minArity: arity.min,
@@ -28,7 +29,7 @@ function stringFunction(
       const argValues = args.map(arg =>
         typedItems.string(evaluateNode(arg, context, input), `${name}() expects a String argument`)
       )
-      return body(value, argValues, context)
+      return body(value, argValues, context, args)
     },
   }
   registerFunction(name, fn)
@@ -111,41 +112,46 @@ function compilePattern(
  * `^` and `$` match at line breaks. The analyzer reports a literal with the same
  * message the runtime throws.
  */
-export function invalidRegexFlagMessage(name: string, flags: string): string | undefined {
+export function invalidRegexFlagMessage(name: string, flags: string, node: AstNode | undefined): string | undefined {
   const invalid = [...flags].find(flag => flag !== 'i' && flag !== 'm')
   return invalid === undefined
     ? undefined
-    : `${name}() received an invalid regex flag '${invalid}'; the flags are 'i' and 'm'`
+    : `${name}() received an invalid regex flag${quotedLiteral(node, invalid)}; the flags are 'i' and 'm'`
 }
 
 /** `base` plus the flags argument. Single-line mode (`s`, so `.` matches line terminators) is always on. */
-function regexFlags(name: string, flags: string | undefined, base: string): string {
-  const message = flags === undefined ? undefined : invalidRegexFlagMessage(name, flags)
+function regexFlags(name: string, flags: string | undefined, base: string, node: AstNode | undefined): string {
+  const message = flags === undefined ? undefined : invalidRegexFlagMessage(name, flags, node)
   if (message !== undefined) {
     throw new FhirPathTypeError(message)
   }
   return base + [...new Set(flags)].join('')
 }
 
-stringFunction('matches', { min: 1, max: 2 }, (value, [pattern, flags], context) =>
+stringFunction('matches', { min: 1, max: 2 }, (value, [pattern, flags], context, nodes) =>
   pattern === undefined
     ? []
-    : wrapBoolean(compilePattern('matches', context, pattern, regexFlags('matches', flags, 's')).test(value))
+    : wrapBoolean(compilePattern('matches', context, pattern, regexFlags('matches', flags, 's', nodes[1])).test(value))
 )
 
-stringFunction('matchesFull', { min: 1, max: 2 }, (value, [pattern, flags], context) =>
+stringFunction('matchesFull', { min: 1, max: 2 }, (value, [pattern, flags], context, nodes) =>
   pattern === undefined
     ? []
     : wrapBoolean(
-        compilePattern('matchesFull', context, `^(?:${pattern})$`, regexFlags('matchesFull', flags, 's')).test(value)
+        compilePattern(
+          'matchesFull',
+          context,
+          `^(?:${pattern})$`,
+          regexFlags('matchesFull', flags, 's', nodes[1])
+        ).test(value)
       )
 )
 
-stringFunction('replaceMatches', { min: 2, max: 3 }, (value, [pattern, substitution, flags], context) => {
+stringFunction('replaceMatches', { min: 2, max: 3 }, (value, [pattern, substitution, flags], context, nodes) => {
   if (pattern === undefined || substitution === undefined) {
     return []
   }
-  const compiledFlags = regexFlags('replaceMatches', flags, 'gs')
+  const compiledFlags = regexFlags('replaceMatches', flags, 'gs', nodes[2])
   // An empty regex matches nothing meaningful; the input passes through unchanged.
   if (pattern === '') {
     return str(value)
@@ -384,19 +390,23 @@ const STRING_CONVERSIONS: ReadonlyMap<string, { argument: string; table: StringC
  * The error for a format or target `name` does not support, or undefined. The
  * analyzer reports a literal with the same message the runtime throws.
  */
-export function unsupportedConversionMessage(name: string, choice: string): string | undefined {
+export function unsupportedConversionMessage(
+  name: string,
+  choice: string,
+  node: AstNode | undefined
+): string | undefined {
   const conversion = STRING_CONVERSIONS.get(name)
   return conversion === undefined || Object.hasOwn(conversion.table, choice)
     ? undefined
-    : `${name}() does not support the ${conversion.argument} '${choice}'`
+    : `${name}() does not support the ${conversion.argument}${quotedLiteral(node)}`
 }
 
 for (const [name, { table }] of STRING_CONVERSIONS) {
-  stringFunction(name, { min: 1, max: 1 }, (value, [choice]) => {
+  stringFunction(name, { min: 1, max: 1 }, (value, [choice], _context, [node]) => {
     if (choice === undefined) {
       return []
     }
-    const message = unsupportedConversionMessage(name, choice)
+    const message = unsupportedConversionMessage(name, choice, node)
     if (message !== undefined) {
       throw new FhirPathTypeError(message)
     }

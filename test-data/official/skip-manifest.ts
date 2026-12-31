@@ -133,6 +133,21 @@ export const SKIP_MANIFEST: SkipEntry[] = [
   ...skipCases(
     BOTH_SUITES,
     [
+      ['testType', 'testType22'],
+      ['testTypeNames', 'testTypeNames35'],
+      ['testTypeNames', 'testTypeNames36'],
+      ['testTypeNames', 'testTypeNames79'],
+    ],
+    {
+      category: 'quirk',
+      runtimeOnly: true,
+      reason:
+        'suite expects false for a type name that does not exist; FHIRPath 3.0.0 ("is") says "If the identifier cannot be resolved to a valid type identifier, the evaluator will throw an error", and fhirpath.js throws too',
+    }
+  ),
+  ...skipCases(
+    BOTH_SUITES,
+    [
       ['LowBoundary', 'LowBoundaryDecimalExponent1'],
       ['LowBoundary', 'LowBoundaryDecimalExponent3'],
       ['LowBoundary', 'LowBoundaryDecimalExponent4'],

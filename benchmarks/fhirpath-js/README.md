@@ -9,8 +9,8 @@ expressions and data, and check that both give the same answer.
 and on manual dispatch. The report is in the run's summary. It never fails a
 build because of speed.
 
-Each runner times three builds in turns: fhirpath.js, `main` (the base), and the
-branch. Runners differ in speed, so the report compares builds only within a
+Each runner times three builds in turns: fhirpath.js, the commit of `main` that
+the branch starts from (the base), and the branch. Runners differ in speed, so the report compares builds only within a
 runner and gives the median ratio of three runners. A branch without a change to
 `src` shows the noise of the measurement.
 

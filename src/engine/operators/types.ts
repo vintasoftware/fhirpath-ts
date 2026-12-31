@@ -3,9 +3,7 @@ import { itemMatchesType, requireKnownType } from '../type-matching.ts'
 import type { TypeOperatorImpl } from './index.ts'
 
 export const typeOperator: TypeOperatorImpl = (context, operator, operand, type) => {
-  if (operator === 'as') {
-    requireKnownType(context, "Operator 'as'", type.parts)
-  }
+  requireKnownType(context, `Operator '${operator}'`, type.parts)
   const item = singleton(operand)
   if (item === undefined) {
     return []

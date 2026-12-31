@@ -10,6 +10,15 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ### Changed
 
+- **Breaking:** `is` and `is()` throw a `FhirPathRuntimeError` for a type name that
+  does not exist, such as `Patient is Foo` or `active is FHIR.Boolean`, as `as`,
+  `as()`, and `ofType()` do, also on an empty input. They answered `false`, which
+  hid a misspelled name, or `true` for a System value when only the case differed,
+  as in `'a' is STRING`. See
+  [Deviations from the specification](docs/conformance.md#deviations-from-the-specification).
+- **Breaking:** without a model, every type test throws for a `System` name that
+  does not exist, such as `1 is System.Banana` or `ofType(System.string)`. They
+  answered `false` or empty. No other name is refused without a model.
 - **Breaking:** `descendants()` returns every descendant node, as fhirpath.js,
   HAPI, and Firely do. It left out a node that was equal to one nearer to the
   input, so `descendants().ofType(Coding).code` could miss an answer that repeats
@@ -25,14 +34,32 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - Evaluation is faster: 1.5 times on average over the expressions of the test
   suites, and more for `children()`, `descendants()`, `repeat()`, `distinct()`
   on objects and Quantities, unit conversion, and Integer arithmetic. One case is
-  slower, by about half: removing duplicates among more than eight large objects
-  that differ only deep inside. `benchmarks/fhirpath-js` compares the speed with fhirpath.js.
+  slower, by up to 60%: removing duplicates among 9 to about 30 large objects
+  that differ only deep inside. `benchmarks/fhirpath-js` compares the speed with
+  fhirpath.js.
 
 ### Fixed
 
+- The static checkers and strict evaluation report `unknown-type` for a System
+  type name qualified with the model's namespace, such as `FHIR.Boolean` or
+  `FHIR.String`. They read it as the System type, while the engine throws.
+- `new FhirPathEngine()` copies its `varTypes`, as it copies its other defaults. A
+  change to that record after construction no longer changes what strict
+  evaluation reports.
 - Arithmetic on an `integer` element whose JSON holds a fraction, such as
   `"valueInteger": 1.5`, throws `FhirPathTypeError`. It threw a `SyntaxError`
   whose message repeated the value.
+
+### Security
+
+- Engine error messages no longer repeat an argument that an expression reads from
+  the data. `'x'.encode(Patient.name.family)` threw "encode() does not support the
+  format 'Doe'", and now throws "encode() does not support the format". A message
+  still quotes an argument that the expression writes as a literal, as in
+  `'x'.encode('rot13')`. This applies to `encode()`, `decode()`, `escape()`,
+  `unescape()`, `toDate()`, `toDateTime()`, `convertsToDate()`,
+  `convertsToDateTime()`, `duration()`, `difference()`, `conformsTo()`,
+  `defineVariable()`, `matches()`, `matchesFull()`, and `replaceMatches()`.
 
 ## 0.9.0 - 2026-12-29
 

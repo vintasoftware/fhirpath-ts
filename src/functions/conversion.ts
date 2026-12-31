@@ -53,7 +53,8 @@ function conversionPair(
     if (formatted === undefined || args.length === 0) {
       return convert(item)
     }
-    const format = valuedSingleton(evaluateNode(argAt(args, 0), context, input))
+    const formatNode = argAt(args, 0)
+    const format = valuedSingleton(evaluateNode(formatNode, context, input))
     if (format === undefined) {
       return convert(item)
     }
@@ -63,7 +64,8 @@ function conversionPair(
     if (systemTypeOf(item) !== SYSTEM_STRING) {
       return convert(item)
     }
-    const value = compileDateFormat(name, format.value as string, formatted.kind).read(item.value as string)
+    const dateFormat = compileDateFormat(name, format.value as string, formatted.kind, formatNode)
+    const value = dateFormat.read(item.value as string)
     return value === undefined ? undefined : { type: formatted.type, value }
   }
   const maxArity = formatted === undefined ? 0 : 1

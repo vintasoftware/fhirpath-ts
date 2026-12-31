@@ -27,10 +27,11 @@ rules in `eslint.config.ts` do.
 
 Hosts log engine error messages, so a message must not repeat a value read from the
 data. It may name types, functions, variables, elements, counts, expression text,
-and form identifiers such as a CodeSystem URL or a linkId. An argument can come
-from the data too, such as a format, a precision, or a variable name. A value that
-the caller needs goes on a non-enumerable property, as `ProjectionRowError.subject`
-does.
+and form identifiers such as a CodeSystem URL or a linkId. An argument may come from
+the data. A value that the caller needs goes on a non-enumerable property, as
+`ProjectionRowError.subject` does.
+`src/functions/error-messages.test.ts` checks the functions and the operators, and
+no other message.
 
 ## Choosing a behavior
 
@@ -59,14 +60,28 @@ failing case.
   with `tests: true`. A check of the source cannot tell what the bundler drops, and
   a build that loads the compiled modules runs them in Node, not in the browser.
 
+## Pull requests
+
+The description of every pull request starts with these two sections:
+
+- **Production code.** List each changed file that the package ships (`files` in
+  `package.json`), with what changes and what a user can notice. Write "None" when
+  only tests, documentation, or scripts change. The title of a pull request that
+  changes production code does not start with `test:` or `docs:`.
+- **Open questions.** List each behavior that a maintainer has to decide, because
+  the sources of [Choosing a behavior](#choosing-a-behavior) and this engine
+  disagree, or none of them settles it. Give the text of the specification, the
+  answer of fhirpath.js, and the answer of this engine. Write "None" when there is
+  none. To run fhirpath.js:
+
+  ```bash
+  pnpm exec fhirpath -m r4 -r '{"resourceType":"Patient"}' -e '$this is Patient'
+  ```
+
 ## Required checks
 
-Run the checks of [README.md](README.md#development) that match the change, and:
-
-- after a change to the engine, the analyzer, or the compiler, run
-  `pnpm mutate:changed` and handle each survivor as
-  [Mutation testing](docs/mutation-testing.md#handling-a-survivor) says;
-- after a change to `host()` in `src/precompile/dto.ts`, to which types a compiler
-  rule accepts, or to how `src/precompile` or `src/precompiled` reads a decimal or
-  a Quantity, run `src/precompile/differential-fuzz.test.ts` once with `RUNS` at
-  10,000.
+Run the checks of [README.md](README.md#development) that match the change. After a
+change to `host()` in `src/precompile/dto.ts`, to which types a compiler rule
+accepts, or to how `src/precompile` or `src/precompiled` reads a decimal or a
+Quantity, also run `src/precompile/differential-fuzz.test.ts` once with `RUNS` at
+10,000.

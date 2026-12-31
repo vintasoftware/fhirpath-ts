@@ -33,14 +33,14 @@ jobs:
       OUT: benchmarks/fhirpath-js/results/${{ matrix.part }}-${{ matrix.replica }}
     steps:
       - uses: actions/checkout@v7
-
-      - name: Check out main as the base
-        uses: actions/checkout@v7
         with:
-          ref: main
-          path: base
+          fetch-depth: 0
 
-      - uses: pnpm/action-setup@v6
+      # Not the tip of main, whose later changes the report would show as the branch's.
+      - name: Check out the commit of main that the branch starts from
+        run: git worktree add base "$(git merge-base origin/main HEAD)"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - uses: actions/setup-node@v7
         with:

@@ -148,27 +148,34 @@ function* focusTypes(input: TypedValue[]): Iterable<string> {
 }
 
 /**
- * Throws for a type name the model and the System namespace both lack, as
- * `ofType()`, `as()`, and the `as` operator do. Without a model there is no
- * authority on type names, so none is refused.
+ * Throws for a type name that does not exist. Every type test calls it before it
+ * reads the focus, so the name throws whatever the data: the `is` and `as`
+ * operators, `is()`, `as()`, and `ofType()`.
  */
 export function requireKnownType(context: EvaluationContext, subject: string, parts: string[]): void {
-  if (context.model && !isKnownTypeName(context, parts)) {
+  if (!isKnownTypeName(context.model, parts)) {
     throw new FhirPathRuntimeError(`${subject} received an unknown type name '${parts.join('.')}'`)
   }
 }
 
-/** True when a type name resolves in the model or the System namespace. */
-function isKnownTypeName(context: EvaluationContext, parts: string[]): boolean {
+/**
+ * True when a type name resolves in the model or the System namespace. Without a
+ * model there is no authority on the other names, so only a `System` name can be
+ * unknown. The analyzer reports `unknown-type` by it, so it refuses the names that
+ * throw here.
+ */
+export function isKnownTypeName(model: ModelProvider | undefined, parts: string[]): boolean {
+  if (parts.length === 2 && parts[0] === 'System') {
+    return SYSTEM_TYPE_LOCAL_NAMES.has(parts[1] as string)
+  }
+  if (model === undefined) {
+    return true
+  }
   if (parts.length === 2) {
-    return parts[0] === 'System'
-      ? SYSTEM_TYPE_LOCAL_NAMES.has(parts[1] as string)
-      : context.model !== undefined &&
-          parts[0] === context.model.namespace &&
-          context.model.resolveType(parts[1] as string) !== undefined
+    return parts[0] === model.namespace && model.resolveType(parts[1] as string) !== undefined
   }
   const name = parts[0] as string
-  if (context.model?.resolveType(name) !== undefined) {
+  if (model.resolveType(name) !== undefined) {
     return true
   }
   return SYSTEM_TYPE_LOCAL_NAMES.has(name)

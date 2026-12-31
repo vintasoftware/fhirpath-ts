@@ -21,7 +21,7 @@ import {
   selectorElement,
   valuePatternMessage,
 } from '../engine/instance-selector.ts'
-import { typeMatches } from '../engine/type-matching.ts'
+import { isKnownTypeName, typeMatches } from '../engine/type-matching.ts'
 import { FhirPathSyntaxError, type SourceSpan } from '../errors.ts'
 import { noOwningResource } from '../fhir/element-origin.ts'
 import { choiceElementOfKey } from '../fhir/fhir-json.ts'
@@ -1643,7 +1643,7 @@ class Analyzer {
       )
     }
     const flags = node.args[flagsIndex]
-    const message = flags?.kind === 'string' ? invalidRegexFlagMessage(node.name, flags.value) : undefined
+    const message = flags?.kind === 'string' ? invalidRegexFlagMessage(node.name, flags.value, flags) : undefined
     if (flags !== undefined && message !== undefined) {
       this.report('invalid-argument', message, flags.span)
     }
@@ -1673,7 +1673,7 @@ class Analyzer {
     }
     const precision = node.args[1]
     if (precision?.kind === 'string' && !allowed.precisions.includes(precision.value)) {
-      this.report('invalid-argument', intervalPrecisionMessage(node.name, precision.value, allowed), precision.span)
+      this.report('invalid-argument', intervalPrecisionMessage(node.name, precision, allowed), precision.span)
     }
   }
 
@@ -1729,7 +1729,8 @@ class Analyzer {
   /** A literal encode()/decode() format or escape()/unescape() target must be one the function supports. */
   private checkStringConversion(node: AstNode & { kind: 'call' }): void {
     const choice = node.args[0]
-    const message = choice?.kind === 'string' ? unsupportedConversionMessage(node.name, choice.value) : undefined
+    const message =
+      choice?.kind === 'string' ? unsupportedConversionMessage(node.name, choice.value, choice) : undefined
     if (choice !== undefined && message !== undefined) {
       this.report('invalid-argument', message, choice.span)
     }
@@ -1749,7 +1750,7 @@ class Analyzer {
       return
     }
     try {
-      compileDateFormat(node.name, format.value, kind)
+      compileDateFormat(node.name, format.value, kind, format)
     } catch (error) {
       this.report('invalid-argument', (error as Error).message, format.span)
     }
@@ -1914,19 +1915,17 @@ class Analyzer {
 
   /** The canonical form of a type name, or why it names no type. */
   private resolveTypeName(parts: string[]): { type?: string; problem?: string } {
-    if (parts.length === 2 && parts[0] === 'System') {
-      return SYSTEM_TYPE_LOCAL_NAMES.has(parts[1] as string)
-        ? { type: `System.${parts[1]}` }
-        : { problem: `Unknown type 'System.${parts[1]}'` }
+    const system = parts.length === 2 && parts[0] === 'System'
+    if (!isKnownTypeName(this.model, parts)) {
+      return parts.length === 1 || system || parts[0] === this.model?.namespace
+        ? { problem: `Unknown type '${parts.join('.')}'` }
+        : { problem: `Unknown namespace '${parts[0]}'` }
+    }
+    if (system) {
+      return { type: parts.join('.') }
     }
     const name = parts.length === 2 ? (parts[1] as string) : (parts[0] as string)
-    if (parts.length === 2 && this.model && parts[0] !== this.model.namespace) {
-      return { problem: `Unknown namespace '${parts[0]}'` }
-    }
     const resolved = this.model?.resolveType(name)
-    if (this.model && resolved === undefined && !SYSTEM_TYPE_LOCAL_NAMES.has(name)) {
-      return { problem: `Unknown type '${parts.join('.')}'` }
-    }
     return { type: resolved ?? (SYSTEM_TYPE_LOCAL_NAMES.has(name) ? `System.${name}` : name) }
   }
 

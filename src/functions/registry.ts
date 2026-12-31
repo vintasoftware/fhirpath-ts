@@ -39,6 +39,15 @@ export function argAt(args: AstNode[], index: number): AstNode {
 }
 
 /**
+ * ` 'text'` for an error message about a String argument that the expression
+ * writes as a literal, and nothing for any other argument. That one may come from
+ * the data, and hosts log messages. `part` is the part of the literal to name.
+ */
+export function quotedLiteral(node: AstNode | undefined, part?: string): string {
+  return node?.kind === 'string' ? ` '${part ?? node.value}'` : ''
+}
+
+/**
  * A Boolean argument such as `combine()`'s `preserveOrder`: one Boolean, or empty.
  * Another type is an error, since no implicit conversion gives a Boolean.
  */
