@@ -32,9 +32,20 @@ from the data too, such as a format, a precision, or a variable name. A value th
 the caller needs goes on a non-enumerable property, as `ProjectionRowError.subject`
 does.
 
-## Results that the specification fixes
+## Choosing a behavior
 
-When a change alters a result in `src/spec-examples.test.ts`, follow the text. Set
+1. Follow the [FHIRPath 3.0.0 text](https://hl7.org/fhirpath/STU3/en/index.html)
+   and the [FHIR R4 FHIRPath page](https://hl7.org/fhir/R4/fhirpath.html). To search
+   the 3.0.0 text, download its
+   [Markdown source](https://raw.githubusercontent.com/HL7/FHIRPath/STU3/input/pages/index.md).
+2. Where they are silent or contradict each other, run fhirpath.js and do what it
+   does.
+3. Differ from either one only when that gives a more correct answer, a better API,
+   or a measured speedup. Record the difference, its reason, and what fhirpath.js
+   does in `docs/conformance.md`.
+
+An upstream test that contradicts the text is skipped, with the section it
+contradicts. When a change alters a result in `src/spec-examples.test.ts`, set
 `engine` only with a `reason` that names an official suite case, or prose that
 contradicts the example. Do not change a Quantity or calendar rule to satisfy one
 failing case.
