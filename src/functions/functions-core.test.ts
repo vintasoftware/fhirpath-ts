@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { evaluate } from '../api/evaluate.ts'
 import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
+import type { ModelProvider } from '../model/provider.ts'
 import { r4Model } from '../r4/index.ts'
 import type { TypedValue } from '../values/typed-value.ts'
 import { MAX_REPEAT_ITEMS } from './filtering.ts'
@@ -342,6 +343,45 @@ describe('tree navigation', () => {
 
   it('name.children() flattens per item', () => {
     expect(evaluate('name.children().count()', patient)).toEqual([10])
+  })
+
+  it('children() reads the elements of the model it is given, also when models share their lists', () => {
+    const withInteger64: ModelProvider = {
+      ...r4Model,
+      getElement: (type, element) => {
+        const info = r4Model.getElement(type, element)
+        return info && type === 'FHIR.Extension' && element === 'value'
+          ? { ...info, types: [...info.types, 'integer64'] }
+          : info
+      },
+    }
+    const resource = {
+      resourceType: 'Patient',
+      extension: [{ url: 'http://example.org/size', valueInteger64: '5' }],
+    }
+    expect(evaluate('extension.children()', resource, { model: r4Model })).toEqual(['http://example.org/size'])
+    expect(evaluate('extension.children()', resource, { model: withInteger64 })).toEqual([
+      'http://example.org/size',
+      '5',
+    ])
+    expect(evaluate('extension.children()', resource, { model: r4Model })).toEqual(['http://example.org/size'])
+  })
+
+  it('children() reads each type of a model that returns one frozen list for several types', () => {
+    const elements = Object.freeze(['value'])
+    const types: Record<string, string[]> = { 'FHIR.Single': ['string'], 'FHIR.Choice': ['string', 'integer'] }
+    const model: ModelProvider = {
+      namespace: 'FHIR',
+      resolveType: name => (`FHIR.${name}` in types ? `FHIR.${name}` : undefined),
+      isSubtypeOf: (type, base) => type === base,
+      listElements: type => (type in types ? elements : undefined),
+      getElement: (type, element) => {
+        const names = element === 'value' ? types[type] : undefined
+        return names && { types: names, isCollection: false, isChoice: names.length > 1 }
+      },
+    }
+    expect(evaluate('children()', { resourceType: 'Single', value: 'a' }, { model })).toEqual(['a'])
+    expect(evaluate('children()', { resourceType: 'Choice', valueInteger: 1 }, { model })).toEqual([1])
   })
 })
 

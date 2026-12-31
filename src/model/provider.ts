@@ -40,6 +40,10 @@ export interface ModelProvider {
    * All element names of a type, own and inherited, in declaration order.
    * Undefined when the type is unknown to the model — navigation then falls back
    * to raw JSON reads instead of strict unknown-element errors.
+   *
+   * Freeze the list when it and the `getElement` answers for its names never
+   * change: `children()` and `descendants()` then look for the keys an object
+   * has instead of asking for every element.
    */
   listElements?(type: string): readonly string[] | undefined
   /**

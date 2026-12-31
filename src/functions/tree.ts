@@ -8,12 +8,24 @@ import { registerFunction } from './registry.ts'
 /** Where each JSON key of a type puts its element in `listElements` order: `valueString` and `_valueString` at `value`. */
 type KeyPositions = ReadonlyMap<string, readonly number[]>
 
-/** The key positions of each element list, kept for a frozen list: a model that freezes one returns it for its type every time. */
-const positionsByList = new WeakMap<readonly string[], KeyPositions>()
+/**
+ * The key positions of each type, with the element list they were built from.
+ * They belong to one model: a model spread from another returns the same lists
+ * and may give an element other types, so other keys.
+ */
+const positionsByModel = new WeakMap<
+  ModelProvider,
+  Map<string, { elements: readonly string[]; positions: KeyPositions }>
+>()
 
 function keyPositions(model: ModelProvider, type: string, elements: readonly string[]): KeyPositions {
-  let positions = positionsByList.get(elements)
-  if (positions === undefined) {
+  let byType = positionsByModel.get(model)
+  if (byType === undefined) {
+    byType = new Map()
+    positionsByModel.set(model, byType)
+  }
+  let known = byType.get(type)
+  if (known?.elements !== elements) {
     const built = new Map<string, number[]>()
     elements.forEach((element, position) => {
       for (const key of jsonKeysOf(model.getElement(type, element), element)) {
@@ -25,10 +37,10 @@ function keyPositions(model: ModelProvider, type: string, elements: readonly str
         }
       }
     })
-    positions = built
-    positionsByList.set(elements, positions)
+    known = { elements, positions: built }
+    byType.set(type, known)
   }
-  return positions
+  return known.positions
 }
 
 /**
