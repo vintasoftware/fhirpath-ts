@@ -601,7 +601,7 @@ export class ContextFactory implements HostTables {
   readonly #host: Record<string, HostFunction> | undefined
   readonly #buildEnv: () => NameTable<TypedValue[]>
   readonly #vars: PlannedVar[] | undefined
-  readonly #asyncOnly: AsyncOnlyOption | undefined
+  #asyncOnly: AsyncOnlyOption | undefined
   // Built on the first root and kept for the rest; a table that fails to build
   // is built again, so each root reports its error.
   #envTable: NameTable<TypedValue[]> | undefined
@@ -615,7 +615,14 @@ export class ContextFactory implements HostTables {
     this.#vars = options?.vars === undefined ? undefined : varPlanOf(options.vars)
     // The types keep these options to the async entry points; an untyped caller
     // that passes one to a sync evaluation would otherwise see it ignored.
-    this.#asyncOnly = ASYNC_ONLY_OPTIONS.find(key => (options as AsyncEvaluateOptions | undefined)?.[key] !== undefined)
+    if (options !== undefined) {
+      for (const key of ASYNC_ONLY_OPTIONS) {
+        if ((options as AsyncEvaluateOptions)[key] !== undefined) {
+          this.#asyncOnly = key
+          break
+        }
+      }
+    }
     this.#functionTable = this.#host && functionTables.get(this.#host)
   }
 

@@ -265,6 +265,16 @@ interface ResolvedUnit {
 /** An operator and its term. Brackets, braces, and parentheses may hold a `.` or `/` of their own. */
 const UNIT_TERM = /(^|[./])((?:\[[^[\]]*\]|\{[^{}]*\}|\([^()]*\)|[^./])*)/g
 
+const UNITY: CanonicalUnit = { factor: ONE, dimensions: {} }
+
+const PREFIX_FACTORS = Object.entries(PREFIXES).map(
+  ([prefix, factor]) => [prefix, decimalStringToRational(factor)] as const
+)
+
+/** Units already reduced. Units come from data and expressions, so a cap bounds how many are kept. */
+const canonicalUnits = new Map<string, CanonicalUnit>()
+const MAX_CACHED_UNITS = 1024
+
 /** Every unit symbol reduced to base dimensions, and whether it takes a prefix. */
 const UNITS = new Map<string, ResolvedUnit & { prefixable: boolean }>()
 for (const [key, atom] of Object.entries(ATOMS)) {
@@ -323,10 +333,10 @@ function resolveUnit(text: string): ResolvedUnit | undefined {
   if (direct) {
     return direct
   }
-  for (const [prefix, prefixFactor] of Object.entries(PREFIXES)) {
+  for (const [prefix, prefixFactor] of PREFIX_FACTORS) {
     const unit = text.startsWith(prefix) ? UNITS.get(text.slice(prefix.length)) : undefined
     if (unit?.prefixable) {
-      return { ...unit, factor: multiplyRational(unit.factor, decimalStringToRational(prefixFactor)) }
+      return { ...unit, factor: multiplyRational(unit.factor, prefixFactor) }
     }
   }
   return undefined
@@ -409,11 +419,23 @@ export function composeUnits(operator: '*' | '/', a: string, b: string): string 
  * alone and unprefixed — they stay opaque.
  */
 export function canonicalizeUnit(unit: string): CanonicalUnit | undefined {
-  // The unit of a plain number. Deduplication asks for it for every number, so
-  // it skips the parse.
+  // The unit of a plain number, which deduplication asks for with every number.
   if (unit === '1') {
-    return { factor: ONE, dimensions: {} }
+    return UNITY
   }
+  const known = canonicalUnits.get(unit)
+  if (known !== undefined) {
+    return known
+  }
+  const canonical = reduceUnit(unit)
+  // Never text from the data other than UCUM symbols: an unknown unit and an annotation may hold anything.
+  if (canonical !== undefined && !unit.includes('{') && canonicalUnits.size < MAX_CACHED_UNITS) {
+    canonicalUnits.set(unit, canonical)
+  }
+  return canonical
+}
+
+function reduceUnit(unit: string): CanonicalUnit | undefined {
   let factor = ONE
   let offset: Decimal | undefined
   const dimensions: Record<string, number> = {}
@@ -495,6 +517,9 @@ export function isSpecialUnit(unit: string): boolean {
 }
 
 export function sameDimensions(a: CanonicalUnit, b: CanonicalUnit): boolean {
+  if (a === b) {
+    return true
+  }
   const keysA = Object.keys(a.dimensions)
   const keysB = Object.keys(b.dimensions)
   return keysA.length === keysB.length && keysA.every(key => a.dimensions[key] === b.dimensions[key])

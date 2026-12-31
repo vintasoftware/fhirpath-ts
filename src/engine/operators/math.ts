@@ -3,11 +3,13 @@ import type { UnaryOperator } from '../../parser/ast.ts'
 import { valuedSingleton } from '../../values/collection.ts'
 import { Temporal } from '../../values/datetime.ts'
 import type { Decimal } from '../../values/decimal.ts'
-import { asNumeric, numericResult, widerKind } from '../../values/numeric.ts'
+import { asNumeric, integerPair, numericResult, widerKind } from '../../values/numeric.ts'
 import { addQuantities, coerceQuantity, promoteQuantity, withCalendarWord } from '../../values/quantity.ts'
 import { addDuration } from '../../values/temporal-arithmetic.ts'
 import {
+  isInteger32,
   type QuantityValue,
+  SYSTEM_INTEGER,
   SYSTEM_QUANTITY,
   SYSTEM_STRING,
   systemTypeOf,
@@ -17,6 +19,30 @@ import { canonicalizeUnit, composeUnits, isSpecialUnit, toBase } from '../../val
 import type { BinaryOperatorTable, UnaryOperatorImpl } from './index.ts'
 
 type ArithmeticOperator = '+' | '-' | '*' | '/' | 'div' | 'mod'
+
+/** An operator on two Integers, but `/`, which gives a Decimal. An overflow or a zero divisor is empty. */
+function integerArithmetic(operator: Exclude<ArithmeticOperator, '/'>, a: number, b: number): TypedValue[] {
+  let result: number
+  switch (operator) {
+    case '+':
+      result = a + b
+      break
+    case '-':
+      result = a - b
+      break
+    case '*':
+      result = a * b
+      break
+    case 'div':
+      result = Math.trunc(a / b)
+      break
+    default:
+      result = a % b
+      break
+  }
+  // Adding 0 turns the -0 of `0 * -1` into 0.
+  return isInteger32(result) ? [{ type: SYSTEM_INTEGER, value: result + 0 }] : []
+}
 
 function numericArithmetic(operator: ArithmeticOperator, a: TypedValue, b: TypedValue): TypedValue[] {
   const left = asNumeric(a) as NonNullable<ReturnType<typeof asNumeric>>
@@ -121,6 +147,10 @@ function arithmeticOperator(operator: ArithmeticOperator) {
     const b = valuedSingleton(rightInput)
     if (a === undefined || b === undefined) {
       return []
+    }
+    const integers = operator === '/' ? undefined : integerPair(a, b)
+    if (operator !== '/' && integers !== undefined) {
+      return integerArithmetic(operator, integers[0], integers[1])
     }
     if (systemTypeOf(a) === SYSTEM_STRING || systemTypeOf(b) === SYSTEM_STRING) {
       if (operator === '+' && systemTypeOf(a) === SYSTEM_STRING && systemTypeOf(b) === SYSTEM_STRING) {

@@ -70,6 +70,13 @@ function choiceKeys(info: ElementInfo, name: string): readonly ChoiceKey[] {
   return keys
 }
 
+/** The JSON keys that can hold an element, `_field` siblings included. */
+export function jsonKeysOf(info: ElementInfo | undefined, name: string): readonly string[] {
+  return info?.isChoice === true
+    ? choiceKeys(info, name).flatMap(({ key, sibling }) => [key, sibling])
+    : [name, siblingKey(name)]
+}
+
 /**
  * Read one element with model knowledge: choice elements resolve their suffixed
  * JSON key, primitives parse into System values (dates become Temporal, decimals

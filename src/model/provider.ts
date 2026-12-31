@@ -41,7 +41,7 @@ export interface ModelProvider {
    * Undefined when the type is unknown to the model — navigation then falls back
    * to raw JSON reads instead of strict unknown-element errors.
    */
-  listElements?(type: string): string[] | undefined
+  listElements?(type: string): readonly string[] | undefined
   /**
    * The regular expression a primitive type's value matches whole, as FHIR's
    * `regex` extension gives it, or undefined. Instance selectors check the

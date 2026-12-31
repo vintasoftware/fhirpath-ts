@@ -1,6 +1,6 @@
 import { FhirPathTypeError } from '../../errors.ts'
 import { Temporal } from '../../values/datetime.ts'
-import { asNumeric } from '../../values/numeric.ts'
+import { asNumeric, integerPair } from '../../values/numeric.ts'
 import { compareQuantities, quantityOperands } from '../../values/quantity.ts'
 import { compareTemporal } from '../../values/temporal-compare.ts'
 import { SYSTEM_STRING, systemTypeOf, type TypedValue } from '../../values/typed-value.ts'
@@ -13,6 +13,10 @@ export function compareValues(a: TypedValue, b: TypedValue): number | undefined 
   if (a.value === undefined || b.value === undefined) {
     // A primitive present only through its _field sibling has no value to order by.
     return undefined
+  }
+  const integers = integerPair(a, b)
+  if (integers) {
+    return Math.sign(integers[0] - integers[1])
   }
   const numericA = asNumeric(a)
   const numericB = asNumeric(b)

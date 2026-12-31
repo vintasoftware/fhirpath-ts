@@ -5,6 +5,16 @@
  * `+ - * / div mod`, comparison, or rounding, so `0.1 + 0.2 = 0.3` holds exactly.
  */
 export class Decimal {
+  /** The powers of ten that scales of real data need. */
+  static readonly #powers = Array.from({ length: 64 }, (_, exponent) => 10n ** BigInt(exponent))
+
+  /** The powers of ten that a double holds exactly. */
+  static readonly #doublePowers = Array.from({ length: 23 }, (_, exponent) => Number(`1e${exponent}`))
+
+  static #power(exponent: number): bigint {
+    return Decimal.#powers[exponent] ?? 10n ** BigInt(exponent)
+  }
+
   /** Scaled integer including the sign: `-1.25` is digits `-125n`, scale 2. */
   readonly digits: bigint
   /** Number of fraction digits; never negative. */
@@ -45,6 +55,9 @@ export class Decimal {
   }
 
   static fromNumber(value: number): Decimal | undefined {
+    if (Number.isSafeInteger(value)) {
+      return new Decimal(BigInt(value), 0)
+    }
     if (!Number.isFinite(value)) {
       return undefined
     }
@@ -76,14 +89,19 @@ export class Decimal {
     return this.digits < 0n ? this.negate() : this
   }
 
+  /** The digits of this value written with `scale` fraction digits, no fewer than it has. */
+  #digitsAt(scale: number): bigint {
+    return scale === this.scale ? this.digits : this.digits * Decimal.#power(scale - this.scale)
+  }
+
   add(other: Decimal): Decimal {
-    const [a, b, scale] = alignScales(this, other)
-    return new Decimal(a + b, scale)
+    const scale = Math.max(this.scale, other.scale)
+    return new Decimal(this.#digitsAt(scale) + other.#digitsAt(scale), scale)
   }
 
   subtract(other: Decimal): Decimal {
-    const [a, b, scale] = alignScales(this, other)
-    return new Decimal(a - b, scale)
+    const scale = Math.max(this.scale, other.scale)
+    return new Decimal(this.#digitsAt(scale) - other.#digitsAt(scale), scale)
   }
 
   multiply(other: Decimal): Decimal {
@@ -96,7 +114,7 @@ export class Decimal {
       return undefined
     }
     const targetScale = Math.max(this.scale, other.scale, 8) + 16
-    const numerator = this.digits * 10n ** BigInt(targetScale + other.scale - this.scale)
+    const numerator = this.digits * Decimal.#power(targetScale + other.scale - this.scale)
     return new Decimal(divideHalfAwayFromZero(numerator, other.digits), targetScale).trimTrailingZeros()
   }
 
@@ -105,8 +123,8 @@ export class Decimal {
     if (other.digits === 0n) {
       return undefined
     }
-    const [a, b] = alignScales(this, other)
-    return new Decimal(a / b, 0)
+    const scale = Math.max(this.scale, other.scale)
+    return new Decimal(this.#digitsAt(scale) / other.#digitsAt(scale), 0)
   }
 
   /** Remainder (`mod`) with the sign of the dividend; empty when dividing by zero. */
@@ -114,12 +132,14 @@ export class Decimal {
     if (other.digits === 0n) {
       return undefined
     }
-    const [a, b, scale] = alignScales(this, other)
-    return new Decimal(a % b, scale)
+    const scale = Math.max(this.scale, other.scale)
+    return new Decimal(this.#digitsAt(scale) % other.#digitsAt(scale), scale)
   }
 
   compare(other: Decimal): -1 | 0 | 1 {
-    const [a, b] = alignScales(this, other)
+    const scale = Math.max(this.scale, other.scale)
+    const a = this.#digitsAt(scale)
+    const b = other.#digitsAt(scale)
     if (a < b) {
       return -1
     }
@@ -199,13 +219,11 @@ export class Decimal {
   }
 
   toNumber(): number {
-    return Number(this.toString())
+    const digits = Number(this.digits)
+    const power = Decimal.#doublePowers[this.scale]
+    // Both operands are exact here, and IEEE division rounds the exact quotient, as reading the text does.
+    return power !== undefined && Number.isSafeInteger(digits) ? digits / power : Number(this.toString())
   }
-}
-
-function alignScales(a: Decimal, b: Decimal): [bigint, bigint, number] {
-  const scale = Math.max(a.scale, b.scale)
-  return [a.digits * 10n ** BigInt(scale - a.scale), b.digits * 10n ** BigInt(scale - b.scale), scale]
 }
 
 function divideHalfAwayFromZero(numerator: bigint, denominator: bigint): bigint {

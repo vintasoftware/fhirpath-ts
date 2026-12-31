@@ -8,6 +8,7 @@ import { Temporal } from '../values/datetime.ts'
 import { Decimal } from '../values/decimal.ts'
 import { integerLiteral } from '../values/numeric.ts'
 import {
+  type QuantityValue,
   SYSTEM_BOOLEAN,
   SYSTEM_DATE,
   SYSTEM_DATETIME,
@@ -26,6 +27,7 @@ import {
   bodyContext,
   type EvaluationContext,
   type HostFunction,
+  isRunning,
   resolveEnvironmentVariable,
   scopeFor,
 } from './context.ts'
@@ -58,23 +60,16 @@ function evaluateHostFunction(
     if (args.length > 0) {
       throw new FhirPathTypeError(`Function '${name}' expects ${describeArity(0, 0)}, got ${args.length} arguments`)
     }
-    if (context.activeExpressionFunctions.has(host.declaration)) {
+    if (isRunning(context, host.declaration)) {
       throw new FhirPathRuntimeError(
         `Expression-defined function '${name}' calls itself, directly or through another function`
       )
     }
-    context.activeExpressionFunctions.add(host.declaration)
-    try {
-      // The body sees the input as $this, its own environment and functions,
-      // and a variable scope of its own, so its defineVariable() bindings stay
-      // local to the body. A DTO column's scope starts empty (`ownVariables`).
-      const result = evaluateNode(host.ast, bodyContext(context, input, host), input)
-      // Inside the try, so a body that returns several items still removes its
-      // declaration from activeExpressionFunctions on the way out.
-      return host.criteria === true ? wrapBoolean(criteriaBoolean(result)) : result
-    } finally {
-      context.activeExpressionFunctions.delete(host.declaration)
-    }
+    // The body sees the input as $this, its own environment and functions,
+    // and a variable scope of its own, so its defineVariable() bindings stay
+    // local to the body. A DTO column's scope starts empty (`ownVariables`).
+    const result = evaluateNode(host.ast, bodyContext(context, input, host), input)
+    return host.criteria === true ? wrapBoolean(criteriaBoolean(result)) : result
   }
   const minArity = host.minArity ?? 0
   const maxArity = host.maxArity ?? Number.POSITIVE_INFINITY
@@ -97,19 +92,11 @@ export function evaluateNode(node: AstNode, context: EvaluationContext, input: T
     case 'string':
       return [{ type: SYSTEM_STRING, value: node.value }]
     case 'number':
-      return [
-        node.isLong === true
-          ? { type: SYSTEM_LONG, value: BigInt(node.text) }
-          : evaluateNumberLiteral(node.text, node.isDecimal),
-      ]
     case 'date':
-      return [{ type: SYSTEM_DATE, value: parseTemporalLiteral('date', node.text) }]
     case 'dateTime':
-      return [{ type: SYSTEM_DATETIME, value: parseTemporalLiteral('dateTime', node.text) }]
     case 'time':
-      return [{ type: SYSTEM_TIME, value: parseTemporalLiteral('time', node.text) }]
     case 'quantity':
-      return [evaluateQuantityLiteral(node.value, node.unit, node.unitKind)]
+      return [evaluateLiteral(node)]
     case 'identifier':
       return navigateIdentifier(context, node.name, input)
     case 'special':
@@ -153,6 +140,48 @@ export function evaluateNode(node: AstNode, context: EvaluationContext, input: T
       throw new FhirPathRuntimeError(`Unhandled node ${String(unreachable)}`)
     }
     /* v8 ignore stop */
+  }
+}
+
+type LiteralNode = Extract<AstNode, { kind: 'number' | 'date' | 'dateTime' | 'time' | 'quantity' }>
+
+/** The values of literals already read, by node: an expression evaluated many times parses each once. */
+const literals = new WeakMap<LiteralNode, TypedValue>()
+
+/**
+ * A literal as a new item, which `evaluateTyped()` may stamp and return. The
+ * value it holds is shared by the evaluations: a Decimal or a Temporal, frozen
+ * so that no host changes the expression, or a primitive. A Quantity is a plain
+ * object, so each item gets its own.
+ */
+function evaluateLiteral(node: LiteralNode): TypedValue {
+  let literal = literals.get(node)
+  if (literal === undefined) {
+    literal = parseLiteral(node)
+    const { value } = literal
+    Object.freeze(node.kind === 'quantity' ? (value as QuantityValue).value : value)
+    literals.set(node, literal)
+  }
+  return {
+    type: literal.type,
+    value: node.kind === 'quantity' ? { ...(literal.value as QuantityValue) } : literal.value,
+  }
+}
+
+function parseLiteral(node: LiteralNode): TypedValue {
+  switch (node.kind) {
+    case 'number':
+      return node.isLong === true
+        ? { type: SYSTEM_LONG, value: BigInt(node.text) }
+        : evaluateNumberLiteral(node.text, node.isDecimal)
+    case 'date':
+      return { type: SYSTEM_DATE, value: parseTemporalLiteral('date', node.text) }
+    case 'dateTime':
+      return { type: SYSTEM_DATETIME, value: parseTemporalLiteral('dateTime', node.text) }
+    case 'time':
+      return { type: SYSTEM_TIME, value: parseTemporalLiteral('time', node.text) }
+    case 'quantity':
+      return evaluateQuantityLiteral(node.value, node.unit, node.unitKind)
   }
 }
 
