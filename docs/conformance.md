@@ -374,9 +374,6 @@ column runs, and holds the runtime, strict evaluation, `analyzeDto`,
 `analyzeExpression`, and `fhirpath-check` to one rule per cell. It does not
 cover `%context`, `%resource`, and `%rootResource`.
 
-The generated expressions leave out what this engine and fhirpath.js are known to
-answer differently.
-
 ## Upstream changes
 
 `.github/workflows/drift-watch.yml` runs weekly (and on manual dispatch) with
