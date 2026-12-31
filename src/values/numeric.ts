@@ -1,3 +1,4 @@
+import { FhirPathTypeError } from '../errors.ts'
 import { Decimal } from './decimal.ts'
 import {
   isInteger32,
@@ -85,8 +86,12 @@ export function wrapNumeric(value: Decimal, kind: NumericKind): TypedValue | und
   if (kind === 'Decimal') {
     return { type: SYSTEM_DECIMAL, value }
   }
-  // A whole result, so trimming leaves no fraction digits.
-  const big = value.trimTrailingZeros().digits
+  const whole = value.trimTrailingZeros()
+  if (whole.scale !== 0) {
+    // Whole operands give whole results, so an operand was not one: data can hold `"valueInteger": 1.5`.
+    throw new FhirPathTypeError(`Expected a whole number in a value of type ${kind}`)
+  }
+  const big = whole.digits
   if (kind === 'Integer') {
     return big >= INTEGER_MIN && big <= INTEGER_MAX ? { type: SYSTEM_INTEGER, value: Number(big) } : undefined
   }

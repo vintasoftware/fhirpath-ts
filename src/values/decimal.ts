@@ -113,7 +113,13 @@ export class Decimal {
     if (other.digits === 0n) {
       return undefined
     }
-    const targetScale = Math.max(this.scale, other.scale, 8) + 16
+    const scale = Math.max(this.scale, other.scale)
+    const dividend = this.#digitsAt(scale)
+    const divisor = other.#digitsAt(scale)
+    if (dividend % divisor === 0n) {
+      return new Decimal(dividend / divisor, 0)
+    }
+    const targetScale = Math.max(scale, 8) + 16
     const numerator = this.digits * Decimal.#power(targetScale + other.scale - this.scale)
     return new Decimal(divideHalfAwayFromZero(numerator, other.digits), targetScale).trimTrailingZeros()
   }
@@ -195,6 +201,11 @@ export class Decimal {
   trimTrailingZeros(minScale = 0): Decimal {
     let digits = this.digits
     let scale = this.scale
+    // A quotient has 24 fraction digits, mostly zeros.
+    while (scale - 8 >= minScale && digits % 100_000_000n === 0n) {
+      digits /= 100_000_000n
+      scale -= 8
+    }
     while (scale > minScale && digits % 10n === 0n) {
       digits /= 10n
       scale -= 1

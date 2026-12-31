@@ -274,6 +274,8 @@ const PREFIX_FACTORS = Object.entries(PREFIXES).map(
 /** Units already reduced. Units come from data and expressions, so a cap bounds how many are kept. */
 const canonicalUnits = new Map<string, CanonicalUnit>()
 const MAX_CACHED_UNITS = 1024
+/** Longer than any real unit: the cap on entries alone would not bound the memory they hold. */
+const MAX_CACHED_UNIT_LENGTH = 64
 
 /** Every unit symbol reduced to base dimensions, and whether it takes a prefix. */
 const UNITS = new Map<string, ResolvedUnit & { prefixable: boolean }>()
@@ -352,7 +354,7 @@ function scaled(dimensions: Readonly<Record<string, number>>, exponent: number):
  * written after a symbol (`Cel{body}`, `mg{dose}`) is dropped.
  */
 function withoutAnnotations(unit: string): string {
-  return unit.replace(/(^|[./])\{[^{}]*\}/g, '$11').replace(/\{[^{}]*\}/g, '')
+  return unit.includes('{') ? unit.replace(/(^|[./])\{[^{}]*\}/g, '$11').replace(/\{[^{}]*\}/g, '') : unit
 }
 
 /** One term of a unit, and whether the operator before it multiplies (1) or divides (-1). */
@@ -429,7 +431,12 @@ export function canonicalizeUnit(unit: string): CanonicalUnit | undefined {
   }
   const canonical = reduceUnit(unit)
   // Never text from the data other than UCUM symbols: an unknown unit and an annotation may hold anything.
-  if (canonical !== undefined && !unit.includes('{') && canonicalUnits.size < MAX_CACHED_UNITS) {
+  if (
+    canonical !== undefined &&
+    unit.length <= MAX_CACHED_UNIT_LENGTH &&
+    !unit.includes('{') &&
+    canonicalUnits.size < MAX_CACHED_UNITS
+  ) {
     canonicalUnits.set(unit, canonical)
   }
   return canonical

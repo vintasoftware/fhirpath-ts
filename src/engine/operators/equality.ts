@@ -131,55 +131,85 @@ export class EqualityIndex {
 
   /** True when an item `=` to this one is present. */
   has(item: TypedValue): boolean {
-    const plain = this.plainValues(item)
-    if (plain !== undefined) {
-      return plain.has(String(item.value))
-    }
-    if (this.others !== undefined) {
-      return this.others.some(other => itemEquals(other, item))
-    }
-    if (valueKeys(item)?.some(key => this.keys?.has(key)) === true) {
-      return true
-    }
-    const hash = itemHash(item)
-    const bucket = hash === undefined ? undefined : this.buckets?.get(hash)
-    return Array.isArray(bucket) ? bucket.some(other => itemEquals(other, item)) : bucket?.has(item) === true
+    return this.holds(item, this.read(item))
   }
 
   /** Inserts the item unless an item `=` to it is present; true when inserted. */
   add(item: TypedValue): boolean {
-    if (this.has(item)) {
+    const reading = this.read(item)
+    if (this.holds(item, reading)) {
       return false
     }
-    this.insert(item)
+    this.store(item, reading)
     return true
+  }
+
+  /**
+   * Inserts the items that equal none of the items present before the call, and
+   * returns them. Two items of one call that equal each other are both kept.
+   */
+  addRound(items: readonly TypedValue[]): TypedValue[] {
+    const fresh: TypedValue[] = []
+    const readings: (Reading | undefined)[] = []
+    for (const item of items) {
+      const reading = this.read(item)
+      if (!this.holds(item, reading)) {
+        fresh.push(item)
+        readings.push(reading)
+      }
+    }
+    fresh.forEach((item, position) => this.store(item, readings[position]))
+    return fresh
   }
 
   /** Inserts the item without looking for an equal one. */
   insert(item: TypedValue): void {
+    this.store(item, this.read(item))
+  }
+
+  /** What a lookup by key needs of an item; undefined for a String or a Boolean, and while the items are few. */
+  private read(item: TypedValue): Reading | undefined {
+    return this.others !== undefined || this.plainValues(item) !== undefined ? undefined : readingOf(item)
+  }
+
+  private holds(item: TypedValue, reading: Reading | undefined): boolean {
+    const plain = this.plainValues(item)
+    if (plain !== undefined) {
+      return plain.has(String(item.value))
+    }
+    if (reading === undefined) {
+      return this.others?.some(other => itemEquals(other, item)) === true
+    }
+    const { keys, hash } = reading
+    if (keys?.some(key => this.keys?.has(key)) === true) {
+      return true
+    }
+    const bucket = hash === undefined ? undefined : this.buckets?.get(hash)
+    return Array.isArray(bucket) ? bucket.some(other => itemEquals(other, item)) : bucket?.has(item) === true
+  }
+
+  private store(item: TypedValue, reading: Reading | undefined): void {
     this.items.push(item)
     const plain = this.plainValues(item)
     if (plain !== undefined) {
       plain.add(String(item.value))
     } else if (this.others === undefined) {
-      this.index(item)
+      this.index(item, reading ?? readingOf(item))
     } else if (this.others.length < MAX_COMPARED_ITEMS) {
       this.others.push(item)
     } else {
       const { others } = this
       this.others = undefined
-      for (const other of others) {
-        this.index(other)
+      for (const other of [...others, item]) {
+        this.index(other, readingOf(other))
       }
-      this.index(item)
     }
   }
 
-  private index(item: TypedValue): void {
-    for (const key of valueKeys(item) ?? []) {
+  private index(item: TypedValue, { keys, hash }: Reading): void {
+    for (const key of keys ?? []) {
       ;(this.keys ??= new Set()).add(key)
     }
-    const hash = itemHash(item)
     if (hash === undefined) {
       return
     }
@@ -229,6 +259,16 @@ function valueKeys(item: TypedValue): readonly string[] | undefined {
   }
   const quantity = quantityOperand(item)
   return quantity && quantityEqualityKeys(quantity)
+}
+
+/** The keys and the hash that an `EqualityIndex` finds an item by. */
+interface Reading {
+  readonly keys: readonly string[] | undefined
+  readonly hash: number | undefined
+}
+
+function readingOf(item: TypedValue): Reading {
+  return { keys: valueKeys(item), hash: itemHash(item) }
 }
 
 /** The hash of the JSON that `itemEquals` compares: a complex item's value, or a valueless primitive's children. */

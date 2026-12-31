@@ -122,16 +122,13 @@ registerFunction('descendants', {
     // the batch semantics.
     const collected = new EqualityIndex()
     const seenValues = new Set<unknown>()
-    const isDuplicate = (item: TypedValue): boolean =>
-      (item.value !== undefined && seenValues.has(item.value)) || collected.has(item)
     let current = input.flatMap(item => childrenOf(item, context.model))
     while (current.length > 0) {
-      const fresh = current.filter(item => !isDuplicate(item))
+      const fresh = collected.addRound(current.filter(item => item.value === undefined || !seenValues.has(item.value)))
       for (const item of fresh) {
         if (item.value !== undefined) {
           seenValues.add(item.value)
         }
-        collected.insert(item)
       }
       current = fresh.flatMap(item => childrenOf(item, context.model))
     }
