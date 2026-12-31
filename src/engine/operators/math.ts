@@ -86,12 +86,12 @@ function quantityArithmetic(operator: ArithmeticOperator, left: QuantityValue, r
  * 1 year / 2 = 0.5 years). Everything else is undefined → empty.
  */
 function calendarMultiplicative(operator: '*' | '/', left: QuantityValue, right: QuantityValue): TypedValue[] {
-  if (operator === '/' && (!left.calendar || right.calendar)) {
+  if (operator === '/' && !left.calendar) {
     return []
   }
   const [calendar, scalar] = left.calendar ? [left, right] : [right, left]
   if (scalar.calendar) {
-    // year * year has no meaning.
+    // year * year and year / year have no meaning.
     return []
   }
   const factor = dimensionlessValue(scalar)
@@ -141,7 +141,7 @@ function arithmeticOperator(operator: ArithmeticOperator) {
     if (coerceQuantity(a) || coerceQuantity(b)) {
       const left = promoteQuantity(a)
       const right = promoteQuantity(b)
-      if (left && right && operator !== 'div' && operator !== 'mod') {
+      if (left && right) {
         return quantityArithmetic(operator, left, right)
       }
       throw new FhirPathTypeError(`Operator '${operator}' is not defined for these quantity operands`)

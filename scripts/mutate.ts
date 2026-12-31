@@ -3,9 +3,8 @@
  * test noticed. See docs/mutation-testing.md.
  *
  * Usage:
- *   node scripts/mutate.ts changed [base]   the lines changed since `base` (origin/main)
- *   node scripts/mutate.ts sweep [month]    one twelfth of the runtime, by month (1 to 12)
- *   node scripts/mutate.ts files <path...>  whole files, or ranges such as src/values/ucum.ts:10-40
+ *   node scripts/mutate.ts changed [base]   the lines changed since `base`, a tag or a branch (origin/main)
+ *   node scripts/mutate.ts files <path...>  whole files, or lines such as src/values/ucum.ts:10-40 or :12
  *
  * It exits with an error when Stryker cannot run, never because of a survivor.
  */
@@ -16,9 +15,6 @@ import { resolve } from 'node:path'
 const ROOT = resolve(import.meta.dirname, '..')
 const REPORT = resolve(ROOT, 'reports/mutation/mutation.json')
 const SURVIVORS = resolve(ROOT, 'reports/mutation/survivors.md')
-
-/** The code that decides what an expression returns. The sweep goes through it in a year. */
-const RUNTIME = ['src/engine', 'src/fhir', 'src/functions', 'src/precompiled', 'src/values']
 
 /** Source with no behavior to change, or whose tests a mutation run leaves out (vitest.mutation.config.ts). */
 const LEFT_OUT = /\.test\.ts$|\/generated\/|^src\/(cli|eslint|sites|testing|typed)\//
@@ -62,19 +58,6 @@ function changedRanges(base: string): string[] {
   }
   const untracked = lines(git('ls-files', '--others', '--exclude-standard', '--', 'src'))
   return [...ranges, ...untracked.filter(path => path.endsWith('.ts') && !LEFT_OUT.test(path))]
-}
-
-/** The files of one month: the runtime in path order, cut into twelve parts of about the same number of lines. */
-function sweepFiles(month: number): string[] {
-  const files = lines(git('ls-files', '--', ...RUNTIME)).filter(path => path.endsWith('.ts') && !LEFT_OUT.test(path))
-  const sizes = files.map(path => readFileSync(resolve(ROOT, path), 'utf8').split('\n').length)
-  const total = sizes.reduce((sum, size) => sum + size, 0)
-  let before = 0
-  return files.filter((_path, index) => {
-    const part = Math.floor((12 * before) / total) + 1
-    before += sizes[index] ?? 0
-    return part === month
-  })
 }
 
 /** The first line of the text a mutant replaces, or puts in its place. */
@@ -137,14 +120,9 @@ function run(mutate: string[]): void {
 const [mode, ...rest] = process.argv.slice(2)
 if (mode === 'changed') {
   run(changedRanges(rest[0] ?? 'origin/main'))
-} else if (mode === 'sweep') {
-  const month = Number(rest[0] ?? new Date().getUTCMonth() + 1)
-  if (!Number.isInteger(month) || month < 1 || month > 12) {
-    throw new Error(`Expected a month from 1 to 12, found ${rest[0]}`)
-  }
-  run(sweepFiles(month))
 } else if (mode === 'files' && rest.length > 0) {
-  run(rest)
+  // Stryker reads `file.ts:12` as a file name, and leaves it out with a warning.
+  run(rest.map(path => path.replace(/:(\d+)$/, ':$1-$1')))
 } else {
-  throw new Error('Usage: node scripts/mutate.ts changed [base] | sweep [month] | files <path...>')
+  throw new Error('Usage: node scripts/mutate.ts changed [base] | files <path...>')
 }

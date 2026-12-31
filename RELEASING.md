@@ -35,6 +35,14 @@ time, step 3 below moves these entries into the version's section.
    pnpm check:package
    ```
 
+   Also start [mutation testing](docs/mutation-testing.md#before-a-release) of the
+   lines changed since the last release. It runs on GitHub, because it takes too
+   long locally, and opens an issue with the changes that no test notices:
+
+   ```sh
+   gh workflow run mutation-testing.yml -f since=v0.1.0   # the last tag
+   ```
+
 3. **Update `CHANGELOG.md`.** Move what is under `Unreleased` into a new section
    headed by the version and today's date.
 

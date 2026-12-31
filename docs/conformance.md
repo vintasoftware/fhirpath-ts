@@ -12,8 +12,8 @@ repository, converted to JSON offline, and run with Vitest.
 
 | Suite | Passing | Skipped with a reason | Failing |
 | --- | ---: | ---: | ---: |
-| R4 (`tests-fhir-r4.xml`) | 1,516 | 220 | 0 |
-| R5 (`tests-fhir-r5.xml`) | 1,666 | 233 | 0 |
+| R4 (`tests-fhir-r4.xml`) | 1,512 | 224 | 0 |
+| R5 (`tests-fhir-r5.xml`) | 1,662 | 237 | 0 |
 
 Every non-skipped official case passes. Of the skips, 142 in each suite are the
 `documentFunctions` group, 24 are in `testLargeExponents`, and 15 are
@@ -63,6 +63,7 @@ fails when a skip no longer matches a suite case.
 | `testLiteralUnicodeInvalid` | Intentional divergence | Expects `'\u+041'` to be a syntax error; FHIRPath 3.0.0 drops a backslash that starts no escape |
 | `testLessThan29`, `testGreaterThan29` | Intentional divergence | Expect `1 year` and `2 months` not to compare; FHIRPath 3.0.0 converts calendar years to months (`6 months > 1 year` is false) |
 | `testLessOrEqual28` | Intentional divergence | Expects `1 year` and `2 days` not to compare; FHIRPath 3.0.0 gives `1 year` = `365 days` for comparison. fhirpath.js answers `false` too |
+| `testType22`, `testTypeNames35`, `36`, `79` | Intentional divergence | Expect `false` from `is` for a type name that does not exist, as in `Patient is patient`; FHIRPath 3.0.0 makes it an error, and fhirpath.js throws too (see [Deviations from the specification](#deviations-from-the-specification)) |
 | Decimal exponent boundaries | Intentional divergence | Read the precision of `9.5e2` from its mantissa; a decimal keeps its precision as digits after the point, so `9.5e2` is `950` |
 | `testDistinct` order and precision in R5 | Intentional divergence | Expect `distinct()` to keep the last repeat, and empty when dates of different precision meet; FHIRPath 3.0.0 leaves the order open, and counts items as distinct unless `=` is true |
 | `testLargeExponents` values | Intentional divergence | Read `1e999999999` and `1e-999999999` exactly. A decimal keeps its text only up to an exponent of ±400 ([Reading FHIR JSON text](api.md#reading-fhir-json-text)), so these read as the JavaScript numbers `Infinity` and `0`. No FHIRPath type holds `Infinity`, so operations on it are type errors |
@@ -231,6 +232,20 @@ expects: `Patient.gender is string` is true. HAPI, Firely, and Medplum also give
 empty for `Patient.gender.ofType(string)`. The exact match applies to every name
 that a System type shares, so `ofType(integer)` leaves out a `positiveInt`.
 `ofType(uri)` and `as(uri)` also match `url`, `canonical`, `oid`, and `uuid`.
+
+Every type test refuses a type name that does not exist: `Patient is Foo`,
+`active.as(FHIR.Boolean)`, and `active.ofType(System.boolean)` throw. FHIRPath
+3.0.0 says of `is` and `as` that "If the identifier cannot be resolved to a valid
+type identifier, the evaluator will throw an error". The official suites expect
+`false` from `is` (`testType22`, `testTypeNames35`, `36`, and `79`), and R5 notes
+at `testType22` that "Some systems may return an error". Without a model the
+engine knows only the System types, so it refuses `1 is System.Unknown` and no other
+name: `1 is Unknown` is `false`.
+
+`System.Any` is the base type of the System types, so `1 is System.Any` is true.
+FHIRPath 3.0.0 does not say that the types of a model derive from it, and
+`Patient is System.Any` is false. fhirpath.js does not know the name, and throws
+for both.
 
 R4 gives `Element.id`, `Resource.id`, and `Extension.url` the type code
 `System.String` and names their FHIR type in the
