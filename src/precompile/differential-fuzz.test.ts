@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { parseFhirJson } from '../api/parse-fhir-json.ts'
 import type { ProjectionRowError } from '../errors.ts'
+import { fuzzRuns } from '../testing/fuzz-runs.ts'
 import { compilePair, outcome } from '../testing/precompile/harness.ts'
 import {
   boundProgramArb,
@@ -41,10 +42,10 @@ function projection(cls: object, subjects: unknown, env: unknown): { rows: unkno
 
 /**
  * Programs of up to nine classes for each property, unseeded, so the runs of
- * every CI job add up. A rare case needs thousands: raise this to 10,000 for one
- * run after a change to the compiler.
+ * every CI job add up. A rare case needs thousands: run it once with
+ * `FUZZ_RUNS=10000` after a change to the compiler.
  */
-const RUNS = 700
+const RUNS = fuzzRuns(700)
 /** A program takes about 4 ms on a laptop. The allowance follows `RUNS`, so a longer run does not time out. */
 const TIMEOUT = 60_000 + RUNS * 20
 

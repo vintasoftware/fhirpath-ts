@@ -1,0 +1,76 @@
+# The generated tests, with many more cases than a pull request runs
+# (report-only). It opens an issue when one fails, and nothing when all pass.
+# docs/conformance.md says how to work through the issue.
+name: Weekly fuzz
+
+on:
+  schedule:
+    # Weekly, Monday 05:00 UTC.
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: How many cases each generated test runs.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run every test that calls fuzzRuns()
+        id: fuzz
+        # This shell sets `pipefail`, so the step fails when Vitest does.
+        shell: bash
+        env:
+          FUZZ_RUNS: ${{ inputs.runs || '50000' }}
+          NO_COLOR: 1
+        run: |
+          git grep -l 'fuzzRuns(' -- 'src/**/*.test.ts' |
+            xargs pnpm exec vitest run --project fhirpath --silent --testTimeout 18000000 2>&1 |
+            tee fuzz.log
+
+      - name: Report the failure in an issue
+        if: failure() && steps.fuzz.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Work through this failure as [docs/conformance.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/conformance.md#weekly-fuzz-run) says."
+            echo "The [run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) was on $GITHUB_SHA."
+            echo
+            echo '~~~~'
+            # An issue body holds 65,536 characters. Vitest prints the failures last.
+            tail -c 60000 fuzz.log
+            echo '~~~~'
+          } > issue.md
+          gh label create fuzz --color b60205 \
+            --description "A generated test failed in the weekly run" --force
+          open=$(gh issue list --app github-actions --label fuzz --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body-file issue.md
+          else
+            gh issue create --title "Weekly fuzz failure $(date -u +%Y-%m-%d)" --label fuzz --body-file issue.md
+          fi

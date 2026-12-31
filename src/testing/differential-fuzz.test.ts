@@ -3,17 +3,25 @@ import { readFileSync } from 'node:fs'
 import fc from 'fast-check'
 import fhirpathjs from 'fhirpath'
 import fhirpathjsR4Model from 'fhirpath/fhir-context/r4'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { evaluate } from '../index.ts'
 import { r4Model } from '../r4/index.ts'
+import { fuzzRuns } from './fuzz-runs.ts'
 import { testDataPath } from './test-data.ts'
 
 /**
  * Compares generated expressions with fhirpath.js on the official Patient
- * fixture. The generator uses behavior shared by both engines: 32-bit integer
- * arithmetic, strings, Boolean logic, navigation, and collection functions.
- * Known differences are kept in the quirk manifest instead.
+ * fixture. The generator leaves out what the engines are known to answer
+ * differently, so a failure is something new. Reasons are in docs/conformance.md
+ * and the quirk manifest. It leaves out:
+ *
+ * - integers outside 32 bits, and `/` and `mod` on decimals, which fhirpath.js
+ *   calculates with floats;
+ * - an operator on two unrelated types, such as a number and a date;
+ * - hours and smaller units added to a Date, and a dateTime without a timezone;
+ * - a sum of a calendar duration and a UCUM one, or of years or months and a
+ *   shorter unit, and any product or quotient of two quantities.
  */
 
 const patient = JSON.parse(readFileSync(testDataPath('official/r4/fixtures/patient-example.json'), 'utf8')) as object
@@ -97,6 +105,89 @@ const intExprArb: fc.Arbitrary<IntExpr> = fc.letrec<{ int: IntExpr }>(tie => ({
 
 const intArb: fc.Arbitrary<string> = intExprArb.map(node => node.expr)
 
+type Text = fc.Arbitrary<string>
+
+/** Expressions that `build` makes from smaller ones. */
+const nested = (build: (smaller: Text) => Text[]): Text =>
+  fc.letrec<{ node: string }>(tie => ({ node: fc.oneof({ depthSize: 'small' }, ...build(tie('node'))) })).node
+
+const binary = (left: Text, operators: string[], right: Text): Text =>
+  fc.tuple(left, fc.constantFrom(...operators), right).map(([a, operator, b]) => `(${a} ${operator} ${b})`)
+
+const call = (input: Text, functions: string[]): Text =>
+  fc.tuple(input, fc.constantFrom(...functions)).map(([value, name]) => `${value}.${name}()`)
+
+const COMPARISONS = ['=', '!=', '~', '!~', '<', '>', '<=', '>=']
+const compared = (operand: Text): Text => binary(operand, COMPARISONS, operand)
+
+const decimalLiteralArb = fc.tuple(fc.nat(99), fc.nat(99)).map(([whole, digits]) => `${whole}.${digits}`)
+const decimalArb = nested(decimal => [
+  decimalLiteralArb,
+  binary(decimal, ['+', '-', '*'], decimal),
+  call(decimal, ['abs']),
+])
+
+/** A moment as ISO text. fhirpath.js drops `.000` when it adds to a value, so no moment has it. */
+const momentArb = fc
+  .date({ min: new Date('1900-01-01'), max: new Date('2100-01-01'), noInvalidDate: true })
+  .map(date => date.toISOString())
+  .filter(text => !text.endsWith('.000Z'))
+
+/** `literal`s, with amounts of `units` added and subtracted. */
+const movedArb = (literal: Text, units: string[]): Text =>
+  nested(moved => [
+    literal,
+    fc
+      .tuple(moved, fc.constantFrom('+', '-'), fc.nat(40), fc.constantFrom(...units))
+      .map(([value, operator, amount, unit]) => `(${value} ${operator} ${amount} ${unit})`),
+  ])
+
+const DATE_UNITS = ['years', 'months', 'weeks', 'days']
+const TIME_UNITS = ['hours', 'minutes', 'seconds']
+const dateArb = movedArb(
+  fc.oneof(
+    fc.constant('birthDate'),
+    fc.tuple(momentArb, fc.constantFrom(4, 7, 10)).map(([text, end]) => `@${text.slice(0, end)}`)
+  ),
+  DATE_UNITS
+)
+const dateTimeArb = movedArb(
+  fc.tuple(momentArb, fc.constantFrom(16, 19, 23)).map(([text, end]) => `@${text.slice(0, end)}Z`),
+  [...DATE_UNITS, ...TIME_UNITS]
+)
+const timeArb = movedArb(
+  fc.tuple(momentArb, fc.constantFrom(16, 19, 23)).map(([text, end]) => `@T${text.slice(11, end)}`),
+  TIME_UNITS
+)
+
+/** Quantities of units that convert to each other. */
+const quantityArb = (units: string[]): Text =>
+  nested(quantity => [
+    fc.tuple(decimalLiteralArb, fc.constantFrom(...units)).map(([value, unit]) => `${value} ${unit}`),
+    binary(quantity, ['+', '-'], quantity),
+    binary(quantity, ['*'], fc.nat(40).map(String)),
+  ])
+const massArb = quantityArb(["'mg'", "'g'", "'kg'"])
+const calendarArb = quantityArb(['weeks', 'days', ...TIME_UNITS])
+const ucumTimeArb = quantityArb(["'wk'", "'d'", "'h'", "'min'", "'s'"])
+
+const DATE_PARTS = ['yearOf', 'monthOf', 'dayOf']
+const TIME_PARTS = ['hourOf', 'minuteOf', 'secondOf', 'millisecondOf']
+const valueArb = fc.oneof(
+  decimalArb,
+  call(decimalLiteralArb, ['round', 'ceiling', 'floor', 'truncate', 'toString', 'toQuantity']),
+  dateArb,
+  call(dateArb, [...DATE_PARTS, 'toString', 'toDateTime', 'lowBoundary', 'highBoundary']),
+  dateTimeArb,
+  call(dateTimeArb, [...DATE_PARTS, ...TIME_PARTS, 'timezoneOffsetOf', 'dateOf', 'timeOf', 'toDate']),
+  timeArb,
+  call(timeArb, [...TIME_PARTS, 'toString']),
+  massArb,
+  fc.tuple(massArb, fc.constantFrom('mg', 'g', 'kg', 'cm')).map(([mass, unit]) => `${mass}.toQuantity('${unit}')`),
+  calendarArb,
+  call(fc.oneof(massArb, calendarArb), ['abs', 'toString'])
+)
+
 const stringArb: fc.Arbitrary<string> = fc.letrec<{ str: string }>(tie => ({
   str: fc.oneof(
     { depthSize: 'small' },
@@ -119,6 +210,8 @@ const boolArb: fc.Arbitrary<string> = fc.letrec<{ bool: string }>(tie => ({
     fc
       .tuple(stringArb, fc.constantFrom('=', '!='), stringArb)
       .map(([left, operator, right]) => `(${left} ${operator} ${right})`),
+    ...[decimalArb, dateArb, dateTimeArb, timeArb, massArb].map(compared),
+    compared(fc.oneof(calendarArb, ucumTimeArb)),
     stringCollectionArb.map(path => `${path}.exists()`),
     stringCollectionArb.map(path => `${path}.empty()`),
     fc
@@ -143,7 +236,7 @@ const collectionArb: fc.Arbitrary<string> = fc.oneof(
   stringCollectionArb.map(path => `${path}.select($this.upper())`)
 )
 
-const expressionArb = fc.oneof(intArb, stringArb, boolArb, collectionArb)
+const expressionArb = fc.oneof(intArb, stringArb, boolArb, collectionArb, valueArb)
 
 function ours(expression: string): unknown[] {
   return evaluate(expression, patient, { model: r4Model })
@@ -160,17 +253,38 @@ function theirs(expression: string): unknown[] {
   ) as unknown[]
 }
 
+/** fhirpath.js calculates with floats, so two numbers are equal when they are close. */
+expect.addEqualityTesters([
+  (a, b) =>
+    typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a)) : undefined,
+])
+
+/**
+ * A value in one notation for both engines. fhirpath.js writes a quantity as
+ * text, and a dateTime that it calculated with the offset `-00:00`.
+ */
+function plain(value: unknown): unknown {
+  const { value: amount, unit } = value as { value?: number; unit?: string }
+  const text = unit === undefined ? value : `${amount} ${unit}`
+  if (typeof text !== 'string') {
+    return value
+  }
+  const quantity = /^(-?[\d.]+(?:e[-+]?\d+)?) '?(\w+)'?$/.exec(text)
+  if (quantity !== null) {
+    return [Number(quantity[1]), quantity[2]]
+  }
+  return /T.*(Z|[-+]\d\d:\d\d)$/.test(text) ? Date.parse(text) : text
+}
+
 describe('differential fuzz vs fhirpath.js', () => {
   it('generated expressions agree on the patient fixture', () => {
+    // fhirpath.js adds a duration to a dateTime in the timezone of the host.
+    vi.stubEnv('TZ', 'UTC')
     fc.assert(
       fc.property(expressionArb, expression => {
-        expect(JSON.parse(JSON.stringify(ours(expression))), expression).toEqual(
-          JSON.parse(JSON.stringify(theirs(expression)))
-        )
+        expect(ours(expression).map(plain), expression).toEqual(theirs(expression).map(plain))
       }),
-      // CI budget: 300 fresh random cases per run (unseeded, so coverage
-      // accumulates across runs); a one-off 5k-run sweep passed before merge.
-      { numRuns: 300 }
+      { numRuns: fuzzRuns(3000) }
     )
   })
 })

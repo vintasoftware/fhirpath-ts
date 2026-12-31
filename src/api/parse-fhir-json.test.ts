@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { FhirPathTypeError } from '../errors.ts'
 import { r4 } from '../r4/index.ts'
+import { fuzzRuns } from '../testing/fuzz-runs.ts'
 import { Decimal } from '../values/decimal.ts'
 import { jsonValue, MAX_NUMBER_SOURCE_LENGTH } from '../values/json-numbers.ts'
 import { evaluate } from './evaluate.ts'
@@ -76,7 +77,7 @@ describe('parseFhirJson', () => {
           expect(read instanceof Decimal).toBe(kept && Decimal.fromString(text) !== undefined)
         }
       ),
-      { numRuns: 2000 }
+      { numRuns: fuzzRuns(2000) }
     )
   })
 
