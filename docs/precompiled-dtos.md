@@ -240,6 +240,13 @@ column the name of a function it calls. To pass a value of the caller to a
 column, call the column on that value, or read it in the calling class's own
 expression.
 
+An empty focus runs the first of a function's `overloads`. Where they declare
+different result types, and the focus may be empty, a build refuses a step that
+needs one of the types, such as `upper()`. The row of a view and the item of a
+lambda, as in `select(size().upper())`, are never empty. A DTO's own row may be,
+because a call can run the column on an empty focus. Give the overloads one
+result type, or convert the result, as in `size().toString()`.
+
 A build does not override a built-in name. It refuses a class whose own `env` or
 `callerEnv` binds a constant (`ucum`, `sct`, `loinc`, or a `vs-` or `ext-` name),
 and one whose `env`, or its engine's, binds `rowIndex` or `rowTotal`. The engine

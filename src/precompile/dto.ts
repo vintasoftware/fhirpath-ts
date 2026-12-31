@@ -234,11 +234,11 @@ export class DtoCompiler {
     if (done !== undefined) {
       return done
     }
-    const { columnRoots, fhirType } = dtoDefinition(cls)
+    const { columnRoots, fhirType, kind } = dtoDefinition(cls)
     const members = new Map<string, Analyzed>()
     forEachDtoExpression(cls, undefined, expression => {
       const { member, expression: text, options } = expression
-      const onRoot = { ...options, inputType: columnRoots[member] ?? fhirType }
+      const onRoot = { ...options, inputType: columnRoots[member] ?? fhirType, callable: kind === 'dto' }
       const analyzed = checkDtoExpression({ member, expression: text, options: onRoot })
       members.set(member, { expression, ...analyzed })
       return analyzed.result

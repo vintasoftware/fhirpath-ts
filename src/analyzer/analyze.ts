@@ -189,6 +189,8 @@ export interface ProjectedAnalyzeOptions extends AnalyzeOptions {
    * such as `%resource` or `%loinc`.
    */
   openNames?: boolean
+  /** A call may run the expression too, as it runs a registered column, on an empty focus as well. */
+  callable?: boolean
 }
 
 /** Internal strict-analysis options whose variables may retain exact runtime focus types. */
@@ -661,6 +663,7 @@ class Analyzer {
     this.projected = options !== undefined && 'projected' in options && options.projected === true
     this.openNames = options !== undefined && 'openNames' in options && options.openNames === true
     this.reportUnchecked = options?.reportUnchecked === true
+    const callable = options !== undefined && 'callable' in options && options.callable === true
     const inputType = options?.inputType
     // The root focus is a real collection, so its order is defined even when
     // its types and cardinality are not.
@@ -683,7 +686,7 @@ class Analyzer {
       // Strict evaluation gives a root a type only for data that has it: JSON says it in
       // `resourceType`, a declared datatype root refuses JSON, and a DTO types its subject.
       rawInput: !this.runtime,
-      holdsItem: true,
+      ...(!callable && { holdsItem: true }),
       ...(this.root.types === undefined && { untypedSource: 'input' }),
       ...(this.root.exactTypes !== undefined && { exactTypes: this.root.exactTypes }),
     }

@@ -2417,37 +2417,60 @@ describe('classes the compiler refuses', () => {
     expect(outcome(Row, sparse)).toEqual({ value: ['name'] })
   })
 
-  // The step after the call may get the type of either declaration, except on the row or a lambda's item, which
-  // are never empty.
-  it.each([
-    ['Patient', 'contained.ofType(Observation).size().ofType(System.Integer)', 0, [/mixes its types/]],
-    ['Patient', 'contained.ofType(Observation).size() = 0', true, []],
-    ['Observation', 'size().upper()', 'TEXT', []],
-    ['Observation', 'Observation.size().upper()', 'TEXT', []],
-    ['Observation', '%resource.size().upper()', 'TEXT', []],
-    ['Observation', 'select(size().upper())', 'TEXT', []],
-  ] as const)('a native function with two declarations, on %s: %s', (resourceType, expression, value, refusals) => {
-    const { engine, precompiled, unsupported } = compilePair(lib => {
-      const size = (type: string, result: string, fn: (input: unknown[]) => unknown[]) => ({
-        signature: { input: { types: [type] }, result: { types: [result], single: true } },
-        fn,
-      })
-      const overloads = [
-        size('Patient', 'System.Integer', input => [input.length]),
-        size('Observation', 'System.String', () => ['text']),
-      ]
-      const base = new lib.FhirPathEngine({ model: lib.r4Model, functions: { size: { overloads } } })
-      class Row extends base.defineView(resourceType as 'Patient') {
-        value = this.column(expression as string)
-      }
-      return { Row }
+  describe('a native function with two declarations, where an empty focus runs the first', () => {
+    const size = (type: string, result: string, fn: (input: unknown[]) => unknown[]) => ({
+      signature: { input: { types: [type] }, result: { types: [result], single: true } },
+      fn,
     })
-    expect(analyzeDto(engine.Row)).toEqual([])
-    expect(outcome(engine.Row, { resourceType })).toEqual({ value })
-    expect(unsupported.map(({ reason }) => reason)).toEqual(refusals.map(reason => expect.stringMatching(reason)))
-    if (unsupported.length === 0) {
-      expect(outcome(precompiled.Row, { resourceType })).toEqual({ value })
-    }
+    const overloads = [
+      size('Patient', 'System.Integer', input => [input.length]),
+      size('Observation', 'System.String', () => ['text']),
+    ]
+    const pair = (root: string, expression: string, shown = 'id') =>
+      compilePair(lib => {
+        const base = new lib.FhirPathEngine({ model: lib.r4Model, functions: { size: { overloads } } })
+        class ObservationDto extends base.defineDto('Observation') {
+          shown = this.column(shown)
+        }
+        class Row extends base.register(ObservationDto).defineView(root as 'Patient') {
+          value = this.column(expression)
+        }
+        return { ObservationDto, Row }
+      })
+
+    it.each([
+      ['Patient', 'contained.ofType(Observation).size().ofType(System.Integer)', 0, [/mixes its types/]],
+      ['Patient', 'contained.ofType(Observation).size() = 0', true, []],
+      ['Patient', 'contained.ofType(Observation).size().toString()', '0', []],
+      // The row and the item of a lambda are never empty.
+      ['Observation', 'size().upper()', 'TEXT', []],
+      ['Observation', 'Observation.size().upper()', 'TEXT', []],
+      ['Observation', '%resource.size().upper()', 'TEXT', []],
+      ['Observation', 'select(size().upper())', 'TEXT', []],
+    ] as const)('on %s: %s', (resourceType, expression, value, refusals) => {
+      const { engine, precompiled, unsupported } = pair(resourceType, expression)
+      expect(analyzeDto(engine.Row)).toEqual([])
+      expect(outcome(engine.Row, { resourceType })).toEqual({ value })
+      expect(unsupported.map(({ reason }) => reason)).toEqual(refusals.map(reason => expect.stringMatching(reason)))
+      if (unsupported.length === 0) {
+        expect(outcome(precompiled.Row, { resourceType })).toEqual({ value })
+      }
+    })
+
+    // A call can run a registered column on an empty focus.
+    it.each([
+      ['size().ofType(System.Integer)', false],
+      ['iif(true, size().ofType(System.Integer))', false],
+      ['size()', true],
+    ])('in a column that a call runs: %s', (shown, compiles) => {
+      const { engine, precompiled, code } = pair('Patient', 'contained.ofType(Observation).shown()', shown)
+      const patient = { resourceType: 'Patient' }
+      expect(outcome(engine.Row, patient)).toEqual({ value: 0 })
+      expect(code['Row'] !== undefined).toBe(compiles)
+      if (compiles) {
+        expect(outcome(precompiled.Row, patient)).toEqual({ value: 0 })
+      }
+    })
   })
 
   it.each([
