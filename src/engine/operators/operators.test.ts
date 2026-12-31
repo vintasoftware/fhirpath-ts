@@ -6,6 +6,7 @@ import { r4, r4Model } from '../../r4/index.ts'
 import { indexesHolding, UNRELATED } from '../../testing/equality-index.ts'
 import { Decimal } from '../../values/decimal.ts'
 import { jsonEquals, JsonKeys } from '../../values/json-equality.ts'
+import type { TypedValue } from '../../values/typed-value.ts'
 import { itemEquals } from './equality.ts'
 
 /** `{}` for empty, `true`/`false` for booleans — mirrors the spec's truth tables. */
@@ -681,6 +682,10 @@ describe('math', () => {
     ['1 / 0', []],
     ['1 div 0', []],
     ['1 mod 0', []],
+    // An Integer has no negative zero.
+    ['0 * -1', [0]],
+    ['-4 mod 2', [0]],
+    ['-1 div 2', [0]],
     ['1.5 + 1', [2.5]],
     ['{} + 1', []],
     ['1 + {}', []],
@@ -1161,6 +1166,17 @@ describe('a FHIR Quantity with a comparator', () => {
     ['Observation.repeat(children()).comparator', ['<']],
   ])('%s -> %j', (expression, expected) => {
     expect(run(expression)).toEqual(expected)
+  })
+
+  it('is found by its JSON, however an index holds it', () => {
+    const bound = (comparator: string): TypedValue => ({
+      type: 'FHIR.Quantity',
+      value: { ...observation.valueQuantity, comparator },
+    })
+    for (const index of indexesHolding(bound('<'))) {
+      expect(index.has(bound('<'))).toBe(true)
+      expect(index.has(bound('>'))).toBe(false)
+    }
   })
 
   it('stops at the first unmatched item in ~ before touching a later comparator Quantity', () => {

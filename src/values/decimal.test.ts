@@ -71,6 +71,12 @@ describe('arithmetic', () => {
     expect(decimal('0.5').subtract(decimal('1')).toString()).toBe('-0.5')
   })
 
+  it('adds and compares across more digits than the kept powers of ten', () => {
+    const tiny = decimal(`0.${'0'.repeat(79)}1`)
+    expect(decimal('1').add(tiny).toString()).toBe(`1.${'0'.repeat(79)}1`)
+    expect(decimal('1').compare(tiny)).toBe(1)
+  })
+
   it('multiplies with scale addition', () => {
     expect(decimal('1.5').multiply(decimal('2.5')).toString()).toBe('3.75')
     expect(decimal('0.1').multiply(decimal('0.1')).toString()).toBe('0.01')

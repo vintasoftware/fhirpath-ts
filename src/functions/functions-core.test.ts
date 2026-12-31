@@ -157,8 +157,8 @@ describe('filtering and projection', () => {
 
   it('distinct() keeps two values exactly when = is not true for them', () => {
     // Every kind the deduplication index keys differently: numbers and quantities
-    // by canonical unit, calendar words, opaque units, temporals at each precision
-    // and zone, strings, and booleans.
+    // by canonical unit, temperatures, calendar words, opaque units, temporals at
+    // each precision and zone, strings, and booleans.
     const values = [
       '1',
       '1.0',
@@ -167,6 +167,9 @@ describe('filtering and projection', () => {
       "1 '1'",
       "1 'g'",
       "1000 'mg'",
+      "37 'Cel'",
+      "98.6 '[degF]'",
+      "37 'K'",
       '1 day',
       "1 'd'",
       '24 hours',
@@ -354,6 +357,17 @@ describe('tree navigation', () => {
     expect(evaluate('gender.children()', malformed, { model: r4Model })).toEqual([{ url: 'u' }, 'g'])
   })
 
+  it('children() of a class instance include the elements that its getters give', () => {
+    class LazyPatient {
+      readonly resourceType = 'Patient'
+      readonly id = 'p'
+      get gender(): string {
+        return 'other'
+      }
+    }
+    expect(evaluate('children()', new LazyPatient(), { model: r4Model })).toEqual(['other', 'p'])
+  })
+
   it('children() keep the order of the model, whatever the order of the JSON keys', () => {
     const inOrder = { resourceType: 'Patient', active: true, birthDate: '1980-01-01', gender: 'other', id: 'p' }
     const reversed = Object.fromEntries(Object.entries(inOrder).reverse())
@@ -386,6 +400,12 @@ describe('tree navigation', () => {
       expect(evaluate('descendants().count()', response, options)).toEqual([20])
     }
     expect(evaluate('descendants().ofType(Coding).code', response, { model: r4Model })).toEqual(['yes', 'yes', 'yes'])
+  })
+
+  it('descendants() reads the extensions of a primitive, with a value and without', () => {
+    const extension = (valueString: string): object => ({ extension: [{ url: 'u', valueString }] })
+    const input = { resourceType: 'Patient', gender: 'male', _gender: extension('a'), _birthDate: extension('b') }
+    expect(evaluate('descendants().ofType(Extension).value', input, { model: r4Model })).toEqual(['b', 'a'])
   })
 
   it('descendants() returns an object once for each place that holds it', () => {
