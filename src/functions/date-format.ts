@@ -1,5 +1,7 @@
 import { FhirPathTypeError } from '../errors.ts'
+import type { AstNode } from '../parser/ast.ts'
 import { Temporal, type TemporalKind } from '../values/datetime.ts'
+import { quotedLiteral } from './registry.ts'
 
 /**
  * Date/DateTime string format codes (FHIRPath 3.0.0, Date Conversion
@@ -94,11 +96,12 @@ export interface DateFormat {
  * Compile a format for a conversion to `kind`. A format the conversion cannot
  * use is an error: an unknown run of code letters, a component given twice, a
  * gap in the components (a day without a month), `h` without `a`, or a time zone
- * without an hour.
+ * without an hour. `node` is the format argument, which the error quotes only as
+ * `quotedLiteral` allows.
  */
-export function compileDateFormat(name: string, format: string, kind: 'date' | 'dateTime'): DateFormat {
+export function compileDateFormat(name: string, format: string, kind: 'date' | 'dateTime', node: AstNode): DateFormat {
   const fail: (reason: string) => never = reason => {
-    throw new FhirPathTypeError(`${name}() received an invalid format '${format}': ${reason}`)
+    throw new FhirPathTypeError(`${name}() received an invalid format${quotedLiteral(node)}: ${reason}`)
   }
   const codes: Code[] = []
   let zoneCode: string | undefined
@@ -118,7 +121,7 @@ export function compileDateFormat(name: string, format: string, kind: 'date' | '
     }
     const code = letter === 'S' ? fractionCode(run.length) : CODES[run]
     if (code === undefined) {
-      fail(`'${run}' is not a format code`)
+      fail(node.kind === 'string' ? `'${run}' is not a format code` : 'it holds letters that are not a format code')
     }
     if (codes.some(existing => existing.field === code.field)) {
       fail(`it gives the ${code.field} more than once`)

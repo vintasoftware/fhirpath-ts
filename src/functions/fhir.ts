@@ -5,7 +5,7 @@ import { validateNarrative } from '../fhir/html-checks.ts'
 import { singleton, wrapBoolean } from '../values/collection.ts'
 import { compareQuantities, quantityOperand } from '../values/quantity.ts'
 import { SYSTEM_QUANTITY, SYSTEM_STRING, systemTypeOf, type TypedValue } from '../values/typed-value.ts'
-import { argAt, registerFunction } from './registry.ts'
+import { argAt, quotedLiteral, registerFunction } from './registry.ts'
 
 /** extension(url): extensions of each item, including primitive `_field` extensions. */
 registerFunction('extension', {
@@ -132,11 +132,14 @@ registerFunction('conformsTo', {
     if (item === undefined) {
       return []
     }
-    const urlValue = singleton(evaluateNode(argAt(args, 0), context, input))
+    const urlNode = argAt(args, 0)
+    const urlValue = singleton(evaluateNode(urlNode, context, input))
     const url = typeof urlValue?.value === 'string' ? urlValue.value : ''
     const match = /^http:\/\/hl7\.org\/fhir\/StructureDefinition\/([A-Za-z]+)$/.exec(url)
     if (!match) {
-      throw new FhirPathRuntimeError(`conformsTo() only supports base StructureDefinition urls, got '${url}'`)
+      throw new FhirPathRuntimeError(
+        `conformsTo() does not support the url${quotedLiteral(urlNode)}; pass the url of a base StructureDefinition`
+      )
     }
     const resourceType = (item.value as { resourceType?: unknown } | undefined)?.resourceType
     return wrapBoolean(resourceType === match[1])

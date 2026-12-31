@@ -319,9 +319,9 @@ function engineModel(model: ModelProvider | undefined, what: string): ModelProvi
 /**
  * A FHIRPath engine with shared model and evaluation defaults. Per-call values
  * replace defaults, while `env`, `envTypes`, `vars`, `varTypes`, and
- * `functions` merge by name. The engine copies its defaults when it is constructed (see `snapshotEnv` and
- * `snapshotFunctions`), so a later change to the records, env arrays, or
- * function declarations passed in has no effect. Keep an engine for reuse
+ * `functions` merge by name. The engine copies these records when it is
+ * constructed, with the env arrays and the function declarations in them, so a
+ * later change to what was passed in has no effect. Keep an engine for reuse
  * because its parse cache is private to that instance.
  */
 export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeContext> {
@@ -359,6 +359,7 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     if (base.env !== undefined) base.env = snapshotEnv(base.env)
     if (base.functions !== undefined) base.functions = snapshotFunctions(base.functions, base.model)
     if (base.vars !== undefined) base.vars = snapshotRecord(base.vars)
+    if (base.varTypes !== undefined) base.varTypes = snapshotTypes(base.varTypes)
     if (base.envTypes !== undefined) {
       base.envTypes = snapshotTypes(base.envTypes)
       // Reports a default that does not fit its declaration here, not at the first evaluation.

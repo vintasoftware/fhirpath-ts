@@ -8,6 +8,23 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ## Unreleased
 
+### Fixed
+
+- `new FhirPathEngine()` copies its `varTypes`, as it copies its other defaults. A
+  change to that record after construction no longer changes what strict
+  evaluation reports.
+
+### Security
+
+- Engine error messages no longer repeat an argument that an expression reads from
+  the data. `'x'.encode(Patient.name.family)` threw "encode() does not support the
+  format 'Doe'", and now throws "encode() does not support the format". A message
+  still quotes an argument that the expression writes as a literal, as in
+  `'x'.encode('rot13')`. This applies to `encode()`, `decode()`, `escape()`,
+  `unescape()`, `toDate()`, `toDateTime()`, `convertsToDate()`,
+  `convertsToDateTime()`, `duration()`, `difference()`, `conformsTo()`,
+  `defineVariable()`, `matches()`, `matchesFull()`, and `replaceMatches()`.
+
 ## 0.9.0 - 2026-12-29
 
 This release adds TypeScript 7 support, and the checkers find mistakes they
