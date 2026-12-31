@@ -27,10 +27,11 @@ rules in `eslint.config.ts` do.
 
 Hosts log engine error messages, so a message must not repeat a value read from the
 data. It may name types, functions, variables, elements, counts, expression text,
-and form identifiers such as a CodeSystem URL or a linkId. An argument can come
-from the data too, such as a format, a precision, or a variable name. A value that
-the caller needs goes on a non-enumerable property, as `ProjectionRowError.subject`
-does.
+and form identifiers such as a CodeSystem URL or a linkId. An argument may come from
+the data. A value that the caller needs goes on a non-enumerable property, as
+`ProjectionRowError.subject` does.
+`src/functions/error-messages.test.ts` checks the functions and the operators, and
+no other message.
 
 ## Choosing a behavior
 

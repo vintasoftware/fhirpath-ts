@@ -994,6 +994,18 @@ describe('engine defaults', () => {
     expect(engine.evaluate('shout() | %label', patient)).toEqual(['example!!', 'example!'])
   })
 
+  it('snapshots the declared types of variables when the engine is built', () => {
+    const varTypes: Record<string, { type: 'Patient' | 'Condition' }> = { who: { type: 'Patient' } }
+    const engine = new FhirPathEngine({ model: r4Model, varTypes })
+    const options = { env: { raw: patient }, vars: { who: '%raw' }, strict: true } as const
+    const before = engine.evaluate('%who.birthDate', undefined, options)
+    // A Condition has no birthDate, so strict evaluation would refuse the expression.
+    varTypes['who'] = { type: 'Condition' }
+    expect(engine.evaluate('%who.birthDate', undefined, options)).toEqual(before)
+    expect(Object.isFrozen(engine.defaults.varTypes)).toBe(true)
+    expect(Object.isFrozen(varTypes)).toBe(false)
+  })
+
   it('snapshots native functions and their signatures when the engine is built', () => {
     const types = ['Patient']
     const functions = {
