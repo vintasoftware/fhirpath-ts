@@ -6,7 +6,7 @@ import { typeLocalName } from '../../values/typed-value.ts'
 import { EXTENSION_URLS } from './resources.ts'
 
 /**
- * Generated column expressions for the precompiler's differential test.
+ * Generated column expressions for the differential tests of the precompiler and the checker.
  *
  * An expression is generated as a `Plan`, a tree of plain numbers, and then
  * written out by `Writer`, which knows the types at each step and reads a
@@ -125,6 +125,8 @@ export interface Scope {
   /** `%name` values. */
   externals: readonly Focus[]
   callables: readonly Callable[]
+  /** Whether a call is written only where every type of its focus fits the column, so none but that column runs. */
+  settledCalls: boolean
 }
 
 const LITERALS: readonly Focus[] = [
@@ -260,11 +262,14 @@ export class Writer {
     return usable.length > 0 ? pickGrouped(byFamily(usable), plan.path) : root
   }
 
-  /** A call to each column that the engine may run on the value. */
+  /** A call to each column that the engine may run on the value, or that it certainly runs with `settledCalls`. */
   private calls({ text, types, many }: Focus, pending = false): Focus[] {
+    const fits = ({ root }: Callable): boolean => {
+      const fitsRoot = (type: string): boolean => typesOverlap(model, type, root)
+      return this.scope.settledCalls ? types?.every(fitsRoot) === true : (types?.some(fitsRoot) ?? true)
+    }
     return this.scope.callables
-      .filter(called => (called.pending === true) === pending)
-      .filter(({ root }) => types === undefined || types.some(type => typesOverlap(model, type, root)))
+      .filter(called => (called.pending === true) === pending && fits(called))
       .map(called => ({ text: dot(text, `${called.name}()`), types: called.types, many: many || called.many }))
   }
 
@@ -362,7 +367,9 @@ export class Writer {
       () => yields(`${text}.seen(${peer().text})`, STRING),
       () => to('kept()', { types: undefined, many: true }),
     ]
-    const typed: (() => Focus)[] = (types ?? []).map(type => () => to(`ofType(${specifier(type)})`, { types: [type] }))
+    // No name selects a backbone element.
+    const named = (types ?? []).filter(type => (model.resolveType(specifier(type)) ?? specifier(type)) === type)
+    const typed: (() => Focus)[] = named.map(type => () => to(`ofType(${specifier(type)})`, { types: [type] }))
     const same: (() => Focus)[] = []
     if (kinds.has('String') || kinds.has('Numeric')) {
       native.push(() => to('describe()', { types: [STRING], many: true }))
