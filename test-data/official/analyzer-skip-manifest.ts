@@ -43,22 +43,6 @@ export const ANALYZER_SKIP_MANIFEST: SkipEntry[] = [
   },
   {
     category: 'quirk',
-    suite: 'r4',
-    group: 'testType',
-    test: 'testType22',
-    reason:
-      "the suite evaluates is(System.Patient) to false at runtime; statically, naming a type that doesn't exist is exactly what unknown-type is for",
-  },
-  {
-    category: 'quirk',
-    suite: 'r5',
-    group: 'testType',
-    test: 'testType22',
-    reason:
-      "the suite evaluates is(System.Patient) to false at runtime; statically, naming a type that doesn't exist is exactly what unknown-type is for",
-  },
-  {
-    category: 'quirk',
     suite: 'r5',
     group: 'defineVariable',
     test: 'defineVariable13',
@@ -82,13 +66,20 @@ export const ANALYZER_SKIP_MANIFEST: SkipEntry[] = [
       "Bundle.entry.resource has type FHIR.Resource, which does not define `text`; the analyzer reports `subtype-element` until narrowed with `ofType()`",
   })),
   ...(['r4', 'r5'] as const).flatMap(suite =>
-    (['testTypeNames36', 'testTypeNames79'] as const).map(test => ({
+    (
+      [
+        ['testType', 'testType22'],
+        ['testTypeNames', 'testTypeNames35'],
+        ['testTypeNames', 'testTypeNames36'],
+        ['testTypeNames', 'testTypeNames79'],
+      ] as const
+    ).map(([group, test]) => ({
       category: 'quirk' as const,
       suite,
-      group: 'testTypeNames',
+      group,
       test,
       reason:
-        "the suite evaluates `is` with an unknown type name to false at runtime; statically, naming a type that doesn't exist is exactly what `unknown-type` is for",
+        'the suite expects false for a type name that does not exist; the evaluator throws, and the analyzer reports `unknown-type`',
     }))
   ),
 ]

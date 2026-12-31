@@ -52,7 +52,7 @@ the survivor is one of these:
 | --- | --- |
 | The answer changes, and the engine's answer is right | Add a test |
 | The answer changes, and the engine's answer is wrong | Report the bug; do not write a test for the wrong answer |
-| The answer changes, and it is not clear which answer is right | Ask in the pull request, as an [open question](#pull-request-description); do not write a test yet |
+| The answer changes, and it is not clear which answer is right | Ask in the pull request, as an [open question](../AGENTS.md#pull-requests); do not write a test yet |
 | No answer can change, because other code repeats the check | Propose to delete the repeated code |
 | No answer can change: a cache, a shortcut, or an equal way to write it | Leave it |
 | Only the text of an error message changes | Leave it, unless the text is a documented promise |
@@ -62,8 +62,7 @@ Rules for the tests:
 - Take the expected answer from the FHIRPath specification, then from fhirpath.js
   where the specification does not say. Never copy it from this engine's output,
   which would keep a bug in place.
-- Run each expression on fhirpath.js too, and give its answer in the pull request:
-  `pnpm exec fhirpath -m r4 -r '{"resourceType":"Patient"}' -e '$this is Patient'`.
+- Run each expression on fhirpath.js too, and give its answer in the pull request.
 - Add the case to the table or test that already covers the behavior.
 - Apply the change to the source, see the new assertion fail, and undo it.
 - `evaluate()` leaves out an item that has no value, so `toEqual([])` also passes
@@ -81,23 +80,12 @@ the issue stays open until no survivor in it deserves a test:
 2. Choose the survivors most likely to change an answer that users see, and at
    most five tests. Skip messages and caches.
 3. Open one pull request that changes only tests, with each expression, its
-   answer, the source of that answer, and the answer of fhirpath.js. Describe it as
-   [below](#pull-request-description). A maintainer reviews and merges it.
+   answer, the source of that answer, and the answer of fhirpath.js. Start its
+   description with the two sections of [Pull requests](../AGENTS.md#pull-requests).
+   A maintainer reviews and merges it.
 4. Open a separate issue for each wrong answer, and one issue for all the
    repeated code of the sweep.
 5. Comment on the sweep issue with what was added, what was left and why, and each
    survivor that still deserves a test, with its expression and answer. Link the
    open questions of the pull request. Close the issue when no survivor deserves a
    test. Otherwise leave it open for the next run.
-
-## Pull request description
-
-A pull request that comes from mutation testing starts with these two sections:
-
-- **Production code.** Write "None: this changes only tests", or list each changed
-  file that the package ships, with what changes and what a user can notice. The
-  title of a pull request that changes production code does not start with `test:`.
-- **Open questions.** List each answer that a maintainer has to decide, with the
-  text of the specification, the answer of fhirpath.js, and the answer of this
-  engine. An answer is open when these disagree, or when the specification and the
-  documentation here do not say. Write "None" when there is none.

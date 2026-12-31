@@ -1173,6 +1173,24 @@ it; do not duplicate commit hashes or the targeted spec version in scripts or
 workflow YAML. `scripts/test-corpus-utils.ts` stays Node-builtin-only so the
 release and spec drift-watch jobs run without `pnpm install`.
 
+## Pull requests
+
+The description of every pull request starts with these two sections:
+
+- **Production code.** List each changed file that the package ships (`files` in
+  `package.json`), with what changes and what a user can notice. Write "None" when
+  only tests, documentation, or scripts change. The title of a pull request that
+  changes production code does not start with `test:` or `docs:`.
+- **Open questions.** List each behavior that a maintainer has to decide, with the
+  text of the specification, the answer of fhirpath.js, and the answer of this
+  engine. A behavior is open when these disagree, or when neither the
+  specification nor the documentation here settles it. Write "None" when there is
+  none. Read the specification and run fhirpath.js; do not answer from memory:
+
+  ```bash
+  pnpm exec fhirpath -m r4 -r '{"resourceType":"Patient"}' -e '$this is Patient'
+  ```
+
 ## Required checks
 
 Run the checks that match the change:

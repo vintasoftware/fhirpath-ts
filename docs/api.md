@@ -973,7 +973,9 @@ answers. These do not fit:
 
 A value keeps a type that derives from the declared one: an Observation declared
 as `Resource` stays an Observation. A primitive that an expression computed, such
-as a count, takes the declared type as JSON does.
+as a count, takes the declared type as JSON does. A computed date, dateTime, or
+time is not text, so it does not fit a string type: pass the string that
+`evaluate()` returns, or convert it with `toString()`.
 
 With several types, a primitive takes the first one it fits. An object does not
 say which of `['CodeableConcept', 'Reference']` it is, so it throws; type it with
@@ -1717,6 +1719,7 @@ Engine-generated failures use these exported `FhirPathError` subclasses:
 | `FhirPathTypeError` | `r4.evaluate('Patient.name.givenn', patient, { strict: true })` | Strict evaluation runs the analyzer and rejects its error diagnostics before reading data. |
 | `FhirPathTypeError` | `r4.evaluate('Observation.valueQuantity', observation, { strict: true })` | A choice JSON key is an unknown path in FHIRPath; strict evaluation requires the `Observation.value` stem. |
 | `FhirPathTypeError` | `r4.evaluate('Patient.children().skip(1)', patient, { strict: true })` | `children()` has undefined order, so strict analysis rejects the order-dependent `skip()`. |
+| `FhirPathRuntimeError` | `r4.evaluate('Patient is Foo', patient)` | Neither the model nor the System namespace has a type of this name. `as`, `is()`, `as()`, and `ofType()` throw it too. Without a model, no name is refused. |
 | `FhirPathRuntimeError` | `r4.evaluate('(1 \| 2).single()')` | The operation requires at most one item, but the data contains two. |
 | `FhirPathRuntimeError` | `r4.test(patient, 'Patient.name.given')` | A criteria result must contain at most one item. |
 | `FhirPathRuntimeError` | `r4.evaluate("Observation.value < 6 'mg'", observation)` | The Quantity has a `comparator`, such as `<5 'mg'`, so it is a bound, not an amount. See [Convert quantities](../README.md#convert-quantities). |

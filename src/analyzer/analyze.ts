@@ -21,7 +21,7 @@ import {
   selectorElement,
   valuePatternMessage,
 } from '../engine/instance-selector.ts'
-import { typeMatches } from '../engine/type-matching.ts'
+import { isKnownTypeName, typeMatches } from '../engine/type-matching.ts'
 import { FhirPathSyntaxError, type SourceSpan } from '../errors.ts'
 import { noOwningResource } from '../fhir/element-origin.ts'
 import { choiceElementOfKey } from '../fhir/fhir-json.ts'
@@ -1922,10 +1922,10 @@ class Analyzer {
     if (parts.length === 2 && this.model && parts[0] !== this.model.namespace) {
       return { problem: `Unknown namespace '${parts[0]}'` }
     }
-    const resolved = this.model?.resolveType(name)
-    if (this.model && resolved === undefined && !SYSTEM_TYPE_LOCAL_NAMES.has(name)) {
+    if (this.model && !isKnownTypeName(this.model, parts)) {
       return { problem: `Unknown type '${parts.join('.')}'` }
     }
+    const resolved = this.model?.resolveType(name)
     return { type: resolved ?? (SYSTEM_TYPE_LOCAL_NAMES.has(name) ? `System.${name}` : name) }
   }
 

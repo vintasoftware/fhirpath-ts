@@ -174,7 +174,34 @@ describe('type safety and strict evaluation rules', () => {
     expect(codes('Patient.deceased is Banana')).toEqual(['unknown-type'])
     expect(codes('Patient.deceased as System.Banana')).toEqual(['unknown-type'])
     expect(codes('1.is(Integer)')).toEqual([])
+    // FHIR defines no `Integer`, so the name is the System type.
+    expect(analyzeExpressionDetailed('1.ofType(Integer)', options).result.types).toEqual(['System.Integer'])
   })
+
+  it('without a model, does not report a type name that a model may define', () => {
+    expect(codes('1 is Integer', {})).toEqual([])
+    expect(codes('1 is Banana', {})).toEqual([])
+  })
+
+  it.each(['is NAME', '.is(NAME)', 'as NAME', '.as(NAME)', '.ofType(NAME)'])(
+    'reports a type name exactly when the engine refuses it: active %s',
+    test => {
+      const known = ['boolean', 'FHIR.boolean', 'Boolean', 'System.Boolean', 'System.Any', 'FHIR.Quantity']
+      const unknown = ['FHIR.Boolean', 'FHIR.Any', 'FHIR.BOOLEAN', 'System.boolean', 'Foo.boolean', 'Foo']
+      for (const name of [...known, ...unknown]) {
+        const expression = `active ${test.replace('NAME', name)}`.replace(' .', '.')
+        const evaluate = () => r4.evaluate(expression, { resourceType: 'Patient', active: true })
+        expect(codes(expression, { model: r4Model, inputType: 'Patient' }).includes('unknown-type'), expression).toBe(
+          unknown.includes(name)
+        )
+        if (unknown.includes(name)) {
+          expect(evaluate, expression).toThrow('received an unknown type name')
+        } else {
+          expect(evaluate, expression).not.toThrow()
+        }
+      }
+    }
+  )
 
   it('is/as need a single item', () => {
     expect(codes('Patient.name is HumanName')).toEqual(['singleton-required'])

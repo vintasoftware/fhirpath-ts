@@ -319,6 +319,22 @@ describe('a declared env value', () => {
     expect(typed?.type).toBe(type.startsWith('System.') ? type : `FHIR.${type}`)
   })
 
+  // FHIRPath converts a date, dateTime, or time to a String only through toString().
+  it.each(['@2020-01-31', '@2020-01-31T10:00:00Z', '@T10:00:00'])(
+    'refuses the computed %s declared as a string, and takes its text',
+    expression => {
+      for (const type of ['string', 'code', 'System.String']) {
+        const read = (x: unknown) => r4.evaluate('%x', undefined, { env: { x }, envTypes: { x: { type } } } as never)
+        expect(() => read(r4.evaluateTyped(expression))).toThrow(
+          `The env value %x does not fit its declared type ${type}`
+        )
+        const text = r4.evaluate(expression)
+        expect(read(text)).toEqual(text)
+        expect(read(r4.evaluateTyped(`(${expression}).toString()`))).toEqual(text)
+      }
+    }
+  )
+
   it('does not guess which of several object types an object is', () => {
     const read = (type: readonly ['Patient' | 'CodeableConcept', 'Reference'], x: object) =>
       r4.evaluate('%x.ofType(Reference).reference', undefined, { env: { x }, envTypes: { x: { type } } } as never)
