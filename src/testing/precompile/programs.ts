@@ -124,10 +124,10 @@ export const calledProgramArb: fc.Arbitrary<Program> = calledPlanArb.map(plan =>
 export const boundProgramArb: fc.Arbitrary<Program> = calledPlanArb.map(plan => writeProgram(plan, true))
 
 /**
- * `boundProgramArb` where each call can run only one column: no two columns share a name, and every type of
- * a call's focus fits the column.
+ * `boundProgramArb` with only the calls that the checker types exactly: no two columns share a name, and every
+ * value of a call's focus fits the column.
  */
-export const settledProgramArb: fc.Arbitrary<Program> = calledPlanArb.map(plan => writeProgram(plan, true, true))
+export const fittingProgramArb: fc.Arbitrary<Program> = calledPlanArb.map(plan => writeProgram(plan, true, true))
 
 /** The env of a bound program's engine. */
 const ENGINE_ENV = { limit: 1, rate: 1.5, words: ['official', 'a', 'b'] }
@@ -192,7 +192,7 @@ function bindings(
   return [options, externals]
 }
 
-function writeProgram(plans: ProgramPlan, bound: boolean, settledCalls = false): Program {
+function writeProgram(plans: ProgramPlan, bound: boolean, fittingCalls = false): Program {
   const callables: Callable[] = []
   const classes: ClassSpec[] = []
   const views = new Map<Root, { name: string; options: ClassSpec['options']; externals: Focus[] }>()
@@ -205,7 +205,7 @@ function writeProgram(plans: ProgramPlan, bound: boolean, settledCalls = false):
       iterating: false,
       externals: [...externals],
       callables: [...callables, ...own],
-      settledCalls,
+      fittingCalls,
     })
     if (bound && base === undefined) {
       plan.vars.forEach((plan, index) => {
@@ -218,7 +218,7 @@ function writeProgram(plans: ProgramPlan, bound: boolean, settledCalls = false):
     const columns = plan.columns.map(column => {
       const taken =
         kind === 'dto' &&
-        callables.some(other => other.name === column.name && (settledCalls || typesOverlap(model, other.root, type)))
+        callables.some(other => other.name === column.name && (fittingCalls || typesOverlap(model, other.root, type)))
       return { ...column, name: taken ? `${column.name}${classes.length}` : column.name }
     })
     const own: Callable[] = []
@@ -323,7 +323,7 @@ const HOST_FUNCTIONS = {
       [input, ...args].map(items => items.map(item => `${typeof item} ${JSON.stringify(item)}`).join()),
   },
   // No signature: the result type is unknown.
-  kept: { fn: (input: unknown[]) => input },
+  kept: { maxArity: 1, fn: (input: unknown[]) => input },
   // The checker does not count what a host function returns, so what follows can throw.
   letters: {
     signature: { input: { types: [STRING] }, result: { types: [STRING] } },
