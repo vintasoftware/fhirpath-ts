@@ -15,7 +15,7 @@ import {
 } from '../testing/precompile/programs.ts'
 import { callerValuesArb, resourceText, subjectsArb } from '../testing/precompile/resources.ts'
 import { checkDtoExpression, forEachDtoExpression } from './analyze-dto.ts'
-import { type AnalyzerCheckCode, DATA_INDEPENDENT_ERROR_CODES } from './diagnostic-codes.ts'
+import { DATA_INDEPENDENT_ERROR_CODES } from './diagnostic-codes.ts'
 
 /**
  * Holds the checker to the engine on generated DTO classes and resources: each
@@ -62,14 +62,12 @@ const RUNS = 500
 const TIMEOUT = 60_000 + RUNS * 40
 
 /**
- * Checks every column of generated programs. `calling` counts only the columns
- * that call a column. `undeserved` holds the errors that no generated column
- * deserves.
+ * Checks every column of generated programs. With `calling`, it counts only the
+ * comparisons of columns that call a column. Without, no column calls one, and
+ * none deserves an error that is wrong whatever the data: the generator writes
+ * only names that exist.
  */
-function check(
-  programArb: fc.Arbitrary<Program>,
-  { calling = false, undeserved = [] }: { calling?: boolean; undeserved?: readonly AnalyzerCheckCode[] }
-): void {
+function check(programArb: fc.Arbitrary<Program>, calling: boolean): void {
   const compared = { types: 0, single: 0 }
   fc.assert(
     fc.property(programArb, subjectsArb, callerValuesArb, (program, subjects, callerValues) => {
@@ -89,8 +87,10 @@ function check(
           }
           const fail = (claim: string): never =>
             expect.fail(`${spec.name}.${member}: ${expression}\n${claim}\n${text}\n${describeProgram(program)}`)
-          const error = diagnostics.find(({ code }) => undeserved.includes(code))
-          if (error !== undefined) {
+          // Two steps of one expression may define %bound. The engine throws there, and other errors can follow.
+          const redefined = diagnostics.some(({ code }) => code === 'variable-redefined')
+          const error = diagnostics.find(({ code }) => DATA_INDEPENDENT_ERROR_CODES.has(code))
+          if (!calling && !redefined && error !== undefined) {
             fail(`the checker reports: ${error.message}`)
           }
           const counts = !calling || callable.some(({ name }) => expression.includes(`${name}()`))
@@ -124,15 +124,7 @@ function check(
 }
 
 describe('what the checker says of a column is true of its values', () => {
-  it(
-    'in views that call no column, which hold no error that is wrong whatever the data',
-    () => {
-      // Two steps of one expression may both define %bound.
-      const undeserved = [...DATA_INDEPENDENT_ERROR_CODES].filter(code => code !== 'variable-redefined')
-      check(viewProgramArb, { undeserved })
-    },
-    TIMEOUT
-  )
+  it('in views that call no column', () => check(viewProgramArb, false), TIMEOUT)
 
-  it('in registered DTOs and views that call their columns', () => check(fittingProgramArb, { calling: true }), TIMEOUT)
+  it('in registered DTOs and views that call their columns', () => check(fittingProgramArb, true), TIMEOUT)
 })
