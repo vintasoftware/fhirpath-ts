@@ -359,6 +359,7 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
     if (base.env !== undefined) base.env = snapshotEnv(base.env)
     if (base.functions !== undefined) base.functions = snapshotFunctions(base.functions, base.model)
     if (base.vars !== undefined) base.vars = snapshotRecord(base.vars)
+    if (base.varTypes !== undefined) base.varTypes = snapshotTypes(base.varTypes)
     if (base.envTypes !== undefined) {
       base.envTypes = snapshotTypes(base.envTypes)
       // Reports a default that does not fit its declaration here, not at the first evaluation.

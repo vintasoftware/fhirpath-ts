@@ -1,8 +1,9 @@
 import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
+import type { AstNode } from '../parser/ast.ts'
 import { valuedSingleton } from '../values/collection.ts'
 import { GREGORIAN_UTC_YEAR_OFFSET, Temporal, type TemporalKind } from '../values/datetime.ts'
 import { SYSTEM_INTEGER, SYSTEM_STRING, systemTypeOf, type TypedValue } from '../values/typed-value.ts'
-import { argAt, registerFunction } from './registry.ts'
+import { argAt, quotedLiteral, registerFunction } from './registry.ts'
 
 /**
  * Date and Time Interval Functions (FHIRPath 3.0.0, trial use):
@@ -58,14 +59,15 @@ function intervalFunction(
     evaluate: (context, input, args, evaluateNode) => {
       const start = temporalOperand(name, 'input', valuedSingleton(input))
       const end = temporalOperand(name, 'value argument', valuedSingleton(evaluateNode(argAt(args, 0), context, input)))
-      const precisionItem = valuedSingleton(evaluateNode(argAt(args, 1), context, input))
+      const precisionNode = argAt(args, 1)
+      const precisionItem = valuedSingleton(evaluateNode(precisionNode, context, input))
       if (start === undefined || end === undefined || precisionItem === undefined) {
         return []
       }
       if (systemTypeOf(precisionItem) !== SYSTEM_STRING) {
         throw new FhirPathTypeError(`${name}() expects a String precision, found ${precisionItem.type}`)
       }
-      const precision = checkedPrecision(name, start, end, precisionItem.value as string)
+      const precision = checkedPrecision(name, start, end, precisionItem.value as string, precisionNode)
       const points = intervalPoints(start, end, PRECISION_LEVELS[precision])
       return points === undefined ? [] : [{ type: SYSTEM_INTEGER, value: count(points[0], points[1], precision) }]
     },
@@ -102,13 +104,19 @@ export function intervalPrecisions(
     : { kind: 'DateTime', precisions: DATETIME_PRECISIONS }
 }
 
-function checkedPrecision(name: string, start: Temporal, end: Temporal, precision: string): IntervalPrecision {
+function checkedPrecision(
+  name: string,
+  start: Temporal,
+  end: Temporal,
+  precision: string,
+  node: AstNode
+): IntervalPrecision {
   const allowed = intervalPrecisions(start.kind, end.kind)
   if (allowed === undefined) {
     throw new FhirPathTypeError(intervalKindsMessage(name))
   }
   if (!allowed.precisions.includes(precision)) {
-    throw new FhirPathRuntimeError(intervalPrecisionMessage(name, precision, allowed))
+    throw new FhirPathRuntimeError(intervalPrecisionMessage(name, node, allowed))
   }
   return precision as IntervalPrecision
 }
@@ -120,10 +128,10 @@ export function intervalKindsMessage(name: string): string {
 
 export function intervalPrecisionMessage(
   name: string,
-  precision: string,
+  node: AstNode,
   allowed: { kind: string; precisions: readonly string[] }
 ): string {
-  return `${name}() does not support the precision '${precision}' for ${allowed.kind} values; use one of ${allowed.precisions.map(item => `'${item}'`).join(', ')}`
+  return `${name}() does not support the precision${quotedLiteral(node)} for ${allowed.kind} values; use one of ${allowed.precisions.map(item => `'${item}'`).join(', ')}`
 }
 
 const COMPONENT_LEVELS = ['year', 'month', 'day', 'hour', 'minute', 'second', 'millisecond'] as const

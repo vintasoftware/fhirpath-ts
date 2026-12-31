@@ -26,8 +26,8 @@ r4.first('Patient.name.family', patient)
 ```
 
 Create an engine when the application needs its own defaults. The engine copies
-and freezes them when it is constructed: the `env`, `envTypes`, `vars`, and
-`functions` records, each array in `env`, and each function declaration with its signature.
+and freezes them when it is constructed: the `env`, `envTypes`, `vars`, `varTypes`,
+and `functions` records, each array in `env`, and each function declaration with its signature.
 A later change to those objects has no effect. The copy is shallow: an object
 inside an env value, such as a resource, is read as it is at evaluation, except
 one declared as a `System.Quantity`, which is read once. Pass

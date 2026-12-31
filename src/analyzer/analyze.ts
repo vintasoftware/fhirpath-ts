@@ -1643,7 +1643,7 @@ class Analyzer {
       )
     }
     const flags = node.args[flagsIndex]
-    const message = flags?.kind === 'string' ? invalidRegexFlagMessage(node.name, flags.value) : undefined
+    const message = flags?.kind === 'string' ? invalidRegexFlagMessage(node.name, flags.value, flags) : undefined
     if (flags !== undefined && message !== undefined) {
       this.report('invalid-argument', message, flags.span)
     }
@@ -1673,7 +1673,7 @@ class Analyzer {
     }
     const precision = node.args[1]
     if (precision?.kind === 'string' && !allowed.precisions.includes(precision.value)) {
-      this.report('invalid-argument', intervalPrecisionMessage(node.name, precision.value, allowed), precision.span)
+      this.report('invalid-argument', intervalPrecisionMessage(node.name, precision, allowed), precision.span)
     }
   }
 
@@ -1729,7 +1729,8 @@ class Analyzer {
   /** A literal encode()/decode() format or escape()/unescape() target must be one the function supports. */
   private checkStringConversion(node: AstNode & { kind: 'call' }): void {
     const choice = node.args[0]
-    const message = choice?.kind === 'string' ? unsupportedConversionMessage(node.name, choice.value) : undefined
+    const message =
+      choice?.kind === 'string' ? unsupportedConversionMessage(node.name, choice.value, choice) : undefined
     if (choice !== undefined && message !== undefined) {
       this.report('invalid-argument', message, choice.span)
     }
@@ -1749,7 +1750,7 @@ class Analyzer {
       return
     }
     try {
-      compileDateFormat(node.name, format.value, kind)
+      compileDateFormat(node.name, format.value, kind, format)
     } catch (error) {
       this.report('invalid-argument', (error as Error).message, format.span)
     }
