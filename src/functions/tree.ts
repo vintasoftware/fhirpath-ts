@@ -1,5 +1,4 @@
-import { EqualityIndex } from '../engine/operators/equality.ts'
-import { childValue } from '../fhir/element-origin.ts'
+import { childValue, elementOrigin } from '../fhir/element-origin.ts'
 import { jsonKeysOf, readModelProperty, readPrimitiveMetadata } from '../fhir/model-navigation.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import { toTypedChild, type TypedValue } from '../values/typed-value.ts'
@@ -79,7 +78,9 @@ export function childrenOf(item: TypedValue, model?: ModelProvider): TypedValue[
   const value = item.value
   if (typeof value !== 'object' || value === null) {
     // A primitive's children are its element id and extensions (FHIR spec).
-    return ['id', 'extension'].flatMap(name => readPrimitiveMetadata(item, name) ?? [])
+    return item.primitiveElement === undefined
+      ? []
+      : ['id', 'extension'].flatMap(name => readPrimitiveMetadata(item, name) ?? [])
   }
   // With a model, children keep their element types (so `code as Coding` works
   // downstream) and elements present only through a _field sibling still appear.
@@ -119,31 +120,44 @@ registerFunction('children', {
   evaluate: (context, input) => input.flatMap(item => childrenOf(item, context.model)),
 })
 
+/**
+ * Whether an object is inside itself, which JSON never is and an object that
+ * host code built can be. `seen` holds the objects met before this one, so
+ * plain JSON never costs a walk up the ancestors.
+ */
+function isInsideItself(item: TypedValue, seen: Set<unknown>): boolean {
+  const { value } = item
+  if (typeof value !== 'object' || value === null) {
+    return false
+  }
+  if (!seen.has(value)) {
+    seen.add(value)
+    return false
+  }
+  for (let origin = elementOrigin(item); origin !== undefined; origin = elementOrigin(origin.parent)) {
+    if (origin.parent.value === value) {
+      return true
+    }
+  }
+  return false
+}
+
 registerFunction('descendants', {
   minArity: 0,
   maxArity: 0,
   evaluate: (context, input) => {
-    // repeat(children()): collect transitively, excluding the input itself. The
-    // dedup granularity differs from repeat() on purpose and is pinned by the
-    // official suites: descendants() keeps `=`-equal siblings produced in the same
-    // round (a batch filter against prior rounds only), where repeat() collapses
-    // them (incremental within-round dedup). They cannot share one closure.
-    //
-    // An item is a duplicate when its value is one seen in a prior round, or it
-    // is `=` to a prior item. The index updates only between rounds, preserving
-    // the batch semantics.
-    const collected = new EqualityIndex()
-    const seenValues = new Set<unknown>()
-    let current = input.flatMap(item => childrenOf(item, context.model))
-    while (current.length > 0) {
-      const fresh = collected.addRound(current.filter(item => item.value === undefined || !seenValues.has(item.value)))
-      for (const item of fresh) {
-        if (item.value !== undefined) {
-          seenValues.add(item.value)
-        }
+    // Every node, level by level, equal nodes included: see "Deviations from the
+    // specification" in docs/conformance.md.
+    const descendants: TypedValue[] = []
+    const seen = new Set<unknown>(input.map(item => item.value))
+    let parents = input
+    while (parents.length > 0) {
+      const children = parents.flatMap(item => childrenOf(item, context.model))
+      for (const child of children) {
+        descendants.push(child)
       }
-      current = fresh.flatMap(item => childrenOf(item, context.model))
+      parents = children.filter(child => !isInsideItself(child, seen))
     }
-    return collected.items
+    return descendants
   },
 })

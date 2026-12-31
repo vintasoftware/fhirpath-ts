@@ -4,7 +4,7 @@ import { evaluate } from '../../api/evaluate.ts'
 import { FhirPathRuntimeError, FhirPathTypeError } from '../../errors.ts'
 import { r4, r4Model } from '../../r4/index.ts'
 import { Decimal } from '../../values/decimal.ts'
-import { jsonEqualityKey, jsonEquals } from '../../values/json-equality.ts'
+import { jsonEquals, JsonKeys } from '../../values/json-equality.ts'
 import { EqualityIndex, itemEquals } from './equality.ts'
 
 /** `{}` for empty, `true`/`false` for booleans — mirrors the spec's truth tables. */
@@ -260,10 +260,8 @@ describe('equality (=, !=)', () => {
         expect(runMasked('name.given.intersect(birthDate).count()')).toEqual([1])
         expect(runMasked('name.given.exclude(birthDate).count()')).toEqual([3])
         expect(runMasked('name.given.repeat($this).count()')).toEqual([4])
-        // descendants() keeps valueless primitives at deeper rounds when their `_field` children differ,
-        // and drops ones whose `_field` children match a prior round.
-        expect(runMasked("descendants().where($this.hasValue().not() and id = 'g2').count()")).toEqual([1])
-        expect(runMasked("descendants().where(extension.value = 'unknown').count()")).toEqual([3])
+        // descendants() keeps equal ones: birthDate, gender, and given[0] to given[2].
+        expect(runMasked("descendants().where(extension.value = 'unknown').count()")).toEqual([5])
         // A valueless primitive never equals a complex object with identical JSON.
         expect(evaluate('(birthDate | %obj).count()', masked, { ...options, env: { obj: dar('unknown') } })).toEqual([
           2,
@@ -330,7 +328,7 @@ describe('equality (=, !=)', () => {
         ).toEqual([8_000])
       })
 
-      it('keeps jsonEqualityKey and EqualityIndex aligned with jsonEquals and itemEquals on edge cases', () => {
+      it('keeps JsonKeys and EqualityIndex aligned with jsonEquals and itemEquals on edge cases', () => {
         const samples: unknown[] = [
           {},
           { _a: null },
@@ -356,12 +354,11 @@ describe('equality (=, !=)', () => {
           { a: [null] },
           { a: [false] },
         ]
+        const keys = new JsonKeys()
         for (const a of samples) {
-          const keyA = jsonEqualityKey(a)
-          expect(keyA).toBeTypeOf('string')
+          expect(keys.of(a)).toBeTypeOf('number')
           for (const b of samples) {
-            const keyB = jsonEqualityKey(b)
-            expect(keyA === keyB).toBe(jsonEquals(a, b))
+            expect(keys.of(a) === keys.of(b)).toBe(jsonEquals(a, b))
           }
         }
 
@@ -378,7 +375,7 @@ describe('equality (=, !=)', () => {
           cyclic,
           { _a: [null, { x: [undefined] }] },
         ]) {
-          expect(jsonEqualityKey(unkeyable)).toBeUndefined()
+          expect(keys.of(unkeyable)).toBeUndefined()
         }
 
         // Non-transitive FHIR Quantity ↔ untyped object parity in both insertion orders.

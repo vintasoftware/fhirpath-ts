@@ -8,6 +8,30 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ## Unreleased
 
+### Changed
+
+- **Breaking:** `descendants()` returns every descendant node, as fhirpath.js,
+  HAPI, and Firely do. It left out a node that was equal to one nearer to the
+  input, so `descendants().ofType(Coding).code` could miss an answer that repeats
+  another one, and `descendants().count()` can now be larger. For distinct nodes,
+  add `.distinct()`.
+  [Deviations from the specification](docs/conformance.md#deviations-from-the-specification)
+  quotes the text.
+- **Breaking:** `r4Model.listElements()` returns a frozen list, and
+  `ModelProvider.listElements` returns `readonly string[]`. Copy the list before
+  you sort or change it. A custom model that freezes its lists gets the faster
+  `children()` and `descendants()`; its `getElement` answers for those names must
+  then stay the same.
+- Evaluation is faster: 1.5 times on average over the expressions of the test
+  suites, and more for `children()`, `descendants()`, `repeat()`, `distinct()`
+  on objects and Quantities, unit conversion, and Integer arithmetic. `benchmarks/fhirpath-js` compares the speed with fhirpath.js.
+
+### Fixed
+
+- Arithmetic on an `integer` element whose JSON holds a fraction, such as
+  `"valueInteger": 1.5`, throws `FhirPathTypeError`. It threw a `SyntaxError`
+  whose message repeated the value.
+
 ## 0.9.0 - 2026-12-29
 
 This release adds TypeScript 7 support, and the checkers find mistakes they

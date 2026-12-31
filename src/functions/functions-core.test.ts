@@ -341,6 +341,39 @@ describe('tree navigation', () => {
     expect(descendants.some(item => (item as { resourceType?: string }).resourceType === 'Patient')).toBe(false)
   })
 
+  it('descendants() keeps every node, equal ones included', () => {
+    const coding = { system: 'http://example.org/yes-no', code: 'yes' }
+    const response = {
+      resourceType: 'QuestionnaireResponse',
+      item: [
+        { linkId: '1', answer: [{ valueCoding: coding }] },
+        { linkId: '2', answer: [{ valueCoding: { ...coding } }] },
+        { linkId: 'group', item: [{ linkId: '3', answer: [{ valueCoding: { ...coding } }] }] },
+      ],
+    }
+    for (const options of [undefined, { model: r4Model }]) {
+      expect(evaluate("descendants().where(code = 'yes').count()", response, options)).toEqual([3])
+      expect(evaluate("descendants().where($this = 'yes').count()", response, options)).toEqual([3])
+      expect(evaluate('descendants().count()', response, options)).toEqual([20])
+    }
+    expect(evaluate('descendants().ofType(Coding).code', response, { model: r4Model })).toEqual(['yes', 'yes', 'yes'])
+  })
+
+  it('descendants() returns an object once for each place that holds it', () => {
+    const shared = { code: 'a' }
+    expect(evaluate('descendants().code', { first: shared, second: { third: shared } })).toEqual(['a', 'a'])
+  })
+
+  it('descendants() ends on a host object that holds itself', () => {
+    const item: Record<string, unknown> = { linkId: 'a' }
+    item['item'] = [item, { linkId: 'b' }]
+    const response = { resourceType: 'QuestionnaireResponse', item: [item] }
+    // The second time, the item is returned and not walked again.
+    expect(evaluate('descendants().linkId', response)).toEqual(['a', 'a', 'b'])
+    expect(evaluate('descendants().linkId', response, { model: r4Model })).toEqual(['a', 'a', 'b'])
+    expect(evaluate('descendants().linkId', item)).toEqual(['a', 'b'])
+  })
+
   it('name.children() flattens per item', () => {
     expect(evaluate('name.children().count()', patient)).toEqual([10])
   })

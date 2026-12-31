@@ -144,127 +144,9 @@ function sameSidecar(a: unknown, b: unknown, same: (left: unknown, right: unknow
   return same(a ?? NO_CHILDREN, b ?? NO_CHILDREN)
 }
 
-const EMPTY_OBJECT_KEY = '{}'
-
 function isPlainObject(value: object): boolean {
   const prototype: unknown = Object.getPrototypeOf(value)
   return prototype === Object.prototype || prototype === null
-}
-
-/**
- * Canonical string key for `jsonEquals`: when both `a` and `b` produce a key,
- * their keys match if and only if `jsonEquals(a, b)` is true. A property that
- * holds `undefined` is no child here either. Returns undefined for the other
- * values JSON cannot hold (`NaN`, an `undefined` array item, non-plain objects,
- * sparse arrays, cycles) so callers can fall back to `jsonEquals`.
- */
-export function jsonEqualityKey(value: unknown): string | undefined {
-  return encodeJsonKey(value, new Set())
-}
-
-function encodeJsonKey(value: unknown, seen: Set<object>): string | undefined {
-  if (value === null) {
-    return 'null'
-  }
-  const kind = typeof value
-  if (kind === 'boolean') {
-    return value ? 'true' : 'false'
-  }
-  if (kind === 'number') {
-    return Number.isNaN(value) ? undefined : `N${String(value)}`
-  }
-  if (kind === 'string') {
-    return JSON.stringify(value)
-  }
-  if (kind !== 'object') {
-    return undefined
-  }
-  const object = value as object
-  if (seen.has(object)) {
-    return undefined
-  }
-  if (Array.isArray(object)) {
-    seen.add(object)
-    const parts: string[] = []
-    for (let index = 0; index < object.length; index++) {
-      if (!(index in object)) {
-        seen.delete(object)
-        return undefined
-      }
-      const part = encodeJsonKey(object[index], seen)
-      if (part === undefined) {
-        seen.delete(object)
-        return undefined
-      }
-      parts.push(part)
-    }
-    seen.delete(object)
-    return `[${parts.join(',')}]`
-  }
-  if (!isPlainObject(object)) {
-    return undefined
-  }
-  seen.add(object)
-  const record = object as Record<string, unknown>
-  const keys = Object.keys(record).sort()
-  const entries: string[] = []
-  for (const key of keys) {
-    const child = record[key]
-    if (isElementKey(key)) {
-      if (child === undefined) {
-        continue
-      }
-      const encoded = encodeJsonKey(child, seen)
-      if (encoded === undefined) {
-        seen.delete(object)
-        return undefined
-      }
-      entries.push(`${JSON.stringify(key)}:${encoded}`)
-    } else {
-      const encoded = encodeSidecarKey(child, seen)
-      if (encoded === undefined) {
-        seen.delete(object)
-        return undefined
-      }
-      if (encoded !== EMPTY_OBJECT_KEY) {
-        entries.push(`${JSON.stringify(key)}:${encoded}`)
-      }
-    }
-  }
-  seen.delete(object)
-  return `{${entries.join(',')}}`
-}
-
-function encodeSidecarKey(sidecar: unknown, seen: Set<object>): string | undefined {
-  if (sidecar === undefined || sidecar === null) {
-    return EMPTY_OBJECT_KEY
-  }
-  if (!Array.isArray(sidecar)) {
-    return encodeJsonKey(sidecar, seen)
-  }
-  if (seen.has(sidecar)) {
-    return undefined
-  }
-  seen.add(sidecar)
-  const slots: string[] = []
-  for (let index = 0; index < sidecar.length; index++) {
-    const slot = sidecar[index]
-    if (slot === undefined || slot === null) {
-      slots.push(EMPTY_OBJECT_KEY)
-      continue
-    }
-    const encoded = encodeJsonKey(slot, seen)
-    if (encoded === undefined) {
-      seen.delete(sidecar)
-      return undefined
-    }
-    slots.push(encoded)
-  }
-  seen.delete(sidecar)
-  while (slots.length > 0 && slots[slots.length - 1] === EMPTY_OBJECT_KEY) {
-    slots.pop()
-  }
-  return slots.length === 0 ? EMPTY_OBJECT_KEY : `[${slots.join(',')}]`
 }
 
 /** How deep `jsonHash` reads: a CodeableConcept down to the codes of its codings. */
@@ -335,11 +217,15 @@ function textHash(text: string): number {
 const NO_CHILDREN_KEY = 0
 
 /**
- * Keys with the meaning of `jsonEqualityKey`, as small numbers that this
- * instance gives to each distinct value. The key of an object or array comes
- * from the keys of its children, and each object is read once, so the keys of a
- * value and of everything under it cost one walk. An instance remembers the
- * objects it read: keep it for one operation, during which nothing changes them.
+ * Keys for `jsonEquals`, as small numbers that this instance gives to each
+ * distinct value: two values with a key have the same one if and only if they
+ * are equal. A value that JSON cannot hold (`NaN`, an `undefined` array item, a
+ * hole, a non-plain object, a cycle) has none, so compare it with `jsonEquals`.
+ *
+ * The key of an object or array comes from the keys of its children, and each
+ * object is read once, so the keys of a value and of everything under it cost
+ * one walk. An instance remembers the objects it read: keep it for one
+ * operation, during which nothing changes them.
  */
 export class JsonKeys {
   readonly #strings = new Map<string, number>()

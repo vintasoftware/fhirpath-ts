@@ -392,8 +392,7 @@ describe('criteria: the criteria rule on the function', () => {
   it('keeps the >1-item error, and still allows a later call', () => {
     const many = criterion('code.text | status')
     expect(() => run('holds()', many)).toThrow('Expected a collection with at most one item, but found 2')
-    // The name is removed from activeExpressionFunctions even though the
-    // criteria rule threw, so a later call still works.
+    // The function does not count as running after the criteria rule threw.
     expect(run('holds()', criterion("status = 'final'"))).toEqual([true])
   })
 })

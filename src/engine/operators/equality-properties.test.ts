@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import { evaluate } from '../../api/evaluate.ts'
-import { jsonEqualityKey, jsonEquals } from '../../values/json-equality.ts'
+import { jsonEquals, jsonHash, JsonKeys } from '../../values/json-equality.ts'
 
 /**
  * Laws for `=`, `~`, and the JSON equality under them. An equality that
@@ -88,15 +88,28 @@ describe('jsonEquals laws (values host code can build)', () => {
     )
   })
 
-  it('jsonEqualityKey gives equal values one key, and unequal values two', () => {
+  it('jsonHash gives equal values one number', () => {
     fc.assert(
       fc.property(hostValueArb, hostValueArb, (a, b) => {
-        const keyA = jsonEqualityKey(a)
-        const keyB = jsonEqualityKey(b)
+        expect(jsonHash(respelled(a))).toBe(jsonHash(a))
+        if (jsonEquals(a, b)) {
+          expect(jsonHash(b)).toBe(jsonHash(a))
+        }
+      }),
+      MANY_PAIRS
+    )
+  })
+
+  it('JsonKeys gives equal values one key, and unequal values two', () => {
+    fc.assert(
+      fc.property(hostValueArb, hostValueArb, (a, b) => {
+        const keys = new JsonKeys()
+        const keyA = keys.of(a)
+        const keyB = keys.of(b)
         if (keyA !== undefined && keyB !== undefined) {
           expect(keyA === keyB).toBe(jsonEquals(a, b))
         }
-        const keySpelled = jsonEqualityKey(respelled(a))
+        const keySpelled = keys.of(respelled(a))
         if (keyA !== undefined && keySpelled !== undefined) {
           expect(keySpelled).toBe(keyA)
         }

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { evaluate } from '../../api/evaluate.ts'
 import { FhirPathTypeError } from '../../errors.ts'
 import { r4Model } from '../../r4/index.ts'
-import { jsonEqualityKey, jsonHash, JsonKeys } from '../../values/json-equality.ts'
+import { jsonEquals, jsonHash, JsonKeys } from '../../values/json-equality.ts'
 import { toTypedValue, type TypedValue } from '../../values/typed-value.ts'
 import { distinctItems, EqualityIndex, itemEquals } from './equality.ts'
 
@@ -36,31 +36,20 @@ describe('EqualityIndex on items that share a hash', () => {
     })
     expect(distinctItems([...items, ...copies.slice(0, 40)])).toEqual(items)
   })
-
-  it('keeps equal items of one round, and none that equals an earlier one', () => {
-    const index = new EqualityIndex(items)
-    const added = [deep('new'), deep('new'), deep(3)].map(toTypedValue)
-    expect(index.addRound(added)).toEqual(added.slice(0, 2))
-  })
 })
 
 describe('JsonKeys', () => {
-  it('has a key exactly when jsonEqualityKey does, and tells the same values apart', () => {
-    const cycle: Record<string, unknown> = {}
-    cycle['self'] = cycle
+  it('tells the same values apart as jsonEquals, whichever were read before', () => {
     const values: unknown[] = [
-      ...[{}, [], [[]], null, 0, -0, 1, '1', '', 'null', true, 'true', Number.NaN, undefined, [undefined], cycle],
-      ...[{ a: 1, b: 2 }, { b: 2, a: 1 }, { a: 1, b: undefined }, { a: 1 }, { a: { a: 1 } }, new Date(0)],
+      ...[{}, [], [[]], null, 0, -0, 1, '1', '', 'null', true, 'true'],
+      ...[{ a: 1, b: 2 }, { b: 2, a: 1 }, { a: 1, b: undefined }, { a: 1 }, { a: { a: 1 } }],
       ...[{ a: [1], _a: [null] }, { a: [1] }, { a: [1], _a: [null, { id: 'x' }] }, { a: [1], _a: [{ id: 'x' }] }],
       ...[{ _a: {} }, { _a: null }, { _a: [] }, { _a: { id: 'x' } }, { _a: [{ id: 'x' }, null] }],
     ]
     const keys = new JsonKeys()
     for (const a of values) {
-      expect(keys.of(a) === undefined).toBe(jsonEqualityKey(a) === undefined)
       for (const b of values) {
-        if (keys.of(a) !== undefined && keys.of(b) !== undefined) {
-          expect(keys.of(a) === keys.of(b)).toBe(jsonEqualityKey(a) === jsonEqualityKey(b))
-        }
+        expect(keys.of(a) === keys.of(b), `${JSON.stringify(a)} and ${JSON.stringify(b)}`).toBe(jsonEquals(a, b))
       }
     }
   })

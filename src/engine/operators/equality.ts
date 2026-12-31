@@ -91,7 +91,7 @@ export function pairEquals(a: TypedValue, b: TypedValue): boolean | undefined {
  * `=` as membership and deduplication use it: `in`, `contains`, and every
  * `EqualityIndex` lookup. A FHIR Quantity with a comparator, which `=` refuses,
  * is compared by its JSON here, as other complex values are, so `distinct()`,
- * `union()`, and tree walks such as `descendants()` still work on data that holds one.
+ * `union()`, and tree walks such as `repeat()` still work on data that holds one.
  */
 export function itemEquals(a: TypedValue, b: TypedValue): boolean {
   if (hasComparator(a) || hasComparator(b)) {
@@ -145,24 +145,6 @@ export class EqualityIndex {
     }
     this.store(item, reading)
     return true
-  }
-
-  /**
-   * Inserts the items that equal none of the items present before the call, and
-   * returns them. Two items of one call that equal each other are both kept.
-   */
-  addRound(items: readonly TypedValue[]): TypedValue[] {
-    const fresh: TypedValue[] = []
-    const readings: (Reading | undefined)[] = []
-    for (const item of items) {
-      const reading = this.read(item)
-      if (!this.holds(item, reading)) {
-        fresh.push(item)
-        readings.push(reading)
-      }
-    }
-    fresh.forEach((item, position) => this.store(item, readings[position]))
-    return fresh
   }
 
   /** Inserts the item without looking for an equal one. */
