@@ -3,7 +3,7 @@
  * test noticed. See docs/mutation-testing.md.
  *
  * Usage:
- *   node scripts/mutate.ts changed [base]   the lines changed since `base` (origin/main)
+ *   node scripts/mutate.ts changed [base]   the lines changed since `base`, a tag or a branch (origin/main)
  *   node scripts/mutate.ts sweep [month]    one twelfth of the runtime, by month (1 to 12)
  *   node scripts/mutate.ts files <path...>  whole files, or lines such as src/values/ucum.ts:10-40 or :12
  *

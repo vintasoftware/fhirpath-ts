@@ -12,8 +12,8 @@ behavior belongs in the documentation:
 - [Precompiled DTOs](docs/precompiled-dtos.md): the build plugin, what compiles,
   and how a compiled column differs from the engine.
 - [Conformance](docs/conformance.md): suites, skips, fuzzing, and coverage.
-- [Mutation testing](docs/mutation-testing.md): commands, and what to do with a
-  change to the source that no test notices.
+- [Mutation testing](docs/mutation-testing.md): when it runs, and what to do with
+  a change to the source that no test notices.
 - [Engine comparison](docs/engine-comparison.md): comparison and architecture.
 - [Demo README](demo/README.md): playground development and deployment.
 
@@ -1206,12 +1206,6 @@ pnpm coverage
 pnpm build
 pnpm check:package
 ```
-
-After a change to the engine, the analyzer, or the compiler, also run
-`pnpm mutate:changed`. It lists the changes to the new lines that no test
-notices. Handle each one as [Mutation testing](docs/mutation-testing.md#handling-a-survivor)
-says; the expected answer of a new test comes from the specification, never from
-this engine's output.
 
 `scripts/type-perf-budget.json` sets the type-instantiation budget. Explain any
 budget increase in the same change.

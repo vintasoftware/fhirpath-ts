@@ -1,4 +1,5 @@
-# Mutation testing of one twelfth of the runtime each month (report-only): it
+# Mutation testing (report-only), of one twelfth of the runtime each month, or of
+# the lines changed since the last release when RELEASING.md says to run it. It
 # opens an issue that lists the changes to the source no test noticed. It runs no
 # pull request check. docs/mutation-testing.md says how to work through the issue.
 name: Mutation sweep
@@ -11,6 +12,10 @@ on:
     inputs:
       month:
         description: The part to run, 1 to 12. Empty runs the part of the current month.
+        required: false
+        type: string
+      since:
+        description: Run the lines changed since this tag instead of a part, such as v0.9.0.
         required: false
         type: string
 
@@ -29,6 +34,9 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          # `since` needs the tags and the history between them.
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v6
 
@@ -40,13 +48,21 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Mutate this month's part of the runtime
+      - name: Mutate the changed lines or this month's part of the runtime
         env:
           MONTH: ${{ inputs.month }}
-        run: node scripts/mutate.ts sweep ${MONTH:+"$MONTH"}
+          SINCE: ${{ inputs.since }}
+        run: |
+          if [ -n "$SINCE" ]; then
+            node scripts/mutate.ts changed "$SINCE"
+          else
+            node scripts/mutate.ts sweep ${MONTH:+"$MONTH"}
+          fi
 
+      # There is no report when no line to test changed.
       - name: Upload the full report
         id: report
+        if: hashFiles('reports/mutation/survivors.md') != ''
         uses: actions/upload-artifact@v7
         with:
           name: mutation-report
@@ -54,8 +70,10 @@ jobs:
           retention-days: 90
 
       - name: Open an issue with the survivors
+        if: hashFiles('reports/mutation/survivors.md') != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ inputs.since }}
           REPORT_URL: ${{ steps.report.outputs.artifact-url }}
         run: |
           {
@@ -67,4 +85,8 @@ jobs:
           } > issue.md
           gh label create mutation-testing --color 5319e7 \
             --description "Changes to the source that no test noticed" --force
-          gh issue create --title "Mutation sweep $(date -u +%Y-%m)" --label mutation-testing --body-file issue.md
+          title="Mutation sweep $(date -u +%Y-%m)"
+          if [ -n "$SINCE" ]; then
+            title="Mutation testing of the changes since $SINCE"
+          fi
+          gh issue create --title "$title" --label mutation-testing --body-file issue.md

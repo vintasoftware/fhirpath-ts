@@ -9,10 +9,14 @@ code forgets, which is what the specification examples and the
 [property and differential tests](conformance.md#property-and-differential-tests)
 are for.
 
+It takes minutes to hours, so it runs on GitHub: [before a release](#before-a-release)
+and [each month](#monthly-sweep). Do not run it for a pull request, and do not wait
+for it locally.
+
 ## Commands
 
 ```bash
-pnpm mutate:changed                      # the lines changed since origin/main
+pnpm mutate changed v0.9.0               # the lines changed since a tag or a branch
 pnpm mutate files src/values/ucum.ts     # a file, or lines of it: src/values/ucum.ts:10-40 or :12
 pnpm mutate sweep 10                     # one twelfth of the runtime
 ```
@@ -31,17 +35,24 @@ changes: part 3, one of the smallest, takes 11 minutes on a laptop.
 source walkers, and the Vite plugin. A survivor in code that they cover may be
 tested there. Constants that a module computes as it loads are not changed.
 
-## Before a pull request
+## Before a release
 
-After a change to the engine, the analyzer, or the compiler, run
-`pnpm mutate:changed` and handle each survivor as below.
+Run `.github/workflows/mutation-sweep.yml` with the tag of the last release:
+
+```bash
+gh workflow run mutation-sweep.yml -f since=v0.9.0
+```
+
+It tests the lines of the engine, the analyzer, and the compiler that changed
+since that tag, and opens an issue labeled `mutation-testing` with the survivors.
+A survivor does not stop a release, but a wrong answer that it leads to may.
 
 ## Monthly sweep
 
-`.github/workflows/mutation-sweep.yml` runs one twelfth of the runtime on the
-first day of each month: `src/engine`, `src/fhir`, `src/functions`,
-`src/precompiled`, and `src/values`. It opens an issue labeled
-`mutation-testing` with the survivors. A manual run takes the number of the part.
+The same workflow runs one twelfth of the runtime on the first day of each month:
+`src/engine`, `src/fhir`, `src/functions`, `src/precompiled`, and `src/values`. It
+opens the same kind of issue. A manual run takes the number of the part:
+`-f month=3`.
 
 ## Handling a survivor
 
@@ -68,7 +79,7 @@ Rules for the tests:
 - `evaluate()` leaves out an item that has no value, so `toEqual([])` also passes
   for a collection that holds one. Ask `exists()` or `count()` in the expression.
 
-## Working through a sweep issue
+## Working through an issue
 
 An agent or a person can do this. Each run opens at most one pull request, and
 the issue stays open until no survivor in it deserves a test:
@@ -84,8 +95,8 @@ the issue stays open until no survivor in it deserves a test:
    description with the two sections of [Pull requests](../AGENTS.md#pull-requests).
    A maintainer reviews and merges it.
 4. Open a separate issue for each wrong answer, and one issue for all the
-   repeated code of the sweep.
-5. Comment on the sweep issue with what was added, what was left and why, and each
+   repeated code that the issue shows.
+5. Comment on the issue with what was added, what was left and why, and each
    survivor that still deserves a test, with its expression and answer. Link the
    open questions of the pull request. Close the issue when no survivor deserves a
    test. Otherwise leave it open for the next run.
