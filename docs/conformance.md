@@ -342,6 +342,7 @@ fhirpath.js 6.0.0 also differs here, where this engine follows the specification
 | `2.98 months ~ 89.4 days` | `true` | `false` | 1 month is 30 days. fhirpath.js answers `true` for `=` |
 | `1 year + 1 day` | empty | `366 day` | Adding years or months to another unit needs an explicit conversion |
 | `2 'mg' * 3 'mg'` | `6 'mg2'` | `0.000006 'g2'` | The units multiply: `12 'cm' * 3 'cm'` is `36 'cm2'` |
+| `(@2020-01-01T10:00:00+02:00 + 1 day).hourOf()` | `10` | `8` on a host in UTC | The sum keeps the offset, as in `@1973-12-25T00:00:00.000+10:00 + 42.53 seconds`. fhirpath.js uses the timezone of the host |
 | `0.5 weeks + 0.5 weeks` | `1 week` | `1 weeks` | The same amount. A calendar word can be singular or plural |
 
 ## Property and differential tests

@@ -21,8 +21,9 @@ import { testDataPath } from './test-data.ts'
  *   calculated quantity;
  * - `round()` of a negative number;
  * - an operator on two unrelated types, such as a number and a date;
- * - hours and smaller units added to a Date, a dateTime without a timezone, and
- *   `.000` milliseconds, which fhirpath.js drops when it adds;
+ * - hours and smaller units added to a Date, a dateTime without a timezone or
+ *   with an offset other than `Z`, and `.000` milliseconds, which fhirpath.js
+ *   drops when it adds;
  * - a sum of a calendar duration and a UCUM one, quantities in years or months,
  *   and a product or quotient of two quantities.
  *
