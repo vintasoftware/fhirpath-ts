@@ -102,6 +102,7 @@ describe('a declared env value', () => {
     ['boolean', true, '%x.ofType(boolean)', [true]],
     ['System.Long', 5, '%x.ofType(System.Long)', [5n]],
     ['System.Quantity', { value: 2, unit: 'days' }, '%x = 48 hours', [true]],
+    ['System.Quantity', parseFhirJson('{ "value": 1.50, "unit": "mg" }'), "%x = 1.5 'mg'", [true]],
     ['Quantity', { value: 2, code: 'kg', system: 'http://unitsofmeasure.org' }, "%x = 2000 'g'", [true]],
     ['Resource', patient, '%x.ofType(Patient).id', ['p1']],
     ['Questionnaire.item', { linkId: 'q' }, '%x.linkId', ['q']],
@@ -345,6 +346,8 @@ describe('a declared env value', () => {
     const engine = new FhirPathEngine({ env, envTypes })
     expect(engine.evaluate('%who.family')).toEqual(['Doe'])
     expect(engine.evaluate('%rate.ofType(System.Integer)')).toEqual([])
+    const dose = { env: { dose: { value: 5, unit: 'mg' } }, envTypes: { dose: { type: 'System.Quantity' } } } as const
+    expect(new FhirPathEngine(dose).evaluate("%dose > 4 'mg'")).toEqual([true])
     expect(() => new FhirPathEngine({ env: { x: 'a' }, envTypes: { x: { type: 'System.Integer' } } as never })).toThrow(
       'The env value %x does not fit its declared type System.Integer'
     )

@@ -240,6 +240,7 @@ describe('cross-unit quantity semantics', () => {
     expect(evaluate("1 year / 2 '1'")).toEqual([{ value: 0.5, unit: 'years' }])
     expect(evaluate("1 year / 2000 'g/kg'")).toEqual([{ value: 0.5, unit: 'years' }])
     expect(evaluate('1 year / 0')).toEqual([])
+    expect(evaluate('(1 year / 0).exists()')).toEqual([false])
     expect(evaluate('1 year * 2')).toEqual([{ value: 2, unit: 'years' }])
     expect(evaluate('2 * 1 year')).toEqual([{ value: 2, unit: 'years' }])
     expect(evaluate("1 year * 1 'm'")).toEqual([])

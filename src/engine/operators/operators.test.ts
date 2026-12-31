@@ -918,6 +918,7 @@ describe('is / as', () => {
     ['@T10:00 is Time', [true]],
     ["4 'mg' is Quantity", [true]],
     ['1 is System.Any', [true]],
+    ['1 is Any', [true]],
     ['{} is Integer', []],
     ['1 is Unknown', [false]],
   ])('%s -> %j', (expression, expected) => {
@@ -959,6 +960,8 @@ describe('is / as', () => {
       "ofType() received an unknown type name 'FHIR.Boolean'"
     )
     expect(evaluate('active is FHIR.Boolean', patient, options)).toEqual([false])
+    // FHIR defines `boolean`, but no model is named `Foo`.
+    expect(() => evaluate('active as Foo.boolean', patient, options)).toThrow(FhirPathRuntimeError)
   })
 
   it('matches resource types dynamically', () => {
