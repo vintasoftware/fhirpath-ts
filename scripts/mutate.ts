@@ -5,7 +5,7 @@
  * Usage:
  *   node scripts/mutate.ts changed [base]   the lines changed since `base` (origin/main)
  *   node scripts/mutate.ts sweep [month]    one twelfth of the runtime, by month (1 to 12)
- *   node scripts/mutate.ts files <path...>  whole files, or ranges such as src/values/ucum.ts:10-40
+ *   node scripts/mutate.ts files <path...>  whole files, or lines such as src/values/ucum.ts:10-40 or :12
  *
  * It exits with an error when Stryker cannot run, never because of a survivor.
  */
@@ -144,7 +144,8 @@ if (mode === 'changed') {
   }
   run(sweepFiles(month))
 } else if (mode === 'files' && rest.length > 0) {
-  run(rest)
+  // Stryker reads `file.ts:12` as a file name, and leaves it out with a warning.
+  run(rest.map(path => path.replace(/:(\d+)$/, ':$1-$1')))
 } else {
   throw new Error('Usage: node scripts/mutate.ts changed [base] | sweep [month] | files <path...>')
 }
