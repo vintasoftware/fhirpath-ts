@@ -13,16 +13,19 @@ registerFunction('defineVariable', {
   minArity: 1,
   maxArity: 2,
   evaluate: (context, input, args, evaluateNode) => {
-    const nameValue = singleton(evaluateNode(argAt(args, 0), context, input))
+    const nameNode = argAt(args, 0)
+    const nameValue = singleton(evaluateNode(nameNode, context, input))
     if (nameValue === undefined || systemTypeOf(nameValue) !== SYSTEM_STRING) {
       throw new FhirPathTypeError('defineVariable() expects a String name')
     }
     const name = nameValue.value as string
+    // A name that the expression does not write may come from the data, so no message repeats it.
+    const written = nameNode.kind === 'string' ? ` %${name}` : ''
     if (isReservedVariableName(context, name)) {
-      throw new FhirPathTypeError(`Cannot override the environment variable %${name}`)
+      throw new FhirPathTypeError(`Cannot override the environment variable${written}`)
     }
     if (context.variables.has(name)) {
-      throw new FhirPathTypeError(`Variable %${name} is already defined in this scope`)
+      throw new FhirPathTypeError(`Variable${written} is already defined in this scope`)
     }
     // The value expression evaluates against the function input, e.g.
     // Patient.name.defineVariable('n2', skip(1).first()).
