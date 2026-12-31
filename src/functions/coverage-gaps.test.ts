@@ -88,7 +88,9 @@ describe('remaining branch coverage', () => {
     const patient = { resourceType: 'Patient', id: 'p' }
     expect(evaluate('$this is FHIR.Patient', patient, { model })).toEqual([true])
     expect(evaluate('$this is FHIR.Resource', patient, { model })).toEqual([true])
-    expect(evaluate('$this is FHIR.Unknown', patient, { model })).toEqual([false])
+    expect(() => evaluate('$this is FHIR.Unknown', patient, { model })).toThrow(
+      "Operator 'is' received an unknown type name 'FHIR.Unknown'"
+    )
     expect(evaluate('$this is Resource', patient, { model })).toEqual([true])
     expect(evaluate('$this is Integer', patient, { model })).toEqual([false])
     expect(evaluate('1 is Integer', patient, { model })).toEqual([true])

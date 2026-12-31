@@ -60,14 +60,28 @@ failing case.
   with `tests: true`. A check of the source cannot tell what the bundler drops, and
   a build that loads the compiled modules runs them in Node, not in the browser.
 
+## Pull requests
+
+The description of every pull request starts with these two sections:
+
+- **Production code.** List each changed file that the package ships (`files` in
+  `package.json`), with what changes and what a user can notice. Write "None" when
+  only tests, documentation, or scripts change. The title of a pull request that
+  changes production code does not start with `test:` or `docs:`.
+- **Open questions.** List each behavior that a maintainer has to decide, because
+  the sources of [Choosing a behavior](#choosing-a-behavior) and this engine
+  disagree, or none of them settles it. Give the text of the specification, the
+  answer of fhirpath.js, and the answer of this engine. Write "None" when there is
+  none. To run fhirpath.js:
+
+  ```bash
+  pnpm exec fhirpath -m r4 -r '{"resourceType":"Patient"}' -e '$this is Patient'
+  ```
+
 ## Required checks
 
-Run the checks of [README.md](README.md#development) that match the change, and:
-
-- after a change to the engine, the analyzer, or the compiler, run
-  `pnpm mutate:changed` and handle each survivor as
-  [Mutation testing](docs/mutation-testing.md#handling-a-survivor) says;
-- after a change to `host()` in `src/precompile/dto.ts`, to which types a compiler
-  rule accepts, or to how `src/precompile` or `src/precompiled` reads a decimal or
-  a Quantity, run `src/precompile/differential-fuzz.test.ts` once with `RUNS` at
-  10,000.
+Run the checks of [README.md](README.md#development) that match the change. After a
+change to `host()` in `src/precompile/dto.ts`, to which types a compiler rule
+accepts, or to how `src/precompile` or `src/precompiled` reads a decimal or a
+Quantity, also run `src/precompile/differential-fuzz.test.ts` once with `RUNS` at
+10,000.

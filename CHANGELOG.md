@@ -8,8 +8,23 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 
 ## Unreleased
 
+### Changed
+
+- **Breaking:** `is` and `is()` throw a `FhirPathRuntimeError` for a type name that
+  does not exist, such as `Patient is Foo` or `active is FHIR.Boolean`, as `as`,
+  `as()`, and `ofType()` do, also on an empty input. They answered `false`, which
+  hid a misspelled name, or `true` for a System value when only the case differed,
+  as in `'a' is STRING`. See
+  [Deviations from the specification](docs/conformance.md#deviations-from-the-specification).
+- **Breaking:** without a model, every type test throws for a `System` name that
+  does not exist, such as `1 is System.Banana` or `ofType(System.string)`. They
+  answered `false` or empty. No other name is refused without a model.
+
 ### Fixed
 
+- The static checkers and strict evaluation report `unknown-type` for a System
+  type name qualified with the model's namespace, such as `FHIR.Boolean` or
+  `FHIR.String`. They read it as the System type, while the engine throws.
 - `new FhirPathEngine()` copies its `varTypes`, as it copies its other defaults. A
   change to that record after construction no longer changes what strict
   evaluation reports.

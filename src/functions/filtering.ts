@@ -115,11 +115,13 @@ registerFunction('is', {
   minArity: 1,
   maxArity: 1,
   evaluate: (context, input, args) => {
+    const parts = typePartsFromArgument('is', argAt(args, 0))
+    requireKnownType(context, 'is()', parts)
     const item = singleton(input)
     if (item === undefined) {
       return []
     }
-    return wrapBoolean(itemMatchesType(context, item, typePartsFromArgument('is', argAt(args, 0)), 'is'))
+    return wrapBoolean(itemMatchesType(context, item, parts, 'is'))
   },
 })
 
