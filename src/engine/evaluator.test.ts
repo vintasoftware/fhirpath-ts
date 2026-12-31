@@ -155,9 +155,9 @@ describe('special and environment variables', () => {
 
   it('System-qualified type names are case-sensitive', () => {
     expect(evaluate("'x' is System.String")).toEqual([true])
-    expect(evaluate("'x' is System.STRING")).toEqual([false])
+    expect(() => evaluate("'x' is System.STRING")).toThrow("unknown type name 'System.STRING'")
     expect(evaluate('1 is System.Integer')).toEqual([true])
-    expect(evaluate('1 is System.integer')).toEqual([false])
+    expect(() => evaluate('1 is System.integer')).toThrow("unknown type name 'System.integer'")
   })
 })
 
