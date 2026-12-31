@@ -3,7 +3,7 @@ import fc from 'fast-check'
 import type { Root } from './programs.ts'
 
 /**
- * Generated resources for the precompiler's differential test. They hold the
+ * Generated resources for the differential tests of the precompiler and the checker. They hold the
  * shapes that a compiled column could read differently from the engine:
  * decimals with trailing zeros, Quantities that are equal in different units,
  * primitives with a `_name` sibling, with and without a value, and extensions

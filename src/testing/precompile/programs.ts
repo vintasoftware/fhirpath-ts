@@ -21,7 +21,7 @@ import type { Lib } from './harness.ts'
 import type { CallerValues } from './resources.ts'
 
 /**
- * Generated DTO modules for the precompiler's differential test: registered
+ * Generated DTO modules for the differential tests of the precompiler and the checker: registered
  * DTOs whose columns call each other, and views that call them. Each class is
  * written after the ones it can call, so a call reads what those columns yield.
  */
@@ -123,6 +123,12 @@ export const calledProgramArb: fc.Arbitrary<Program> = calledPlanArb.map(plan =>
 /** The same, where columns also read env, caller env, vars, and the projected resource. */
 export const boundProgramArb: fc.Arbitrary<Program> = calledPlanArb.map(plan => writeProgram(plan, true))
 
+/**
+ * `boundProgramArb` with only the calls that the checker types exactly: no two columns share a name, and every
+ * value of a call's focus fits the column.
+ */
+export const fittingProgramArb: fc.Arbitrary<Program> = calledPlanArb.map(plan => writeProgram(plan, true, true))
+
 /** The env of a bound program's engine. */
 const ENGINE_ENV = { limit: 1, rate: 1.5, words: ['official', 'a', 'b'] }
 const ENGINE_EXTERNALS: readonly Focus[] = [
@@ -186,7 +192,7 @@ function bindings(
   return [options, externals]
 }
 
-function writeProgram(plans: ProgramPlan, bound: boolean): Program {
+function writeProgram(plans: ProgramPlan, bound: boolean, fittingCalls = false): Program {
   const callables: Callable[] = []
   const classes: ClassSpec[] = []
   const views = new Map<Root, { name: string; options: ClassSpec['options']; externals: Focus[] }>()
@@ -199,6 +205,7 @@ function writeProgram(plans: ProgramPlan, bound: boolean): Program {
       iterating: false,
       externals: [...externals],
       callables: [...callables, ...own],
+      fittingCalls,
     })
     if (bound && base === undefined) {
       plan.vars.forEach((plan, index) => {
@@ -210,7 +217,8 @@ function writeProgram(plans: ProgramPlan, bound: boolean): Program {
     // Registration fails where two columns of one name take the same values, so the second gets a name of its own.
     const columns = plan.columns.map(column => {
       const taken =
-        kind === 'dto' && callables.some(other => other.name === column.name && typesOverlap(model, other.root, type))
+        kind === 'dto' &&
+        callables.some(other => other.name === column.name && (fittingCalls || typesOverlap(model, other.root, type)))
       return { ...column, name: taken ? `${column.name}${classes.length}` : column.name }
     })
     const own: Callable[] = []
@@ -315,7 +323,7 @@ const HOST_FUNCTIONS = {
       [input, ...args].map(items => items.map(item => `${typeof item} ${JSON.stringify(item)}`).join()),
   },
   // No signature: the result type is unknown.
-  kept: { fn: (input: unknown[]) => input },
+  kept: { maxArity: 1, fn: (input: unknown[]) => input },
   // The checker does not count what a host function returns, so what follows can throw.
   letters: {
     signature: { input: { types: [STRING] }, result: { types: [STRING] } },
