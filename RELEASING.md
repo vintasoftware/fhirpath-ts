@@ -40,7 +40,7 @@ time, step 3 below moves these entries into the version's section.
    long locally, and opens an issue with the changes that no test notices:
 
    ```sh
-   gh workflow run mutation-sweep.yml -f since=v0.1.0   # the last tag
+   gh workflow run mutation-testing.yml -f since=v0.1.0   # the last tag
    ```
 
 3. **Update `CHANGELOG.md`.** Move what is under `Unreleased` into a new section

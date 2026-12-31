@@ -181,6 +181,8 @@ describe('type safety and strict evaluation rules', () => {
   it('without a model, does not report a type name that a model may define', () => {
     expect(codes('1 is Integer', {})).toEqual([])
     expect(codes('1 is Banana', {})).toEqual([])
+    expect(codes('1 is FHIR.Banana', {})).toEqual([])
+    expect(codes('1 is System.Banana', {})).toEqual(['unknown-type'])
   })
 
   it.each(['is NAME', '.is(NAME)', 'as NAME', '.as(NAME)', '.ofType(NAME)'])(

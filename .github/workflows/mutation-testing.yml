@@ -1,32 +1,24 @@
-# Mutation testing (report-only), of one twelfth of the runtime each month, or of
-# the lines changed since the last release when RELEASING.md says to run it. It
-# opens an issue that lists the changes to the source no test noticed. It runs no
-# pull request check. docs/mutation-testing.md says how to work through the issue.
-name: Mutation sweep
+# Mutation testing (report-only) of the lines changed since the last release.
+# RELEASING.md says when to run it. It opens an issue that lists the changes to the
+# source no test noticed, and docs/mutation-testing.md says how to work through it.
+name: Mutation testing
 
 on:
-  schedule:
-    # The first day of each month, 05:00 UTC.
-    - cron: '0 5 1 * *'
   workflow_dispatch:
     inputs:
-      month:
-        description: The part to run, 1 to 12. Empty runs the part of the current month.
-        required: false
-        type: string
       since:
-        description: Run the lines changed since this tag instead of a part, such as v0.9.0.
-        required: false
+        description: The tag of the last release, such as v0.9.0.
+        required: true
         type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: mutation-sweep
+  group: mutation-testing
 
 jobs:
-  sweep:
+  mutate:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     permissions:
@@ -48,16 +40,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Mutate the changed lines or this month's part of the runtime
+      - name: Mutate the changed lines
         env:
-          MONTH: ${{ inputs.month }}
           SINCE: ${{ inputs.since }}
-        run: |
-          if [ -n "$SINCE" ]; then
-            node scripts/mutate.ts changed "$SINCE"
-          else
-            node scripts/mutate.ts sweep ${MONTH:+"$MONTH"}
-          fi
+        run: node scripts/mutate.ts changed "$SINCE"
 
       # There is no report when no line to test changed.
       - name: Upload the full report
@@ -85,8 +71,4 @@ jobs:
           } > issue.md
           gh label create mutation-testing --color 5319e7 \
             --description "Changes to the source that no test noticed" --force
-          title="Mutation sweep $(date -u +%Y-%m)"
-          if [ -n "$SINCE" ]; then
-            title="Mutation testing of the changes since $SINCE"
-          fi
-          gh issue create --title "$title" --label mutation-testing --body-file issue.md
+          gh issue create --title "Mutation testing of the changes since $SINCE" --label mutation-testing --body-file issue.md

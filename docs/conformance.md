@@ -239,8 +239,8 @@ Every type test refuses a type name that does not exist: `Patient is Foo`,
 type identifier, the evaluator will throw an error". The official suites expect
 `false` from `is` (`testType22`, `testTypeNames35`, `36`, and `79`), and R5 notes
 at `testType22` that "Some systems may return an error". Without a model the
-engine does not know which types exist, so it refuses no name: `1 is Unknown` is
-`false`.
+engine knows only the System types, so it refuses `1 is System.Unknown` and no other
+name: `1 is Unknown` is `false`.
 
 `System.Any` is the base type of the System types, so `1 is System.Any` is true.
 FHIRPath 3.0.0 does not say that the types of a model derive from it, and

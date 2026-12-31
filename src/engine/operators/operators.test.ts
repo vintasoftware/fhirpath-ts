@@ -964,6 +964,14 @@ describe('is / as', () => {
       // The name is wrong whatever the data.
       expect(() => run({ resourceType: 'Patient' })).toThrow(FhirPathRuntimeError)
     }
+    // Without a model the engine still knows the System types, and no others.
+    const plain = (name: string) => () => evaluate(expression.replace('NAME', name), patient)
+    expect(plain('System.Banana')).toThrow(
+      new FhirPathRuntimeError(`${subject} received an unknown type name 'System.Banana'`)
+    )
+    for (const name of ['System.Boolean', 'FHIR.Boolean', 'Foo.boolean', 'Foo']) {
+      expect(plain(name), name).not.toThrow()
+    }
   })
 
   it('System.Any is the base type of the System types, not of the types of the model', () => {

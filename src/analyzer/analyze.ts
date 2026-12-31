@@ -1914,18 +1914,16 @@ class Analyzer {
 
   /** The canonical form of a type name, or why it names no type. */
   private resolveTypeName(parts: string[]): { type?: string; problem?: string } {
-    if (parts.length === 2 && parts[0] === 'System') {
-      return SYSTEM_TYPE_LOCAL_NAMES.has(parts[1] as string)
-        ? { type: `System.${parts[1]}` }
-        : { problem: `Unknown type 'System.${parts[1]}'` }
+    const system = parts.length === 2 && parts[0] === 'System'
+    if (!isKnownTypeName(this.model, parts)) {
+      return parts.length === 1 || system || parts[0] === this.model?.namespace
+        ? { problem: `Unknown type '${parts.join('.')}'` }
+        : { problem: `Unknown namespace '${parts[0]}'` }
+    }
+    if (system) {
+      return { type: parts.join('.') }
     }
     const name = parts.length === 2 ? (parts[1] as string) : (parts[0] as string)
-    if (parts.length === 2 && this.model && parts[0] !== this.model.namespace) {
-      return { problem: `Unknown namespace '${parts[0]}'` }
-    }
-    if (this.model && !isKnownTypeName(this.model, parts)) {
-      return { problem: `Unknown type '${parts.join('.')}'` }
-    }
     const resolved = this.model?.resolveType(name)
     return { type: resolved ?? (SYSTEM_TYPE_LOCAL_NAMES.has(name) ? `System.${name}` : name) }
   }

@@ -9,16 +9,14 @@ code forgets, which is what the specification examples and the
 [property and differential tests](conformance.md#property-and-differential-tests)
 are for.
 
-It takes minutes to hours, so it runs on GitHub: [before a release](#before-a-release)
-and [each month](#monthly-sweep). Do not run it for a pull request, and do not wait
-for it locally.
+It takes minutes to hours, so it runs on GitHub, [before a release](#before-a-release).
+Do not run it for a pull request, and do not wait for it locally.
 
 ## Commands
 
 ```bash
 pnpm mutate changed v0.9.0               # the lines changed since a tag or a branch
 pnpm mutate files src/values/ucum.ts     # a file, or lines of it: src/values/ucum.ts:10-40 or :12
-pnpm mutate sweep 10                     # one twelfth of the runtime
 ```
 
 Each one prints the survivors and writes them to `reports/mutation/survivors.md`.
@@ -28,8 +26,7 @@ score says nothing about the engine.
 
 A run starts with the whole suite, about 30 seconds, and then takes 3 to 10
 seconds of one worker for each change to the source. `stryker.config.js` uses
-four workers, which need about 5 GB. One twelfth of the runtime is 700 to 1,500
-changes: part 3, one of the smallest, takes 11 minutes on a laptop.
+four workers, which need about 5 GB. On GitHub, 728 changes took 13 minutes.
 
 `vitest.mutation.config.ts` leaves out the tests of the CLI, the ESLint rule, the
 source walkers, and the Vite plugin. A survivor in code that they cover may be
@@ -37,22 +34,15 @@ tested there. Constants that a module computes as it loads are not changed.
 
 ## Before a release
 
-Run `.github/workflows/mutation-sweep.yml` with the tag of the last release:
+Run `.github/workflows/mutation-testing.yml` with the tag of the last release:
 
 ```bash
-gh workflow run mutation-sweep.yml -f since=v0.9.0
+gh workflow run mutation-testing.yml -f since=v0.9.0
 ```
 
 It tests the lines of the engine, the analyzer, and the compiler that changed
 since that tag, and opens an issue labeled `mutation-testing` with the survivors.
 A survivor does not stop a release, but a wrong answer that it leads to may.
-
-## Monthly sweep
-
-The same workflow runs one twelfth of the runtime on the first day of each month:
-`src/engine`, `src/fhir`, `src/functions`, `src/precompiled`, and `src/values`. It
-opens the same kind of issue. A manual run takes the number of the part:
-`-f month=3`.
 
 ## Handling a survivor
 
