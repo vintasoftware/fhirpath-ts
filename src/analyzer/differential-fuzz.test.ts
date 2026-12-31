@@ -24,10 +24,9 @@ import { DATA_INDEPENDENT_ERROR_CODES } from './diagnostic-codes.ts'
  * column that the checker calls single gives at most one value.
  *
  * A column that throws is not compared, because the checker does not promise to
- * report every error. The generated classes also leave out two kinds of call
- * where the checker can miss a type. A call to a name that several columns share
- * runs the first of them on an empty focus. A call on a focus that may hold a
- * value the column does not fit runs the column on that value too.
+ * report every error. The generated classes also leave out a call where the
+ * checker can miss a type: on a focus that may hold a value the column does not
+ * fit, which runs the column on that value too.
  */
 
 /**

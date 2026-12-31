@@ -217,8 +217,7 @@ function writeProgram(plans: ProgramPlan, bound: boolean, fittingCalls = false):
     // Registration fails where two columns of one name take the same values, so the second gets a name of its own.
     const columns = plan.columns.map(column => {
       const taken =
-        kind === 'dto' &&
-        callables.some(other => other.name === column.name && (fittingCalls || typesOverlap(model, other.root, type)))
+        kind === 'dto' && callables.some(other => other.name === column.name && typesOverlap(model, other.root, type))
       return { ...column, name: taken ? `${column.name}${classes.length}` : column.name }
     })
     const own: Callable[] = []

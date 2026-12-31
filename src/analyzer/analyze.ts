@@ -1144,11 +1144,38 @@ class Analyzer {
         ordered: singletonOrder(input.single, input.ordered),
       }
     }
-    const expressionResult = this.expressionFunctionResult(node, custom, input, scope)
-    if (expressionResult !== undefined) {
-      return callResult(expressionResult, this.runtime)
+    const result =
+      this.expressionFunctionResult(node, custom, input, scope) ?? applyResultRule(signature.result, input, argStates)
+    const onEmptyFocus = custom && this.emptyFocusResult(node, custom, input, scope)
+    return callResult(onEmptyFocus === undefined ? result : unionStates([result, onEmptyFocus]), this.runtime)
+  }
+
+  /**
+   * What a call also yields when its focus is empty at run time, which runs the
+   * first declaration of the name. Undefined where `chosen` covers the first,
+   * the focus is the `$this` of the expression, which holds an item, or the call
+   * is in a body that may never run. A native function's result there is unknown,
+   * and is left out too.
+   */
+  private emptyFocusResult(
+    node: AstNode & { kind: 'call' },
+    chosen: Declaration,
+    input: StaticState,
+    scope: VariableScope
+  ): StaticStateLike | undefined {
+    const first = declarations(this.functions, node.name)[0]
+    const covered = first === chosen || (first !== undefined && chosen.possibleBodies?.includes(first) === true)
+    const holdsItem = input === this.focusState() && this.activeExpressionFunctions.size === 0
+    if (first?.expression === undefined || covered || holdsItem || this.inPossibleBody) {
+      return undefined
     }
-    return callResult(applyResultRule(signature.result, input, argStates), this.runtime)
+    const reported = this.diagnostics.length
+    const empty = singleState([])
+    const result =
+      this.expressionFunctionResult(node, first, empty, scope, false) ??
+      applyResultRule(this.toSignature(first.signature).result, empty, [])
+    this.diagnostics.length = reported
+    return result
   }
 
   /**

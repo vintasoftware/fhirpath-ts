@@ -2790,4 +2790,24 @@ describe('a called column that reads its caller context', () => {
     expect(Row.from(observation)).toEqual({ owner: 'Patient/o1' })
     expect(analyzeDto(Row)).toEqual([])
   })
+
+  it('types a call by the first declaration of its name too, where the focus can be empty', () => {
+    class PatientDto extends r4.defineDto('Patient') {
+      total = this.column('count()')
+    }
+    class ObservationDto extends r4.defineDto('Observation') {
+      total = this.column('status')
+    }
+    const engine = r4.register(PatientDto, ObservationDto)
+    class PatientRow extends engine.defineView('Patient') {
+      total = this.column('contained.ofType(Observation).total().ofType(System.Integer)')
+    }
+    expect(PatientRow.from({ resourceType: 'Patient' })).toEqual({ total: 0 })
+    expect(analyzeDto(PatientRow)).toEqual([])
+    // The row's own Observation is never an empty focus.
+    class ObservationRow extends engine.defineView('Observation') {
+      total = this.column('total().ofType(System.Integer)')
+    }
+    expect(analyzeDto(ObservationRow)).toMatchObject([{ code: 'always-empty' }])
+  })
 })

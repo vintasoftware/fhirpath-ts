@@ -25,6 +25,10 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - The static checkers and strict evaluation report `unknown-type` for a System
   type name qualified with the model's namespace, such as `FHIR.Boolean` or
   `FHIR.String`. They read it as the System type, while the engine throws.
+- Where several DTOs register a column of the same name, an empty focus runs the
+  first one. The checkers and strict evaluation now type the call by that column
+  too. They could warn `always-empty`, or report `equality-incompatible`, for a
+  call that gives a value.
 - `new FhirPathEngine()` copies its `varTypes`, as it copies its other defaults. A
   change to that record after construction no longer changes what strict
   evaluation reports.
