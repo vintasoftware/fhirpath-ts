@@ -8,7 +8,7 @@ import { FhirPathTypeError, ProjectionRowError } from '../errors.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import * as runtime from '../precompiled/index.ts'
 import { r4, r4Model } from '../r4/index.ts'
-import { both, ENGINE, type From, type Lib, outcome, PRECOMPILED } from '../testing/precompile/harness.ts'
+import { both, compilePair, ENGINE, type From, type Lib, outcome, PRECOMPILED } from '../testing/precompile/harness.ts'
 import { DtoCompiler } from './dto.ts'
 import { moduleAppendix } from './modules.ts'
 
@@ -2415,6 +2415,37 @@ describe('classes the compiler refuses', () => {
     expect(reasons(Row)).toEqual([refusal])
     expect(outcome(Row, { resourceType: 'Patient', address: [{ city: 'Recife' }] })).toEqual({ value: [1] })
     expect(outcome(Row, sparse)).toEqual({ value: ['name'] })
+  })
+
+  // The step after the call may get the type of either declaration, except on the row, which is never empty.
+  it.each([
+    ['Patient', 'contained.ofType(Observation).size().ofType(System.Integer)', 0, [/mixes its types/]],
+    ['Patient', 'contained.ofType(Observation).size() = 0', true, []],
+    ['Observation', 'size().upper()', 'TEXT', []],
+    ['Observation', 'Observation.size().upper()', 'TEXT', []],
+    ['Observation', '%resource.size().upper()', 'TEXT', []],
+  ] as const)('a native function with two declarations, on %s: %s', (resourceType, expression, value, refusals) => {
+    const { engine, precompiled, unsupported } = compilePair(lib => {
+      const size = (type: string, result: string, fn: (input: unknown[]) => unknown[]) => ({
+        signature: { input: { types: [type] }, result: { types: [result], single: true } },
+        fn,
+      })
+      const overloads = [
+        size('Patient', 'System.Integer', input => [input.length]),
+        size('Observation', 'System.String', () => ['text']),
+      ]
+      const base = new lib.FhirPathEngine({ model: lib.r4Model, functions: { size: { overloads } } })
+      class Row extends base.defineView(resourceType as 'Patient') {
+        value = this.column(expression as string)
+      }
+      return { Row }
+    })
+    expect(analyzeDto(engine.Row)).toEqual([])
+    expect(outcome(engine.Row, { resourceType })).toEqual({ value })
+    expect(unsupported.map(({ reason }) => reason)).toEqual(refusals.map(reason => expect.stringMatching(reason)))
+    if (unsupported.length === 0) {
+      expect(outcome(precompiled.Row, { resourceType })).toEqual({ value })
+    }
   })
 
   it.each([

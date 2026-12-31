@@ -389,7 +389,8 @@ export class Writer {
     const typed: (() => Focus)[] = narrowed({ ...focus, text }).map(next => () => next)
     const same: (() => Focus)[] = []
     if (kinds.has('String') || kinds.has('Numeric')) {
-      native.push(() => to('describe()', { types: [STRING], many: true }))
+      // It gives an Integer for numbers, and an empty focus runs the declaration for text.
+      native.push(() => to('describe()', { types: kinds.has('Numeric') ? [INTEGER, STRING] : [STRING], many: true }))
     }
     if (kinds.has('String')) {
       native.push(() => to('letters()', { types: [STRING], many: true }))

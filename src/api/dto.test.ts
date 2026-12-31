@@ -2846,6 +2846,7 @@ describe('a column name that several DTOs register, where an empty focus runs th
     // The row is never an empty focus.
     ['Observation', 'total().ofType(System.Integer)', 'always-empty'],
     ['Observation', 'total() > 5', 'operand-type'],
+    ['Observation', 'Observation.total() > 5', 'operand-type'],
     // The first column gives nothing on an empty focus.
     ['Patient', 'contained.ofType(Observation).first().amount() > 5', 'operand-type'],
   ] as const)('still reports a mistake, on %s: %s', (root, expression, code) => {

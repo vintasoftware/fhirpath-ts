@@ -344,8 +344,8 @@ const HOST_FUNCTIONS = {
         fn: (input: unknown[]) => [input.length === 0 ? 'no text' : 'text'],
       },
       {
-        signature: { input: { types: [INTEGER] }, result: { types: [STRING] } },
-        fn: (input: unknown[]) => [input.length === 0 ? 'no number' : 'number'],
+        signature: { input: { types: [INTEGER] }, result: { types: [INTEGER] } },
+        fn: (input: unknown[]) => [input.length],
       },
     ],
   },

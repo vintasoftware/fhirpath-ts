@@ -205,16 +205,19 @@ export interface StaticState extends StaticStateLike {
   exactTypes?: string[]
   /** True until the raw input has been narrowed or navigated through the model. */
   rawInput?: boolean
+  /** True for the row itself, which is never empty. Every step that can drop an item removes it. */
+  holdsItem?: true
 }
 
 const UNKNOWN: StaticState = { types: undefined, single: undefined, ordered: undefined }
 
 /**
- * A function may drop items, so its result is never the focus object itself. A
- * runtime-analyzed result no longer has exact facts about its input focus either.
+ * A function may drop items, and a runtime-analyzed result no longer has exact
+ * facts about its input focus.
  */
-function callResult(state: StaticStateLike, runtime: boolean): StaticState {
-  return runtime ? withSingle(state, state.single) : { ...state }
+function callResult(state: StaticState, runtime: boolean): StaticState {
+  const { holdsItem: _, ...rest } = state
+  return runtime ? withSingle(rest, rest.single) : rest
 }
 
 /**
@@ -679,6 +682,7 @@ class Analyzer {
       // Strict evaluation gives a root a type only for data that has it: JSON says it in
       // `resourceType`, a declared datatype root refuses JSON, and a DTO types its subject.
       rawInput: !this.runtime,
+      holdsItem: true,
       ...(this.root.types === undefined && { untypedSource: 'input' }),
       ...(this.root.exactTypes !== undefined && { exactTypes: this.root.exactTypes }),
     }
@@ -922,8 +926,9 @@ class Analyzer {
           )
         }
         // No exact type matches the name, so the static types answer, as after ofType().
-        const { exactTypes: _, ...rest } = input
-        return { ...rest, types: matchingTypes }
+        const { exactTypes: _, holdsItem, ...rest } = input
+        const keepsAll = holdsItem === true && input.types.every(type => matchingTypes.includes(type))
+        return { ...rest, types: matchingTypes, ...(keepsAll && { holdsItem }) }
       }
     }
     const found: string[] = []
@@ -1161,9 +1166,8 @@ class Analyzer {
   /**
    * What a call also yields when its focus is empty at run time, which runs the
    * first declaration of the name. Undefined where `chosen` covers the first, or
-   * the focus is the row itself, outside every lambda and body, which holds an
-   * item. Unknown in a body that may never run, which walks no other body. Also
-   * undefined for a native first declaration, which can type the call too narrowly.
+   * the focus surely holds an item. Unknown in a body that may never run, which
+   * walks no other body.
    */
   private emptyFocusResult(
     node: AstNode & { kind: 'call' },
@@ -1172,9 +1176,8 @@ class Analyzer {
     scope: VariableScope
   ): StaticStateLike | undefined {
     const first = declarations(this.functions, node.name)[0]
-    const covered = first === chosen || (first !== undefined && chosen.possibleBodies?.includes(first) === true)
-    const isRow = input === this.focusState() && this.frames.length === 1
-    if (first?.expression === undefined || covered || isRow) {
+    const holdsItem = input.holdsItem === true || (input.exactTypes?.length ?? 0) > 0
+    if (first === undefined || first === chosen || chosen.possibleBodies?.includes(first) === true || holdsItem) {
       return undefined
     }
     if (this.inPossibleBody) {
