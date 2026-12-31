@@ -920,6 +920,7 @@ describe('is / as', () => {
     ['1 is System.Any', [true]],
     ['1 is Any', [true]],
     ['{} is Integer', []],
+    ['{}.is(Integer)', []],
     ['1 is Unknown', [false]],
   ])('%s -> %j', (expression, expected) => {
     expect(evaluate(expression)).toEqual(expected)
@@ -948,25 +949,49 @@ describe('is / as', () => {
     expect(evaluate('active is boolean', patient, options)).toEqual([true])
   })
 
-  it('refuses an unknown model-qualified name in as, as ofType() and as() do', () => {
+  // FHIRPath 3.0.0: the identifier "must resolve to the name of a type in a model", in every type test.
+  it.each([
+    ['active is NAME', "Operator 'is'"],
+    ['active.is(NAME)', 'is()'],
+    ['active as NAME', "Operator 'as'"],
+    ['active.as(NAME)', 'as()'],
+    ['active.ofType(NAME)', 'ofType()'],
+  ])('refuses a type name that does not exist: %s', (expression, subject) => {
+    // Type names are case-sensitive, FHIR defines `boolean`, and no model is named `Foo`.
+    for (const name of ['FHIR.Boolean', 'System.boolean', 'BOOLEAN', 'Foo.boolean', 'Foo']) {
+      const run = (input: unknown) => evaluate(expression.replace('NAME', name), input, { model: r4Model })
+      expect(() => run(patient)).toThrow(new FhirPathRuntimeError(`${subject} received an unknown type name '${name}'`))
+      // The name is wrong whatever the data.
+      expect(() => run({ resourceType: 'Patient' })).toThrow(FhirPathRuntimeError)
+    }
+    // Without a model the engine still knows the System types, and no others.
+    const plain = (name: string) => () => evaluate(expression.replace('NAME', name), patient)
+    expect(plain('System.Banana')).toThrow(
+      new FhirPathRuntimeError(`${subject} received an unknown type name 'System.Banana'`)
+    )
+    for (const name of ['System.Boolean', 'FHIR.Boolean', 'Foo.boolean', 'Foo']) {
+      expect(plain(name), name).not.toThrow()
+    }
+  })
+
+  it('System.Any is the base type of the System types, not of the types of the model', () => {
     const options = { model: r4Model }
-    expect(() => evaluate('active as FHIR.Boolean', patient, options)).toThrow(
-      "Operator 'as' received an unknown type name 'FHIR.Boolean'"
-    )
-    expect(() => evaluate('active.as(FHIR.Boolean)', patient, options)).toThrow(
-      "as() received an unknown type name 'FHIR.Boolean'"
-    )
-    expect(() => evaluate('active.ofType(FHIR.Boolean)', patient, options)).toThrow(
-      "ofType() received an unknown type name 'FHIR.Boolean'"
-    )
-    expect(evaluate('active is FHIR.Boolean', patient, options)).toEqual([false])
-    // FHIR defines `boolean`, but no model is named `Foo`.
-    expect(() => evaluate('active as Foo.boolean', patient, options)).toThrow(FhirPathRuntimeError)
+    expect(evaluate('1 is System.Any', patient, options)).toEqual([true])
+    expect(evaluate('$this is System.Any', patient, options)).toEqual([false])
+    expect(evaluate('active is System.Any', patient, options)).toEqual([false])
   })
 
   it('matches resource types dynamically', () => {
     expect(evaluate('$this is Patient', patient)).toEqual([true])
     expect(evaluate('$this is Encounter', patient)).toEqual([false])
+    // An unqualified `System` is a type name, not the namespace.
+    expect(evaluate('$this is System', { resourceType: 'System' })).toEqual([true])
+  })
+
+  it('does not name an untyped object Object', () => {
+    const named = { ...patient, name: [{ family: 'Chalmers' }] }
+    expect(evaluate('name is Object', named)).toEqual([false])
+    expect(evaluate('name.ofType(Object).exists()', named)).toEqual([false])
   })
 
   it('as keeps matching items and drops the rest', () => {

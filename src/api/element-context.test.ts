@@ -276,6 +276,11 @@ describe('toTyped()', () => {
     expect(r4.evaluate('%resource.linkId', typed, { env: { resource: { linkId: 'host' } } })).toEqual(['host'])
   })
 
+  it('keeps the digits of a decimal that evaluateTyped() returned', () => {
+    const [decimal] = r4.evaluateTyped('1.50')
+    expect(r4.evaluate('toString()', r4.toTyped(decimal?.value, 'decimal'))).toEqual(['1.50'])
+  })
+
   it('refuses values it cannot type', () => {
     expect(() => r4.toTyped({ linkId: 'x' }, 'QuestionnaireResponse.item', { in: response })).toThrow(
       'not inside the resource'

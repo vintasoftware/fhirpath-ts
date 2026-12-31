@@ -24,7 +24,7 @@ const PARSED_TYPES: ReadonlySet<string> = new Set([SYSTEM_DATE, SYSTEM_DATETIME,
 
 /**
  * A JSON value as the canonical type `type`, or undefined when it is not one. A
- * resource keeps the type it states, which must be `type` or derive from it.
+ * resource keeps the type it states, which may be another one than `type`.
  * Any other object becomes a `type`; its elements are not checked. A FHIR type
  * other than a primitive needs the model.
  */
@@ -47,8 +47,7 @@ export function jsonAsType(value: unknown, type: string, model: ModelProvider | 
   if (model === undefined || typeof value !== 'object' || Array.isArray(value) || value instanceof Decimal) {
     return undefined
   }
-  const typed = typedJson(value, type.slice(model.namespace.length + 1), model)
-  return typed !== undefined && model.isSubtypeOf(typed.type, type) ? typed : undefined
+  return typedJson(value, type.slice(model.namespace.length + 1), model)
 }
 
 /** `{ value, unit }`, the plain form in which an evaluation returns a System.Quantity, as that Quantity. */

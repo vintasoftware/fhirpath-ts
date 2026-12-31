@@ -30,6 +30,7 @@ export function toTyped(
     throw new FhirPathTypeError(`toTyped(): unknown type '${type}'`)
   }
   const typed = options?.in === undefined ? jsonAsType(value, declared, model) : locate(value, options.in, model)
+  // A resource keeps the type it states, and `locate` finds a value of any type.
   if (typed === undefined || !model.isSubtypeOf(typed.type, declared)) {
     const found = value === undefined || value === null ? 'empty' : (typed ?? toTypedValue(value)).type
     throw new FhirPathTypeError(`toTyped(): the value is ${found}, not ${declared}`)
