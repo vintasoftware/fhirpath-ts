@@ -13,15 +13,21 @@ import { testDataPath } from './test-data.ts'
 /**
  * Compares generated expressions with fhirpath.js on the official Patient
  * fixture. The generator leaves out what the engines are known to answer
- * differently, so a failure is something new. Reasons are in docs/conformance.md
- * and the quirk manifest. It leaves out:
+ * differently, so a failure is something new:
  *
- * - integers outside 32 bits, and `/` and `mod` on decimals, which fhirpath.js
- *   calculates with floats;
+ * - integers outside 32 bits;
+ * - what shows the floats that fhirpath.js calculates with: `/`, `div`, and `mod`
+ *   on decimals; `~`, rounding, and `toString()` of a calculated decimal; `~` of a
+ *   calculated quantity;
+ * - `round()` of a negative number;
  * - an operator on two unrelated types, such as a number and a date;
- * - hours and smaller units added to a Date, and a dateTime without a timezone;
- * - a sum of a calendar duration and a UCUM one, or of years or months and a
- *   shorter unit, and any product or quotient of two quantities.
+ * - hours and smaller units added to a Date, a dateTime without a timezone, and
+ *   `.000` milliseconds, which fhirpath.js drops when it adds;
+ * - a sum of a calendar duration and a UCUM one, quantities in years or months,
+ *   and a product or quotient of two quantities.
+ *
+ * docs/conformance.md and the quirk manifest record the differences that are not
+ * a defect of its floats or its `.000`.
  */
 
 const patient = JSON.parse(readFileSync(testDataPath('official/r4/fixtures/patient-example.json'), 'utf8')) as object
@@ -43,9 +49,8 @@ const STRING_LITERALS = ['official', 'Chalmers', 'x', '', 'home phone', "it's"]
 
 const stringCollectionArb = fc.constantFrom(...COLLECTION_PATHS)
 
-// FHIRPath's Integer is 32-bit signed. Past that range this engine widens the
-// result to Long (a bigint) or Decimal, while fhirpath.js keeps a JS float.
-// JSON.stringify can't compare those representations; it throws on bigint. So
+// FHIRPath's Integer is 32-bit signed. Past that range a calculation is empty
+// here, while fhirpath.js keeps a JS float. So
 // the integer generator stays inside the shared range by construction: each node
 // carries the value it evaluates to (empty is undefined, which both engines
 // agree on and which propagates harmlessly), and any concrete result outside the
@@ -117,8 +122,8 @@ const binary = (left: Text, operators: string[], right: Text): Text =>
 const call = (input: Text, functions: string[]): Text =>
   fc.tuple(input, fc.constantFrom(...functions)).map(([value, name]) => `${value}.${name}()`)
 
-const COMPARISONS = ['=', '!=', '~', '!~', '<', '>', '<=', '>=']
-const compared = (operand: Text): Text => binary(operand, COMPARISONS, operand)
+const compared = (operand: Text): Text => binary(operand, ['=', '!=', '<', '>', '<=', '>='], operand)
+const equivalent = (operand: Text): Text => binary(operand, ['~', '!~'], operand)
 
 const decimalLiteralArb = fc.tuple(fc.nat(99), fc.nat(99)).map(([whole, digits]) => `${whole}.${digits}`)
 const decimalArb = nested(decimal => [
@@ -127,7 +132,7 @@ const decimalArb = nested(decimal => [
   call(decimal, ['abs']),
 ])
 
-/** A moment as ISO text. fhirpath.js drops `.000` when it adds to a value, so no moment has it. */
+/** A moment as ISO text, never with `.000`. */
 const momentArb = fc
   .date({ min: new Date('1900-01-01'), max: new Date('2100-01-01'), noInvalidDate: true })
   .map(date => date.toISOString())
@@ -160,16 +165,20 @@ const timeArb = movedArb(
   TIME_UNITS
 )
 
-/** Quantities of units that convert to each other. */
+const quantityLiteralArb = (units: string[]): Text =>
+  fc.tuple(decimalLiteralArb, fc.constantFrom(...units)).map(([value, unit]) => `${value} ${unit}`)
+/** Quantities of `units`, which convert to each other. */
 const quantityArb = (units: string[]): Text =>
   nested(quantity => [
-    fc.tuple(decimalLiteralArb, fc.constantFrom(...units)).map(([value, unit]) => `${value} ${unit}`),
+    quantityLiteralArb(units),
     binary(quantity, ['+', '-'], quantity),
     binary(quantity, ['*'], fc.nat(40).map(String)),
   ])
-const massArb = quantityArb(["'mg'", "'g'", "'kg'"])
-const calendarArb = quantityArb(['weeks', 'days', ...TIME_UNITS])
-const ucumTimeArb = quantityArb(["'wk'", "'d'", "'h'", "'min'", "'s'"])
+const MASS_UNITS = ["'mg'", "'g'", "'kg'"]
+const CALENDAR_UNITS = ['weeks', 'days', ...TIME_UNITS]
+const UCUM_TIME_UNITS = ["'wk'", "'d'", "'h'", "'min'", "'s'"]
+const massArb = quantityArb(MASS_UNITS)
+const calendarArb = quantityArb(CALENDAR_UNITS)
 
 const DATE_PARTS = ['yearOf', 'monthOf', 'dayOf']
 const TIME_PARTS = ['hourOf', 'minuteOf', 'secondOf', 'millisecondOf']
@@ -211,7 +220,9 @@ const boolArb: fc.Arbitrary<string> = fc.letrec<{ bool: string }>(tie => ({
       .tuple(stringArb, fc.constantFrom('=', '!='), stringArb)
       .map(([left, operator, right]) => `(${left} ${operator} ${right})`),
     ...[decimalArb, dateArb, dateTimeArb, timeArb, massArb].map(compared),
-    compared(fc.oneof(calendarArb, ucumTimeArb)),
+    compared(fc.oneof(calendarArb, quantityArb(UCUM_TIME_UNITS))),
+    ...[dateArb, dateTimeArb, timeArb, decimalLiteralArb].map(equivalent),
+    ...[MASS_UNITS, [...CALENDAR_UNITS, ...UCUM_TIME_UNITS]].map(units => equivalent(quantityLiteralArb(units))),
     stringCollectionArb.map(path => `${path}.exists()`),
     stringCollectionArb.map(path => `${path}.empty()`),
     fc
@@ -253,15 +264,19 @@ function theirs(expression: string): unknown[] {
   ) as unknown[]
 }
 
-/** fhirpath.js calculates with floats, so two numbers are equal when they are close. */
+/**
+ * fhirpath.js calculates with floats, so two numbers are equal when they are
+ * close. Two different 32-bit integers never are.
+ */
 expect.addEqualityTesters([
   (a, b) =>
-    typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a)) : undefined,
+    typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-10 * Math.max(1, Math.abs(a)) : undefined,
 ])
 
 /**
  * A value in one notation for both engines. fhirpath.js writes a quantity as
- * text, and a dateTime that it calculated with the offset `-00:00`.
+ * text, a calculated amount of 1 with a plural word (`1 weeks`), and a dateTime
+ * that it calculated with the offset `-00:00`.
  */
 function plain(value: unknown): unknown {
   const { value: amount, unit } = value as { value?: number; unit?: string }
@@ -269,11 +284,11 @@ function plain(value: unknown): unknown {
   if (typeof text !== 'string') {
     return value
   }
-  const quantity = /^(-?[\d.]+(?:e[-+]?\d+)?) '?(\w+)'?$/.exec(text)
+  const quantity = /^(-?[\d.]+(?:e[-+]?\d+)?) '?(\w+?)s?'?$/.exec(text)
   if (quantity !== null) {
     return [Number(quantity[1]), quantity[2]]
   }
-  return /T.*(Z|[-+]\d\d:\d\d)$/.test(text) ? Date.parse(text) : text
+  return text.replace(/-00:00$/, 'Z')
 }
 
 describe('differential fuzz vs fhirpath.js', () => {

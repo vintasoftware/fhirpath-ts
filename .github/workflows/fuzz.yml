@@ -12,7 +12,7 @@ on:
       runs:
         description: How many cases each generated test runs.
         required: false
-        type: string
+        type: number
 
 permissions:
   contents: read
@@ -52,8 +52,8 @@ jobs:
           FUZZ_RUNS: ${{ inputs.runs || '50000' }}
           NO_COLOR: 1
         run: |
-          git grep -l 'fuzzRuns(' -- 'src/**/*.test.ts' |
-            xargs pnpm exec vitest run --project fhirpath --silent --testTimeout 18000000 2>&1 |
+          git grep -l 'fuzzRuns(' -- 'src/*.test.ts' |
+            xargs pnpm exec vitest run --silent --project fhirpath 2>&1 |
             tee fuzz.log
 
       - name: Report the failure in an issue
