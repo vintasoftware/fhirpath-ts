@@ -52,8 +52,7 @@ export function itemMatchesType(
  * primitive as its System twin: a FHIR string is not a System.String, so
  * `Patient.name.given.as(System.String)` is empty (testTypeNames15).
  *
- * The evaluator, the precompiler, and the analyzer all ask this function, so their
- * answers agree.
+ * Every type test asks this function, so evaluation, a build, and the checkers agree.
  */
 export function typeMatches(
   model: ModelProvider | undefined,

@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { FhirPathEngine } from 'fhirpath-ts'
 import { analyzeExpression } from 'fhirpath-ts/analyzer'
 import plugin from 'fhirpath-ts/eslint'
+import { fhirClient, medplumTerminology } from 'fhirpath-ts/medplum'
 import packageMetadata from 'fhirpath-ts/package.json' with { type: 'json' }
 import { r4 } from 'fhirpath-ts/r4'
 import { sdcScope } from 'fhirpath-ts/sdc'
@@ -14,6 +15,7 @@ import { precompileDtos } from 'fhirpath-ts/vite'
 import ts from 'typescript'
 
 assert.equal(typeof FhirPathEngine, 'function')
+assert.equal(typeof medplumTerminology(fhirClient('http://localhost')).lookup, 'function')
 assert.deepEqual(
   r4.evaluate('Patient.name.given', {
     resourceType: 'Patient',

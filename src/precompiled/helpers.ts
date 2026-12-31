@@ -193,11 +193,11 @@ export class SystemQuantity {
   }
 }
 
-/** An item as a row holds it; undefined for a primitive without a value. */
 /**
- * One item of `plain`. Every column goes through here, so every bundle holds
- * `Decimal`. Leaving it out where no column can hold one saves about 1 KiB, and
- * needs a proof at every rule of the compiler.
+ * An item as a row holds it; undefined for a primitive without a value. Every
+ * column goes through here, so every bundle holds `Decimal`. Leaving it out where
+ * no column can hold one saves about 1 KiB, and needs a proof at every rule of the
+ * compiler.
  */
 function plainItem(item: unknown): unknown {
   if (typeof item !== 'object') {

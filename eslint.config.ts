@@ -85,9 +85,9 @@ export default tseslint.config(
       'no-restricted-syntax': [
         'error',
         {
-          // `holder[key]` as the argument, also under `as number` or `!`.
+          // `holder[key]` or `holder.key` as the argument, also under `as number` or `!`.
           selector:
-            "CallExpression:matches([callee.name='toTypedValue'], [callee.property.name='fromNumber']) > :matches([computed=true], [expression.computed=true]).arguments",
+            "CallExpression:matches([callee.name=/^(toTypedValue|numericWeight)$/], [callee.property.name='fromNumber']) > :matches(MemberExpression, [expression.type='MemberExpression']).arguments",
           message:
             'Read a JSON value with toTypedChild(holder, key) or jsonValue(holder, key). The number alone cannot find the text that parseFhirJson() kept for it, so 1.50 would read as 1.5.',
         },

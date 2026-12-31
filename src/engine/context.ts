@@ -460,7 +460,9 @@ interface BoundArray {
 /**
  * The last collection made of each array `copyEnv` made. An engine's and a DTO's
  * `env` hold such arrays, which may be large, and each call that adds a name of
- * its own binds them again.
+ * its own binds them again. Never keep the collection of a caller's own array,
+ * frozen or not: its objects can change, and the next call may be about another
+ * patient.
  */
 const boundArrays = new WeakMap<object, BoundArray>()
 

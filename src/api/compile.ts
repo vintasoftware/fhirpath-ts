@@ -224,8 +224,8 @@ export class CompiledExpression<
   /**
    * The type the expression declares it runs against, or `undefined`. Strict
    * evaluation analyzes the expression against it, as the static checkers do.
-   * Evaluation checks typed input against it, and takes JSON only under a
-   * resource root.
+   * With a model, evaluation checks typed input against it, and takes JSON only
+   * under a resource root.
    */
   readonly inputType: FhirTypeName | undefined
   declare readonly [declaredRoot]?: Root

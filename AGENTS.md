@@ -56,5 +56,6 @@ Run the checks of [README.md](README.md#development) that match the change, and:
   `pnpm mutate:changed` and handle each survivor as
   [Mutation testing](docs/mutation-testing.md#handling-a-survivor) says;
 - after a change to `host()` in `src/precompile/dto.ts`, to which types a compiler
-  rule accepts, or to a decimal or Quantity rule there, run
-  `src/precompile/differential-fuzz.test.ts` once with `RUNS` at 10,000.
+  rule accepts, or to how `src/precompile` or `src/precompiled` reads a decimal or
+  a Quantity, run `src/precompile/differential-fuzz.test.ts` once with `RUNS` at
+  10,000.

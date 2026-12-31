@@ -128,8 +128,10 @@ export type EngineRootResult<Expr extends string, Root extends string, Defaults,
  * `RootedInput` that `engine.compile(expression, type)` accepts. Without a
  * declared root, the expression text decides.
  *
- * Methods take all of it in `NoInfer`. `NoInfer` on `Expr` alone is correct too,
- * but costs about 4% of the API surface budget.
+ * A method's input is a type parameter constrained by this type, as in
+ * `evaluate()`, or this whole type in `NoInfer`, so that it does not infer `Expr`.
+ * `NoInfer` on `Expr` alone is correct too, but costs about 4% of the API surface
+ * budget.
  */
 type EngineCallInput<Expr extends string, Root extends string> = Root extends 'opaque'
   ? EngineInput<Expr>
@@ -567,8 +569,9 @@ export class FhirPathEngine<const Defaults extends object = EmptyFhirpathTypeCon
    * parse cache. A second argument declares the type the expression runs
    * against, as for the package-root `compile()`: a relative expression infers
    * against it, the input must be that type or an array of it, and the static
-   * checkers and strict evaluation analyze the expression against it. Evaluation
-   * checks typed input against it, and takes JSON only under a resource root.
+   * checkers and strict evaluation analyze the expression against it. With a
+   * model, evaluation checks typed input against it, and takes JSON only under a
+   * resource root.
    */
   compile<const Expr extends string, const Root extends FhirTypeName>(
     expression: Expr,
