@@ -967,6 +967,14 @@ describe('is / as', () => {
   it('matches resource types dynamically', () => {
     expect(evaluate('$this is Patient', patient)).toEqual([true])
     expect(evaluate('$this is Encounter', patient)).toEqual([false])
+    // An unqualified `System` is a type name, not the namespace.
+    expect(evaluate('$this is System', { resourceType: 'System' })).toEqual([true])
+  })
+
+  it('does not name an untyped object Object', () => {
+    const named = { ...patient, name: [{ family: 'Chalmers' }] }
+    expect(evaluate('name is Object', named)).toEqual([false])
+    expect(evaluate('name.ofType(Object).exists()', named)).toEqual([false])
   })
 
   it('as keeps matching items and drops the rest', () => {

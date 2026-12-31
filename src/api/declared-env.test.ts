@@ -140,6 +140,7 @@ describe('a declared env value', () => {
     ['System.Decimal', '1.5'],
     ['boolean', 'true'],
     ['date', 'yesterday'],
+    ['date', 2020],
     ['System.Quantity', { value: 2 }],
     ['System.Quantity', 'text'],
     ['Patient', observation],
@@ -348,6 +349,15 @@ describe('a declared env value', () => {
     expect(engine.evaluate('%rate.ofType(System.Integer)')).toEqual([])
     const dose = { env: { dose: { value: 5, unit: 'mg' } }, envTypes: { dose: { type: 'System.Quantity' } } } as const
     expect(new FhirPathEngine(dose).evaluate("%dose > 4 'mg'")).toEqual([true])
+    const plain = new FhirPathEngine()
+    const status: EvaluateOptions = {
+      env: { x: plain.evaluateTyped('status', observation) },
+      envTypes: { x: { type: 'System.String' } },
+    }
+    expect(plain.evaluate('%x', undefined, status)).toEqual(['final'])
+    // A FHIR type among the declared ones leaves the value as it is, as a FHIR type alone does.
+    const mixed = { env: { x: env.who }, envTypes: { x: { type: ['System.String', 'HumanName'] } } } as const
+    expect(plain.evaluate('%x.family', undefined, mixed)).toEqual(['Doe'])
     expect(() => new FhirPathEngine({ env: { x: 'a' }, envTypes: { x: { type: 'System.Integer' } } as never })).toThrow(
       'The env value %x does not fit its declared type System.Integer'
     )
