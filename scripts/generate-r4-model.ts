@@ -784,6 +784,7 @@ async function emitTypeMaps(
   lines.push('}', '')
   const path = resolve(GENERATED_DIR, 'type-maps.ts')
   writeGenerated(path, await formatGeneratedTypeScript(lines.join('\n')), `${names.length} interfaces`)
+  // `type-maps.ts` is public through `fhirpath-ts/r4`. Types that only inference reads go in this one.
   const tablesPath = resolve(GENERATED_DIR, 'element-tables.ts')
   writeGenerated(tablesPath, await formatGeneratedTypeScript(tables.join('\n')), 'element tables')
 }

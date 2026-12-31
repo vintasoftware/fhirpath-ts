@@ -125,6 +125,10 @@ function isTemporal(primitive: string): boolean {
  * with a UCUM code. A complex value is copied, so the result shares nothing
  * with the data. A primitive's `id` and extensions are not carried. Throws a
  * FhirPathTypeError that names the types, never the value.
+ *
+ * An instance selector accepts less: it follows FHIRPath's implicit conversions
+ * (`acceptingElementType`), where a string does not fill a `date`, nor a date a
+ * `string`.
  */
 export function toFhirJson(model: ModelProvider, value: TypedValue, target: string): unknown {
   const targetType = fhirLocalName(model, target)

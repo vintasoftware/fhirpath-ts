@@ -133,6 +133,26 @@ describe('parseFhirJson', () => {
     expect(r4.evaluate('item.answer.value.weight().toString()', response, { env: { questionnaire } })).toEqual(['1.50'])
   })
 
+  it.each([
+    [
+      'a weight extension',
+      '"extension": [{ "url": "http://hl7.org/fhir/StructureDefinition/itemWeight", "valueDecimal": 1.50 }]',
+    ],
+    ['an itemWeight property', '"property": [{ "code": "itemWeight", "valueDecimal": 1.50 }]'],
+  ])('reads a weight of a CodeSystem as written, from %s', (_name, weight) => {
+    const observation = parseFhirJson(`{
+      "resourceType": "Observation",
+      "status": "final",
+      "contained": [{
+        "resourceType": "CodeSystem", "id": "scores", "url": "urn:scores", "status": "active", "content": "complete",
+        "property": [{ "code": "itemWeight", "type": "decimal" }],
+        "concept": [{ "code": "a", ${weight} }]
+      }],
+      "code": { "coding": [{ "system": "urn:scores", "code": "a" }] }
+    }`)
+    expect(r4.evaluate('Observation.code.coding.weight().toString()', observation)).toEqual(['1.50'])
+  })
+
   it('reads a weight from a terminology lookup as written', async () => {
     const lookupText = `{ "resourceType": "Parameters", "parameter": [{ "name": "property", "part": [
       { "name": "code", "valueCode": "itemWeight" }, { "name": "value", "valueDecimal": 1.50 }

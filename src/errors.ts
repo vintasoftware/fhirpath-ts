@@ -50,8 +50,9 @@ export class FhirPathRuntimeError extends FhirPathError {}
 /**
  * A synchronous evaluation reached a function that needs a host service only
  * `evaluateAsync()` and `evaluateTypedAsync()` take: a terminology lookup, or
- * `%terminologies`. A host that offers both modes, as fhirpath.js's `async`
- * option does, catches this error and evaluates again asynchronously.
+ * `%terminologies`. The engine does not try the call again asynchronously. A host
+ * that wants a Promise only when a service is needed calls those with
+ * `syncWhenPossible` instead of catching this error.
  */
 export class FhirPathAsyncRequiredError extends FhirPathRuntimeError {}
 

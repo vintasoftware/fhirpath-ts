@@ -50,7 +50,7 @@ export interface UnsupportedExpression {
 export interface CompiledClass {
   /** The source of the function `defineCompiled()` takes for this class. */
   code: string
-  /** The `fhirpath-ts/precompiled` exports the code calls, each bound as `HELPER_PREFIX + name`. */
+  /** The `src/precompiled` exports the code calls, each bound as `HELPER_PREFIX + name`. */
   helpers: string[]
   /** The classes that a module of the build must declare too: its base, and the DTOs its columns call. */
   needs: DtoClass[]
@@ -225,8 +225,8 @@ export class DtoCompiler {
   /**
    * Each var and column of a class as the compiler reads it, in the checker's
    * order. The checker reads a column on every type a call may run it on, and
-   * the compiler on the class's root type alone, because its code runs on that
-   * type only (see `host`). This is the compiler's only reading of a class, for
+   * the compiler on the root the column was written for alone, because its code
+   * runs on that type only (see `host`). This is the compiler's only reading of a class, for
    * its own code and for every call into it.
    */
   private analyze(cls: DtoClass): ReadonlyMap<string, Analyzed> {
@@ -424,7 +424,8 @@ export class DtoCompiler {
     const run = this.columnsRun(origin.dto, origin.column)
     if (origin.dto === cls) {
       // The engine keeps the functions that are running, and throws at a call
-      // to one of them; compiled code would recurse.
+      // to one of them; compiled code would recurse. Only columns of one class can
+      // form a cycle: an engine registers a DTO that is already defined.
       if (run.has(current)) {
         throw new Unsupported(
           `'${node.name}()', a column that calls '${current.expression.member}()' again, directly or through another column; the engine refuses a function that calls itself`,

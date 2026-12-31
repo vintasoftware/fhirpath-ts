@@ -182,7 +182,9 @@ export function patternedType(selectorType: string, element: string, elementType
 /**
  * Why a JSON `value` written as the FHIR primitive `primitive` breaks that type's
  * value pattern (ModelProvider.valuePattern), or undefined. The message names the
- * element, type, and pattern, never the value, which may be patient data.
+ * element, type, and pattern, never the value, which may be patient data. A code
+ * outside a required binding is not checked: the code sets would add about 23 KB
+ * to the runtime model.
  */
 export function valuePatternMessage(
   model: ModelProvider,

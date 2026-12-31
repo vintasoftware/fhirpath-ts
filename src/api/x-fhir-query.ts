@@ -4,7 +4,7 @@
 // Changes: rewritten for fhirpath-ts typed values, a collection becomes a comma-separated list as the R5
 // x-fhir-query rules say, a Coding without a system is the bare code, each value is search-escaped and
 // percent-encoded, a value whose type has no search form is refused instead of written as JSON, and a
-// FHIR Quantity's value keeps the decimal text parseFhirJson() read.
+// FHIR Quantity's value keeps the decimal text parseFhirJson() read. Add later changes to this list.
 
 /**
  * x-fhir-query (https://hl7.org/fhir/R5/fhir-xquery.html): a FHIR search

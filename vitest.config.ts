@@ -16,13 +16,17 @@ export default defineConfig({
       },
       // The tests that read TypeScript source again, on TypeScript 7: the alias
       // gives it to the test process, and NODE_OPTIONS to the processes it starts.
+      // Add a test that reads source through `src/cli/installed-typescript.ts`, or
+      // starts the CLI or a build, which do.
       {
         extends: true,
         resolve: { alias: [{ find: /^typescript(?=$|\/)/, replacement: 'typescript-7-1' }] },
         test: {
           name: 'typescript-7',
           include: [
+            'dogfood/patient-view.checks.test.ts',
             'src/analyzer/expression-policy.test.ts',
+            'src/api/dto-called-column-names.test.ts',
             'src/cli/*.test.ts',
             'src/precompile/vite.test.ts',
             'src/sites/*.test.ts',

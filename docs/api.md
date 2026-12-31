@@ -525,8 +525,8 @@ A type name at the start of the path is part of the expression, and evaluation
 tests it against the data: it matches a resource of that type or a subtype, and
 any other value gives an empty result. A declared root types the input for
 TypeScript, the static checkers, and strict evaluation; evaluation doesn't test
-it. The two differ when the data is not what its static type says, such as
-parsed JSON:
+a JSON resource against it. The two differ when the data is not what its static
+type says, such as parsed JSON:
 
 ```ts
 const named = r4.compile('Patient.name.family')

@@ -4,8 +4,10 @@ import { analyzeDto, analyzeExpressionDetailed } from '../analyzer/index.ts'
 import { FhirPathTypeError, type ProjectionRowError } from '../errors.ts'
 import { r4, r4Model } from '../r4/index.ts'
 import type { FhirpathTypeDeclarations } from '../typed/infer.ts'
+import type { TypedValue } from '../values/typed-value.ts'
 import type { EvaluateOptions } from './compile.ts'
 import { FhirPathEngine } from './engine.ts'
+import { evaluate } from './evaluate.ts'
 import { parseFhirJson } from './parse-fhir-json.ts'
 
 const patient = { resourceType: 'Patient', id: 'p1' } as const
@@ -252,6 +254,27 @@ describe('a declared env value', () => {
     expect(evaluate("%doses > 5 'mg'").map(({ value }) => value)).toEqual([false])
     ;(doses[0] as { value: number }).value = 10
     expect(evaluate("%doses > 5 'mg'").map(({ value }) => value)).toEqual([true])
+  })
+
+  it('reads an array and a vars record that a caller reuses for another patient afresh', () => {
+    class Row extends r4.defineView('Patient', { callerEnv: { codes: { type: 'code', collection: true } } }) {
+      seen = this.column('%codes', { collection: true })
+    }
+    const codes: string[] = []
+    const vars: Record<string, TypedValue[]> = {}
+    // An engine copies a call's `env` first. These routes read the caller's own objects.
+    const routes = [
+      () => evaluate('%codes', undefined, { env: { codes } }),
+      () => evaluate('%code', undefined, { vars }),
+      () => Row.from(patient, { env: { codes } }).seen,
+    ]
+    for (const read of routes) {
+      for (const name of ['first patient', 'second patient']) {
+        codes[0] = name
+        vars['code'] = r4.evaluateTyped('%name', undefined, { env: { name } })
+        expect(read()).toEqual([name])
+      }
+    }
   })
 
   it("types a caller's value once for all the calls of a column, in one evaluation and in a projection", () => {

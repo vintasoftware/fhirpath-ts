@@ -139,7 +139,7 @@ pnpm pack --config.ignore-scripts=true --dry-run
 `src` is in the tarball for the sourcemaps only: `dist/*.js.map` and
 `dist/*.d.ts.map` point at `../src/*.ts`, so shipping it makes stack traces land
 on real source and go-to-definition walk into typed source instead of stopping at
-a `.d.ts`. It is not reachable as an import — `exports` lists five entry points
+a `.d.ts`. It is not reachable as an import — `exports` lists the entry points
 and nothing else, so `fhirpath-ts/src/anything` is blocked.
 
 ### Checking the tarball for real

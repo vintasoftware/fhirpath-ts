@@ -3,7 +3,11 @@ import { expect, it, vi } from 'vitest'
 import { RUNTIME_SPECIFIER } from './modules.ts'
 import { precompileDtos } from './vite.ts'
 
-/** The plugin with the paths Node gives on Windows. The worker's answer is fixed, as its process runs on this system. */
+/**
+ * The plugin with the paths Node gives on Windows. The worker's answer is fixed, as its process runs on
+ * this system. CI has no Windows job: after a change to how the plugin finds a module, run `vite.test.ts`
+ * there once.
+ */
 const FILE = String.raw`C:\Users\RUNNER~1\app\patient.dto.ts`
 
 vi.mock('node:path', async importOriginal => {
