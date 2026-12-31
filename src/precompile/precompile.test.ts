@@ -2417,13 +2417,15 @@ describe('classes the compiler refuses', () => {
     expect(outcome(Row, sparse)).toEqual({ value: ['name'] })
   })
 
-  // The step after the call may get the type of either declaration, except on the row, which is never empty.
+  // The step after the call may get the type of either declaration, except on the row or a lambda's item, which
+  // are never empty.
   it.each([
     ['Patient', 'contained.ofType(Observation).size().ofType(System.Integer)', 0, [/mixes its types/]],
     ['Patient', 'contained.ofType(Observation).size() = 0', true, []],
     ['Observation', 'size().upper()', 'TEXT', []],
     ['Observation', 'Observation.size().upper()', 'TEXT', []],
     ['Observation', '%resource.size().upper()', 'TEXT', []],
+    ['Observation', 'select(size().upper())', 'TEXT', []],
   ] as const)('a native function with two declarations, on %s: %s', (resourceType, expression, value, refusals) => {
     const { engine, precompiled, unsupported } = compilePair(lib => {
       const size = (type: string, result: string, fn: (input: unknown[]) => unknown[]) => ({

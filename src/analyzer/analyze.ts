@@ -37,6 +37,7 @@ import type { FhirpathTypeDeclarations } from '../typed/infer.ts'
 import type { TemporalKind } from '../values/datetime.ts'
 import { integerLiteral } from '../values/numeric.ts'
 import { isFhirQuantityType } from '../values/quantity.ts'
+import { SHARED_FUNCTIONS, type SharedFunctionRule } from '../values/shared-rules.ts'
 import {
   canonicalFocusType,
   commonItemKind,
@@ -205,7 +206,7 @@ export interface StaticState extends StaticStateLike {
   exactTypes?: string[]
   /** True until the raw input has been narrowed or navigated through the model. */
   rawInput?: boolean
-  /** True for the row itself, which is never empty. Every step that can drop an item removes it. */
+  /** The value is never empty: the row, or the item that a lambda runs on. */
   holdsItem?: true
 }
 
@@ -1302,6 +1303,7 @@ class Analyzer {
       single: callInput.single,
       ordered: callInput.ordered,
       ...(callInput.targets !== undefined && { targets: callInput.targets }),
+      ...(callInput.holdsItem === true && { holdsItem: true }),
     }
   }
 
@@ -1577,10 +1579,15 @@ class Analyzer {
         const body = spec === 'sort-key' ? (keys[index]?.expression ?? argument) : argument
         // $this is one item of the input — same candidates and reference targets.
         // repeat() and repeatAll() also run the projection on its own results.
-        const itemState = withSingle(
+        const itemState: StaticState = withSingle(
           REPEATING_FUNCTIONS.has(node.name) ? this.repeatedItems(body, input, scope) : input,
           true
         )
+        // Another function may read the whole input as $this, also an empty one, as iif() does.
+        const rule = (SHARED_FUNCTIONS as Partial<Record<string, SharedFunctionRule>>)[node.name]
+        if (input.holdsItem === true || rule?.binds === 'item') {
+          itemState.holdsItem = true
+        }
         this.frames.push(itemState)
         if (spec === 'sort-key') {
           this.sortKeyFrames.add(this.frames.length)

@@ -8,6 +8,7 @@ import {
   type Callable,
   DECIMAL,
   type Focus,
+  hasName,
   INTEGER,
   pick,
   type Plan,
@@ -233,7 +234,7 @@ function writeProgram(plans: ProgramPlan, bound: boolean, fittingCalls = false):
       }
       const { text, types, many } = writer.write(plan)
       own.push({ name, root: type, types, many })
-      const declared = typed && types?.length === 1 ? specifier(types[0] as string) : undefined
+      const declared = typed && types?.length === 1 ? types.filter(hasName).map(specifier)[0] : undefined
       return { name, expression: text, criteria, type: declared }
     })
     if (kind === 'dto') {

@@ -2835,6 +2835,7 @@ describe('a column name that several DTOs register, where an empty focus runs th
     ['Patient', 'contained.ofType(Observation).first().label().upper()', withObservation, 'PULSE'],
     ['Observation', "Observation.tags() & '!'", observation, 'final!'],
     ['Observation', 'shout()', observation, 'final!'],
+    ['Observation', "select(tags() & '!')", observation, 'final!'],
   ] as const)('accepts, on %s: %s', (root, expression, subject, value) => {
     const Row = rowOf(root, expression)
     expect(analyzeDto(Row)).toEqual([])
@@ -2843,10 +2844,12 @@ describe('a column name that several DTOs register, where an empty focus runs th
   })
 
   it.each([
-    // The row is never an empty focus.
+    // The row, and the item of a lambda, are never an empty focus.
     ['Observation', 'total().ofType(System.Integer)', 'always-empty'],
     ['Observation', 'total() > 5', 'operand-type'],
     ['Observation', 'Observation.total() > 5', 'operand-type'],
+    ['Observation', 'select(total() > 5)', 'operand-type'],
+    ['Observation', 'where(total() = 5)', 'equality-incompatible'],
     // The first column gives nothing on an empty focus.
     ['Patient', 'contained.ofType(Observation).first().amount() > 5', 'operand-type'],
   ] as const)('still reports a mistake, on %s: %s', (root, expression, code) => {

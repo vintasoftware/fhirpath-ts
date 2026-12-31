@@ -169,11 +169,13 @@ export function specifier(type: string): string {
   return type.startsWith('System.') ? type : typeLocalName(type)
 }
 
-/** The value narrowed to each of its types that `ofType()` can name, which the type of one backbone element is not. */
+/** Whether a type has a name that `ofType()` and a column's `type` can use. The type of a backbone element has none. */
+export const hasName = (type: string): boolean =>
+  type.startsWith('System.') || model.resolveType(specifier(type)) === type
+
+/** The value narrowed to each of its types that has a name. */
 function narrowed({ text, types = [], many }: Focus): Focus[] {
-  return types
-    .filter(type => type.startsWith('System.') || model.resolveType(specifier(type)) === type)
-    .map(type => ({ text: dot(text, `ofType(${specifier(type)})`), types: [type], many }))
+  return types.filter(hasName).map(type => ({ text: dot(text, `ofType(${specifier(type)})`), types: [type], many }))
 }
 
 /** The elements of a value, or the types that `ofType()` narrows a choice element to. */
