@@ -35,9 +35,6 @@ time, step 3 below moves these entries into the version's section.
    pnpm check:package
    ```
 
-   Then run [mutation testing](docs/mutation-testing.md#before-a-release) on what
-   changed since the last release.
-
 3. **Update `CHANGELOG.md`.** Move what is under `Unreleased` into a new section
    headed by the version and today's date.
 
