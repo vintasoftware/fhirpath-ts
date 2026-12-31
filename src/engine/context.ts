@@ -674,18 +674,24 @@ export function contextResources(root: TypedValue[]): {
 } {
   if (!root.some(isTypedValue)) {
     const owned = root.every(item => isResourceJson(item.value))
-    return { owner: owned ? { resource: root, rootResource: root } : undefined, anchors: () => new Set(root) }
+    return { owner: owned ? { resource: root, rootResource: root } : undefined, anchors: once(() => new Set(root)) }
   }
   const owners = root.map(owningResource)
   const owner = owners[0]
   if (owners.every(found => found === undefined)) {
-    return { owner: undefined, anchors: () => new Set(root.map(topAncestor)) }
+    return { owner: undefined, anchors: once(() => new Set(root.map(topAncestor))) }
   }
   if (owner === undefined || owners.some(found => found?.value !== owner.value)) {
     throw new FhirPathTypeError('The typed input items have different owning resources; evaluate each one separately')
   }
   const rootResource = rootResourceOf(owner)
-  return { owner: { resource: [owner], rootResource: [rootResource] }, anchors: () => new Set([rootResource]) }
+  return { owner: { resource: [owner], rootResource: [rootResource] }, anchors: once(() => new Set([rootResource])) }
+}
+
+/** Builds a value on the first call and keeps it: most evaluations never ask, and `pathname()` may ask for every item. */
+function once<Value extends object>(build: () => Value): () => Value {
+  let built: Value | undefined
+  return () => (built ??= build())
 }
 
 function topAncestor(value: TypedValue): TypedValue {
