@@ -29,8 +29,11 @@ jobs:
         with:
           # `since` needs the tags and the history between them.
           fetch-depth: 0
+          # An agent acts on the issue this job writes, so the code of dependencies
+          # gets no token.
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - uses: actions/setup-node@v7
         with:
