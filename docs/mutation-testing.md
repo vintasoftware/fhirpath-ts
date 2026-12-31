@@ -31,10 +31,16 @@ changes: part 3, one of the smallest, takes 11 minutes on a laptop.
 source walkers, and the Vite plugin. A survivor in code that they cover may be
 tested there. Constants that a module computes as it loads are not changed.
 
-## Before a pull request
+## Before a release
 
-After a change to the engine, the analyzer, or the compiler, run
-`pnpm mutate:changed` and handle each survivor as below.
+Run it on the lines changed since the last release, and handle each survivor as
+below:
+
+```bash
+pnpm mutate:changed "$(git describe --tags --abbrev=0)"
+```
+
+It is too slow to run for each pull request.
 
 ## Monthly sweep
 

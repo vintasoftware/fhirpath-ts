@@ -137,8 +137,9 @@ registerFunction('conformsTo', {
     const url = typeof urlValue?.value === 'string' ? urlValue.value : ''
     const match = /^http:\/\/hl7\.org\/fhir\/StructureDefinition\/([A-Za-z]+)$/.exec(url)
     if (!match) {
+      const got = quotedLiteral(urlNode)
       throw new FhirPathRuntimeError(
-        `conformsTo() does not support the url${quotedLiteral(urlNode)}; pass the url of a base StructureDefinition`
+        `conformsTo() only supports base StructureDefinition urls${got === '' ? '' : `, got${got}`}`
       )
     }
     const resourceType = (item.value as { resourceType?: unknown } | undefined)?.resourceType

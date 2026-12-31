@@ -62,12 +62,8 @@ failing case.
 
 ## Required checks
 
-Run the checks of [README.md](README.md#development) that match the change, and:
-
-- after a change to the engine, the analyzer, or the compiler, run
-  `pnpm mutate:changed` and handle each survivor as
-  [Mutation testing](docs/mutation-testing.md#handling-a-survivor) says;
-- after a change to `host()` in `src/precompile/dto.ts`, to which types a compiler
-  rule accepts, or to how `src/precompile` or `src/precompiled` reads a decimal or
-  a Quantity, run `src/precompile/differential-fuzz.test.ts` once with `RUNS` at
-  10,000.
+Run the checks of [README.md](README.md#development) that match the change. After a
+change to `host()` in `src/precompile/dto.ts`, to which types a compiler rule
+accepts, or to how `src/precompile` or `src/precompiled` reads a decimal or a
+Quantity, also run `src/precompile/differential-fuzz.test.ts` once with `RUNS` at
+10,000.
