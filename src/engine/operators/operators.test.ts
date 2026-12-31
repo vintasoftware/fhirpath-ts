@@ -4,8 +4,10 @@ import { evaluate } from '../../api/evaluate.ts'
 import { FhirPathRuntimeError, FhirPathTypeError } from '../../errors.ts'
 import { r4, r4Model } from '../../r4/index.ts'
 import { indexesHolding, UNRELATED } from '../../testing/equality-index.ts'
+import { Temporal } from '../../values/datetime.ts'
 import { Decimal } from '../../values/decimal.ts'
 import { jsonEquals, JsonKeys } from '../../values/json-equality.ts'
+import { temporalEqualityKey } from '../../values/temporal-compare.ts'
 import type { TypedValue } from '../../values/typed-value.ts'
 import { itemEquals } from './equality.ts'
 
@@ -423,8 +425,28 @@ describe('equality (=, !=)', () => {
         for (const index of indexesHolding(untypedObj)) {
           expect(index.has(stringObjA)).toBe(true)
         }
+
+        // A String that spells the text a date is found by is not that date.
+        const date = Temporal.parseDate('2020-01-01') as Temporal
+        for (const index of indexesHolding({ type: 'System.Date', value: date })) {
+          expect(index.has({ type: 'System.Date', value: Temporal.parseDate('2020-01-01') })).toBe(true)
+          expect(index.has({ type: 'System.String', value: temporalEqualityKey(date) })).toBe(false)
+        }
       })
     })
+  })
+
+  it('EqualityIndex keeps every item it is given, also after a lookup of another', () => {
+    const numbers = [1, 2, 3].map(value => ({ type: 'System.Integer', value }))
+    // JSON holds no undefined array item, so these have no key. They share a hash.
+    const withoutKey = ['a', 'b', 'c'].map(id => ({ type: 'Object', value: { x: [undefined], _x: [{ id }] } }))
+    for (const [held, inserted, missing] of [numbers, withoutKey] as [TypedValue, TypedValue, TypedValue][]) {
+      for (const index of indexesHolding(held)) {
+        expect(index.has(missing)).toBe(false)
+        index.insert(inserted)
+        expect([held, inserted, missing].map(item => index.has(item))).toEqual([true, true, false])
+      }
+    }
   })
 
   it('compares element ids, which ~ ignores (#131)', () => {

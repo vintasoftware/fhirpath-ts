@@ -120,6 +120,11 @@ const patients = Array.from({ length: 1000 }, (_, i) => patient(i))
 const observations = Array.from({ length: 1000 }, (_, i) => observation(i))
 const bigBundle = bundle(2000)
 const midBundle = bundle(200)
+const patientPage = {
+  resourceType: 'Bundle',
+  type: 'searchset',
+  entry: patients.slice(0, 20).map(resource => ({ resource })),
+}
 const onePatient = patient(7)
 const patientText = JSON.stringify(onePatient)
 
@@ -182,6 +187,15 @@ const CASES = {
   'bundle of 2000: distinct codings (objects)': {
     input: bigBundle,
     expr: 'Bundle.entry.resource.ofType(Observation).code.coding.distinct().count()',
+  },
+  'bundle of 2000: references outside a list of 8': {
+    input: bigBundle,
+    expr: 'Bundle.entry.resource.ofType(Observation).subject.exclude(%few).count()',
+    env: { few: Array.from({ length: 8 }, (_, i) => ({ reference: `Patient/p${i}` })) },
+  },
+  'bundle of 20 patients: distinct birth dates': {
+    input: patientPage,
+    expr: 'Bundle.entry.resource.birthDate.distinct().count()',
   },
   'bundle of 2000: sort observations by date': {
     input: bigBundle,
