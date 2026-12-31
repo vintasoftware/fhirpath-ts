@@ -83,5 +83,5 @@ The description of every pull request starts with these two sections:
 Run the checks of [README.md](README.md#development) that match the change. After a
 change to `host()` in `src/precompile/dto.ts`, to which types a compiler rule
 accepts, or to how `src/precompile` or `src/precompiled` reads a decimal or a
-Quantity, also run `src/precompile/differential-fuzz.test.ts` once with `RUNS` at
-10,000.
+Quantity, also run `src/precompile/differential-fuzz.test.ts` once with
+`FUZZ_RUNS=10000`.

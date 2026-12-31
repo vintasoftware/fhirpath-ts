@@ -6,6 +6,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    // A CI runner is slower than a laptop. A longer fuzz run (`fuzzRuns()`) has no limit.
+    testTimeout: process.env.FUZZ_RUNS ? 0 : 30_000,
     projects: [
       {
         extends: true,

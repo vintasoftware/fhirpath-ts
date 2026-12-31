@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { type DtoClass, dtoDefinition } from '../api/dto.ts'
 import { r4Model } from '../r4/index.ts'
+import { fuzzRuns } from '../testing/fuzz-runs.ts'
 import { ENGINE, type From } from '../testing/precompile/harness.ts'
 import {
   callEnv,
@@ -55,9 +56,9 @@ function typesOfValues(
 
 /**
  * Programs for each property, unseeded, so the runs of every CI job add up.
- * Raise it for one run after a change to the analyzer.
+ * Run it once with `FUZZ_RUNS=10000` after a change to the analyzer.
  */
-const RUNS = 500
+const RUNS = fuzzRuns(500)
 /** A program takes about 10 ms on a laptop. The allowance follows `RUNS`, so a longer run does not time out. */
 const TIMEOUT = 60_000 + RUNS * 40
 
