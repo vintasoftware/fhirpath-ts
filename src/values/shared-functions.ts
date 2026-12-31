@@ -6,6 +6,11 @@
  * Each takes the runtime's `Representation`, the input or the left operand, and
  * the rest as functions, which it calls when the result needs them. Every
  * export stands alone, so a bundle keeps only the ones its columns call.
+ *
+ * A function belongs here when it reads its items only through a
+ * `Representation`. One that reads a type or navigates, such as `=`,
+ * `toString()`, or `extension()`, is written twice, with its rule in
+ * `src/precompile/expression.ts`.
  */
 import { FhirPathRuntimeError } from '../errors.ts'
 

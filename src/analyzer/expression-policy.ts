@@ -1034,7 +1034,10 @@ export type FileColumnFunction = DeclaredColumnFunction | { overloads: readonly 
  * Builds a DTO column's function declaration from a visible class root; an
  * unknown root omits the input claim. A column's `type` and `enum` are left
  * out: the expression may yield another type, such as a Quantity under
- * `type: 'string'` on `value`, and only the loaded check infers it.
+ * `type: 'string'` on `value`, and only the loaded check infers it. Nor is the
+ * path read: a view column may share its name with the registered column it calls
+ * (`sex = this.column('sex()')`), and a file that imports the DTO shows only the
+ * view's.
  */
 export function columnFunctionDeclaration(
   kind: 'column' | 'criteria',

@@ -1,7 +1,8 @@
 // A library built on fhirpath-ts exports its engines, DTOs, and expressions with
 // `declaration: true`. The compiler then writes each inferred type into a .d.ts,
 // and fails with TS2742 when no entry point exports a type it must name. This
-// file imports only the r4 entry, as such a library may.
+// file imports only the r4 entry, as such a library may. Add an export here when
+// the API gains a new kind of value that a library can export.
 import { r4 } from 'fhirpath-ts/r4'
 
 export class NameDto extends r4.defineDto('HumanName') {

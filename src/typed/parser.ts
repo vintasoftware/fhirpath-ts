@@ -104,7 +104,12 @@ type SimpleEscape = "'" | '"' | '`' | '/' | '\\' | 'f' | 'n' | 'r' | 't'
 
 type Step<Steps extends unknown[]> = [...Steps, 0]
 
-/** A semantic-token and source-step bounded tokenizer matching the runtime vocabulary. */
+/**
+ * A semantic-token and source-step bounded tokenizer matching the runtime
+ * vocabulary. Instance selectors collapse here because a branch in `ParseOperand`
+ * for a name before `{` costs about 4k API surface instantiations, also for
+ * expressions without one.
+ */
 type Tokenize<Source extends string> = Source extends `${string}{${string}:${string}`
   ? Scan<Source, [], []> extends infer Tokens extends TypeTokens
     ? CollapseInstanceSelectors<Tokens>
@@ -724,7 +729,9 @@ type HostValueCarrier<Value> = { readonly __hostValue: Value }
  * group. Every result that computes a new value, arithmetic and string
  * functions included, builds a fresh state without it, which falls back to the
  * string type. Keep that invariant: a rule that passes a state through while
- * changing its values must rebuild the state (see `ArithmeticState`).
+ * changing its values must rebuild the state (see `ArithmeticState`). The
+ * precision check accepts any literal union, so only `operators.test.ts` checks
+ * the texts.
  */
 type LiteralCarrier<Literals extends string> = { readonly __literals: Literals }
 type LiteralsOf<State> = State extends LiteralCarrier<infer Literals extends string> ? Literals : never
@@ -1790,6 +1797,11 @@ type InferHostDeclaration<Declaration, Input extends InferenceState, Name extend
       : InferHostBody<Declaration, Input, Name>
     : InferHostBody<Declaration, Input, Name>
 
+/**
+ * The declared result alone, whatever the focus and the caller. So a call on a
+ * focus of mixed types, or to a column that reads `%resource`, has the type it
+ * has on the column's own class.
+ */
 type HostSignatureResult<Types extends string, Input extends InferenceState> = [Types] extends [never]
   ? CopyEnvironment<EmptyState, Input>
   : WideTypeName<Types> extends true
@@ -2051,6 +2063,8 @@ type ExternalState<Name extends string, Context extends InferenceState> =
  * backbone root the runtime reads them from the input's ancestry, so
  * `%resource` is the resource the root's path starts with, and the container
  * of a contained resource can be any resource, so `%rootResource` is unknown.
+ * In a DTO on an element both names throw, which the checkers report and these
+ * types do not.
  */
 type ResourceVariableState<Name extends string, Context extends InferenceState> = [RootTypesOf<Context>] extends [
   keyof R4Resources | 'opaque' | 'unknown',
@@ -2271,7 +2285,8 @@ type NavigateCore<Input extends InferenceState, Element extends string> =
  * `true` when one of the input types lacks the element and has subtypes, else
  * `never`. A value of that type may be of a subtype that has the element:
  * `subject` on `Account | Resource` may be a CodeableConcept, as the analyzer's
- * `typesHolding` says.
+ * `typesHolding` says. The result is then unknown, because listing the subtypes
+ * here would cost instantiations.
  */
 type SubtypeOnlyElement<Types extends string, Element extends string> = Types extends ExtendedType
   ? [ElementInfo<Types, Element>] extends [never]

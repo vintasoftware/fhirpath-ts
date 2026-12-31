@@ -210,8 +210,12 @@ for (const file of args.files) {
 }
 /**
  * A site whose path, operator, or function reads an input of unknown type. A
- * typed input argument may supply that type; a path that starts at a type name
- * needs none.
+ * typed input argument may supply that type.
+ *
+ * Two sites load no types, to keep clean runs fast, so a finding on them depends
+ * on the rest of the file. One is a path that starts at a type name:
+ * `Patient.name` on a typed Condition is an error only with the types. The other
+ * is a host function called on anything but the input, whose body is unknown here.
  */
 function readsUntypedInput(site: ExpressionSite): boolean {
   return (

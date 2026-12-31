@@ -78,6 +78,7 @@ for (const [compilerPackage, compilerBudget] of Object.entries(budget.compilers)
 if (process.argv.includes('--update')) {
   writeFileSync(budgetPath, `${JSON.stringify({ ...budget, compilers: measurements }, null, 2)}\n`)
 } else if (failed) {
+  console.error('If the increase is intended, run this with --update and explain it in the same change.')
   process.exit(1)
 }
 

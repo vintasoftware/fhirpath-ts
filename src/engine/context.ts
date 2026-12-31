@@ -101,7 +101,8 @@ export interface HostExpressionFunction {
 /**
  * Symbol marking a DTO column's expression function with its defining engine's
  * function table. Also signals to the evaluator and analyzer that the column
- * body starts with no variables (`ownVariables`).
+ * body starts with no variables (`ownVariables`). It is a symbol, not a public
+ * field, because the type layer does not model a function table for each function.
  */
 export const COLUMN_FUNCTIONS: unique symbol = Symbol('fhirpath-ts.columnFunctions')
 
@@ -348,7 +349,8 @@ export interface EvaluationContext {
    * Variables from defineVariable(), seeded with the call's `vars` bindings.
    * The scope is local to one expression chain: dots thread it along, while
    * operator operands, function arguments, and iteration frames evaluate in a
-   * child scope (see scopeFor).
+   * child scope (see scopeFor). `definesVariables` must count every function that
+   * writes to it, or a binding leaks into the operands and arguments beside it.
    */
   variables: VariableScope
   /** Host-supplied functions by name; never contains a built-in name (`hostFunctionTable` rejects overrides). */
@@ -458,7 +460,9 @@ interface BoundArray {
 /**
  * The last collection made of each array `copyEnv` made. An engine's and a DTO's
  * `env` hold such arrays, which may be large, and each call that adds a name of
- * its own binds them again.
+ * its own binds them again. Never keep the collection of a caller's own array,
+ * frozen or not: its objects can change, and the next call may be about another
+ * patient.
  */
 const boundArrays = new WeakMap<object, BoundArray>()
 
@@ -789,8 +793,8 @@ export function resolveEnvironmentVariable(context: EvaluationContext, name: str
 
 /**
  * The error for a terminology need without a provider: a synchronous
- * evaluation needs `evaluateAsync()`, which a host may retry with; an
- * asynchronous one needs `options.terminology`, which no retry supplies.
+ * evaluation needs `evaluateAsync()`; an asynchronous one needs
+ * `options.terminology`.
  */
 export function missingTerminology(context: EvaluationContext, what: string): FhirPathRuntimeError {
   return context.async === undefined

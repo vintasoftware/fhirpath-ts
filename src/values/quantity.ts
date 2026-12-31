@@ -161,7 +161,7 @@ export function coerceQuantity(item: TypedValue): QuantityValue | undefined {
     return undefined
   }
   const written = jsonValue(raw, 'value')
-  const value = written instanceof Decimal ? written : Decimal.fromNumber(raw.value)
+  const value = written instanceof Decimal ? written : Decimal.fromNumber(written as number)
   if (!value) {
     return undefined
   }
