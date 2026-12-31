@@ -350,8 +350,8 @@ column runs, and holds the runtime, strict evaluation, `analyzeDto`,
 `analyzeExpression`, and `fhirpath-check` to one rule per cell. It does not
 cover `%context`, `%resource`, and `%rootResource`.
 
-Where fhirpath.js differs from the specification or the official suite, this
-engine follows those, and the generated expressions leave the difference out.
+The generated expressions leave out what this engine and fhirpath.js are known to
+answer differently.
 
 ## Upstream changes
 

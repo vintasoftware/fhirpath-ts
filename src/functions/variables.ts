@@ -19,21 +19,13 @@ registerFunction('defineVariable', {
       throw new FhirPathTypeError('defineVariable() expects a String name')
     }
     const name = nameValue.value as string
-    // A name that the expression does not write may come from the data.
-    const written = nameNode.kind === 'string'
+    // A name that the expression does not write may come from the data, so no message repeats it.
+    const written = nameNode.kind === 'string' ? ` %${name}` : ''
     if (isReservedVariableName(context, name)) {
-      throw new FhirPathTypeError(
-        written
-          ? `Cannot override the environment variable %${name}`
-          : 'defineVariable() cannot override an environment variable'
-      )
+      throw new FhirPathTypeError(`Cannot override the environment variable${written}`)
     }
     if (context.variables.has(name)) {
-      throw new FhirPathTypeError(
-        written
-          ? `Variable %${name} is already defined in this scope`
-          : 'defineVariable() received the name of a variable that is already defined in this scope'
-      )
+      throw new FhirPathTypeError(`Variable${written} is already defined in this scope`)
     }
     // The value expression evaluates against the function input, e.g.
     // Patient.name.defineVariable('n2', skip(1).first()).

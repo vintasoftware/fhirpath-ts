@@ -13,8 +13,8 @@ import { functions } from './registry.ts'
 
 const engine = new FhirPathEngine({ model: r4Model })
 
-/** Text that no message holds by chance. */
-const MARK = 'zq7mark'
+/** One character that no message holds, because a message can repeat a part of a value. */
+const MARK = '§'
 /** A date format made of one repeated code letter, which has a message of its own. */
 const FORMAT_MARK = 'MMMMMMM'
 
@@ -56,12 +56,18 @@ function messageOf(expression: string): string | undefined {
 const repeatsData = (message: string | undefined): boolean =>
   message !== undefined && (message.includes(MARK) || message.includes(FORMAT_MARK))
 
-it.each([...functions.keys()].sort())('%s() names no value of the data in an error', name => {
-  const { minArity, maxArity } = functions.get(name) as { minArity: number; maxArity: number }
-  const lengths = [0, 1, 2, 3].filter(length => length >= minArity && length <= maxArity)
-  const calls = lengths.flatMap(argumentLists).map(list => `${name}(${list})`)
-  expect(VALUES.flatMap(value => calls.map(call => messageOf(`${value}.${call}`))).filter(repeatsData)).toEqual([])
-})
+it.each([...functions.keys()].sort())(
+  '%s() names no value of the data in an error',
+  name => {
+    const { minArity, maxArity } = functions.get(name) as { minArity: number; maxArity: number }
+    const lengths = [0, 1, 2, 3].filter(length => length >= minArity && length <= maxArity)
+    const calls = lengths.flatMap(argumentLists).map(list => `${name}(${list})`)
+    const messages = VALUES.flatMap(value => calls.map(call => messageOf(`${value}.${call}`)))
+    expect(messages.filter(repeatsData), 'quote an argument with quotedLiteral()').toEqual([])
+  },
+  // Each call of repeatAll() here runs to its limit of 10,000 items.
+  30_000
+)
 
 it('no operator names a value of the data in an error', () => {
   const pairs = VALUES.flatMap(left => ARGUMENTS.map(right => [left, right] as const))
@@ -83,10 +89,7 @@ it.each([
   ["'a'.matches('a', 'x')", "matches() received an invalid regex flag 'x'; the flags are 'i' and 'm'"],
   ["'a'.matches('a', %resource.id)", "matches() received an invalid regex flag; the flags are 'i' and 'm'"],
   ["defineVariable('x').defineVariable('x')", 'Variable %x is already defined in this scope'],
-  [
-    'defineVariable(%resource.id).defineVariable(%resource.id)',
-    'defineVariable() received the name of a variable that is already defined in this scope',
-  ],
+  ['defineVariable(%resource.id).defineVariable(%resource.id)', 'Variable is already defined in this scope'],
 ])('quotes an argument only when the expression writes it: %s', (expression, message) => {
   expect(messageOf(expression)).toBe(message)
 })

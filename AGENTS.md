@@ -28,8 +28,8 @@ rules in `eslint.config.ts` do.
 Hosts log engine error messages, so a message must not repeat a value read from the
 data. It may name types, functions, variables, elements, counts, expression text,
 and form identifiers such as a CodeSystem URL or a linkId. An argument may come from
-the data, so quote it with `quotedLiteral()`. A value that the caller needs goes on a
-non-enumerable property, as `ProjectionRowError.subject` does.
+the data. A value that the caller needs goes on a non-enumerable property, as
+`ProjectionRowError.subject` does.
 `src/functions/error-messages.test.ts` checks the functions and the operators, and
 no other message.
 
