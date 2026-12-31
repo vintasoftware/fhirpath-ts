@@ -2790,24 +2790,65 @@ describe('a called column that reads its caller context', () => {
     expect(Row.from(observation)).toEqual({ owner: 'Patient/o1' })
     expect(analyzeDto(Row)).toEqual([])
   })
+})
 
-  it('types a call by the first declaration of its name too, where the focus can be empty', () => {
-    class PatientDto extends r4.defineDto('Patient') {
-      total = this.column('count()')
+describe('a column name that several DTOs register, where an empty focus runs the first', () => {
+  const observation = { resourceType: 'Observation', id: 'o1', status: 'final', code: { text: 'Pulse' } } as const
+  const patient = { resourceType: 'Patient', id: 'p1' } as const
+  const withObservation = { ...patient, contained: [observation] }
+
+  class PatientDto extends r4.defineDto('Patient') {
+    total = this.column('count()')
+    label = this.column('name.given.union(name.family)', { collection: true })
+    tags = this.column("'a' | 'b'", { collection: true })
+    amount = this.column('multipleBirth.ofType(integer).sum()')
+  }
+  const withPatient = r4.register(PatientDto)
+  class ObservationDto extends withPatient.defineDto('Observation') {
+    total = this.column('status')
+    label = this.column('code.text')
+    tags = this.column('status')
+    amount = this.column('status')
+    sub = this.column('contained.ofType(Observation).total()')
+    shout = this.column("tags() & '!'")
+  }
+  const withBoth = withPatient.register(ObservationDto)
+  class ConditionDto extends withBoth.defineDto('Condition') {
+    sub = this.column('id')
+  }
+  const engine = withBoth.register(ConditionDto)
+  const rowOf = (root: 'Patient' | 'Observation', expression: string) =>
+    class Row extends engine.defineView(root as 'Patient') {
+      value = this.column(expression)
     }
-    class ObservationDto extends r4.defineDto('Observation') {
-      total = this.column('status')
-    }
-    const engine = r4.register(PatientDto, ObservationDto)
-    class PatientRow extends engine.defineView('Patient') {
-      total = this.column('contained.ofType(Observation).total().ofType(System.Integer)')
-    }
-    expect(PatientRow.from({ resourceType: 'Patient' })).toEqual({ total: 0 })
-    expect(analyzeDto(PatientRow)).toEqual([])
-    // The row's own Observation is never an empty focus.
-    class ObservationRow extends engine.defineView('Observation') {
-      total = this.column('total().ofType(System.Integer)')
-    }
-    expect(analyzeDto(ObservationRow)).toMatchObject([{ code: 'always-empty' }])
+
+  it.each([
+    ['Patient', 'contained.ofType(Observation).total() = 0', patient, true],
+    ['Patient', 'contained.ofType(Observation).total().ofType(System.Integer)', patient, 0],
+    ['Observation', "where(status = 'amended').total() = 0", observation, true],
+    ['Observation', 'skip(1).total() = 0', observation, true],
+    // iif() reads an empty input as $this too.
+    ['Patient', 'contained.ofType(Observation).iif(true, total()) = 0', patient, true],
+    // The focus does not choose one sub(), so each body may or may not run.
+    ['Patient', 'contained.sub() = 0', withObservation, true],
+    // The first column of these names gives several items, or none, and does not run here.
+    ['Patient', 'contained.ofType(Observation).first().label().upper()', withObservation, 'PULSE'],
+    ['Observation', "Observation.tags() & '!'", observation, 'final!'],
+    ['Observation', 'shout()', observation, 'final!'],
+  ] as const)('accepts, on %s: %s', (root, expression, subject, value) => {
+    const Row = rowOf(root, expression)
+    expect(analyzeDto(Row)).toEqual([])
+    expect(Row.from(subject as never)).toEqual({ value })
+    expect(Row.from(subject as never, { strict: true })).toEqual({ value })
+  })
+
+  it.each([
+    // The row is never an empty focus.
+    ['Observation', 'total().ofType(System.Integer)', 'always-empty'],
+    ['Observation', 'total() > 5', 'operand-type'],
+    // The first column gives nothing on an empty focus.
+    ['Patient', 'contained.ofType(Observation).first().amount() > 5', 'operand-type'],
+  ] as const)('still reports a mistake, on %s: %s', (root, expression, code) => {
+    expect(analyzeDto(rowOf(root, expression))).toMatchObject([{ code }])
   })
 })

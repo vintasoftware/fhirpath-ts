@@ -124,8 +124,8 @@ export const calledProgramArb: fc.Arbitrary<Program> = calledPlanArb.map(plan =>
 export const boundProgramArb: fc.Arbitrary<Program> = calledPlanArb.map(plan => writeProgram(plan, true))
 
 /**
- * `boundProgramArb` with only the calls that the checker types exactly: no two columns share a name, and every
- * value of a call's focus fits the column.
+ * `boundProgramArb` with only the calls that the checker types exactly: every value of a call's focus fits the
+ * column.
  */
 export const fittingProgramArb: fc.Arbitrary<Program> = calledPlanArb.map(plan => writeProgram(plan, true, true))
 

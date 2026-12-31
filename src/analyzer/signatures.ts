@@ -164,7 +164,9 @@ export function applyResultRule(
       return singleState(kind === 'Quantity' ? ['System.Quantity'] : [rule.number, 'System.Quantity'])
     }
     case 'unknown':
-      return { types: undefined, single: undefined, ordered: rule.ordered ?? input.ordered }
+      return input.types?.length === 0
+        ? singleState([])
+        : { types: undefined, single: undefined, ordered: rule.ordered ?? input.ordered }
   }
 }
 

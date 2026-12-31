@@ -209,9 +209,12 @@ export interface StaticState extends StaticStateLike {
 
 const UNKNOWN: StaticState = { types: undefined, single: undefined, ordered: undefined }
 
-/** A runtime-analyzed function result no longer has exact facts about its input focus. */
+/**
+ * A function may drop items, so its result is never the focus object itself. A
+ * runtime-analyzed result no longer has exact facts about its input focus either.
+ */
 function callResult(state: StaticStateLike, runtime: boolean): StaticState {
-  return runtime ? withSingle(state, state.single) : state
+  return runtime ? withSingle(state, state.single) : { ...state }
 }
 
 /**
@@ -1147,15 +1150,20 @@ class Analyzer {
     const result =
       this.expressionFunctionResult(node, custom, input, scope) ?? applyResultRule(signature.result, input, argStates)
     const onEmptyFocus = custom && this.emptyFocusResult(node, custom, input, scope)
-    return callResult(onEmptyFocus === undefined ? result : unionStates([result, onEmptyFocus]), this.runtime)
+    if (onEmptyFocus === undefined) {
+      return callResult(result, this.runtime)
+    }
+    // The first declaration may not run, so it never makes the call a collection.
+    const single = result.single && (onEmptyFocus.single || undefined)
+    return callResult({ ...unionStates([result, onEmptyFocus]), single }, this.runtime)
   }
 
   /**
    * What a call also yields when its focus is empty at run time, which runs the
-   * first declaration of the name. Undefined where `chosen` covers the first,
-   * the focus is the `$this` of the expression, which holds an item, or the call
-   * is in a body that may never run. A native function's result there is unknown,
-   * and is left out too.
+   * first declaration of the name. Undefined where `chosen` covers the first, or
+   * the focus is the row itself, outside every lambda and body, which holds an
+   * item. Unknown in a body that may never run, which walks no other body. Also
+   * undefined for a native first declaration, which can type the call too narrowly.
    */
   private emptyFocusResult(
     node: AstNode & { kind: 'call' },
@@ -1165,9 +1173,12 @@ class Analyzer {
   ): StaticStateLike | undefined {
     const first = declarations(this.functions, node.name)[0]
     const covered = first === chosen || (first !== undefined && chosen.possibleBodies?.includes(first) === true)
-    const holdsItem = input === this.focusState() && this.activeExpressionFunctions.size === 0
-    if (first?.expression === undefined || covered || holdsItem || this.inPossibleBody) {
+    const isRow = input === this.focusState() && this.frames.length === 1
+    if (first?.expression === undefined || covered || isRow) {
       return undefined
+    }
+    if (this.inPossibleBody) {
+      return UNKNOWN
     }
     const reported = this.diagnostics.length
     const empty = singleState([])

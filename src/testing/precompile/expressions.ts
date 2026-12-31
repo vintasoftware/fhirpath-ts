@@ -283,7 +283,12 @@ export class Writer {
     }
     return this.scope.callables
       .filter(called => (called.pending === true) === pending && callable(called))
-      .map(called => ({ text: dot(text, `${called.name}()`), types: called.types, many: many || called.many }))
+      .map(called => {
+        // An empty focus runs the first column of the name, so the call may give what that column gives.
+        const first = this.scope.callables.find(({ name }) => name === called.name) as Callable
+        const types = called.types && first.types && [...new Set([...called.types, ...first.types])]
+        return { text: dot(text, `${called.name}()`), types, many: many || called.many || first.many }
+      })
   }
 
   /** The value after one step that can follow it, written with the numbers and arguments of `step`. */
