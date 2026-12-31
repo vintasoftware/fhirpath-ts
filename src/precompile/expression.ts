@@ -16,6 +16,8 @@
  * each helper reads a value, and the compiler refuses (`Unsupported`) a value
  * whose static types (`analyzeAstStates`) do not prove that reading right. A
  * date or a Quantity still passes through every helper that does not read it.
+ * Do not guess a type or fall back at run time: a wrong column would show only in
+ * a production build.
  */
 import type { NodeStates } from '../analyzer/analyze.ts'
 import { typeSpecifierParts } from '../analyzer/type-guards.ts'
@@ -57,8 +59,9 @@ export interface Unit {
    * that: a column of a DTO rooted at `Element` is called on strings,
    * decimals, and Quantities. Every rule that reads what a value is in JSON
    * (its kind, whether it is a primitive, whether `ofType()` keeps it) reads
-   * these types. A type that comes from a declaration (an env name's, a column
-   * call's) holds only where `external` and `host` check it.
+   * these types. Where a rule reads the static types alone, state why a subtype
+   * cannot change its answer. A type that comes from a declaration (an env
+   * name's, a column call's) holds only where `external` and `host` check it.
    */
   possible: (types: readonly string[]) => readonly string[]
   states: Map<AstNode, NodeStates>
@@ -91,6 +94,10 @@ const READINGS: Readonly<Record<Reading, readonly Kind[]>> = {
   text: [...SCALARS, 'Temporal'],
   quantity: [...SCALARS, 'Quantity'],
 }
+
+// A function or an operator added here also goes into the corpus of `precompile.test.ts`, with what it refuses
+// in the table of refusals, and into `Writer.step` in `src/testing/precompile/expressions.ts`, with the data it
+// reads in `resources.ts`. The fuzz test runs only what `Writer` writes.
 
 /** The functions that compile, each to the helper of its name. */
 const FUNCTIONS: ReadonlyMap<string, FunctionRule> = new Map<string, FunctionRule>(
@@ -344,6 +351,7 @@ class Compiler {
       throw new Unsupported(`'${node.name}' on System.Quantity`, node.span)
     }
     if (isTypeIdentifier(node.name)) {
+      // A subtype of a type that matches the name matches it too.
       if (rootTypeMatches(model, type, node.name)) {
         return focus
       }
@@ -455,6 +463,7 @@ class Compiler {
     if (parts === undefined || types === undefined) {
       return undefined
     }
+    // A subtype writes the element under the same JSON keys, as in `identifier`.
     const element = types.length === 1 ? model.getElement(types[0] as string, left.name) : undefined
     if (element?.isChoice !== true) {
       return undefined

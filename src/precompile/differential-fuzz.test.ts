@@ -41,8 +41,8 @@ function projection(cls: object, subjects: unknown, env: unknown): { rows: unkno
 
 /**
  * Programs of up to nine classes for each property, unseeded, so the runs of
- * every CI job add up. A rare case needs thousands: raise this for one run
- * after a change to the compiler (AGENTS.md, "Precompiled DTOs").
+ * every CI job add up. A rare case needs thousands: raise this to 10,000 for one
+ * run after a change to the compiler.
  */
 const RUNS = 700
 /** A program takes about 4 ms on a laptop. The allowance follows `RUNS`, so a longer run does not time out. */

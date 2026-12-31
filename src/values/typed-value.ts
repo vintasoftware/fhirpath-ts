@@ -185,7 +185,9 @@ function resourceTypeName(resourceType: string): string {
 /**
  * Wrap the JSON value at `holder[key]`, as `toTypedValue` does. A number
  * `parseFhirJson` read reads from its text (`jsonValue`), so `2.0` is the
- * Decimal 2.0.
+ * Decimal 2.0. An element read from a typed value also goes through
+ * `childValue()`: without it, `resolve()`, `weight()`, and `pathname()` lose its
+ * resource, also when a later call takes the result in `vars`.
  */
 export function toTypedChild(holder: object, key: string | number): TypedValue {
   return toTypedValue(jsonValue(holder, key))

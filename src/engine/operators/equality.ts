@@ -31,6 +31,9 @@ import {
 } from '../../values/typed-value.ts'
 import type { BinaryOperatorTable } from './index.ts'
 
+// `equality-properties.test.ts` holds the laws of `=` and `~`. When a rule here
+// changes, add a literal to its `ITEMS` or a spelling to `respelled`.
+
 /**
  * Single-item `=` semantics (spec "= (Equals)"). Undefined means empty: date/time values
  * whose precisions differ, or quantities whose units cannot be compared yet.

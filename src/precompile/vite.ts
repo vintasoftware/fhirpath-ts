@@ -197,6 +197,7 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
    * is not compiled. It finds the file itself, because Windows spells one path in
    * several ways, and a bundler's may not be Node's: `C:/` for `c:/`, and
    * `RUNNER~1` for `runneradmin`. The name rules out nearly every other module.
+   * A module it does not find stays on the engine, without a message.
    */
   const appendixOf = (id: string): string | undefined => {
     const file = fileOf(id)
@@ -268,6 +269,8 @@ export function precompileDtos(options: PrecompileOptions = {}): PrecompilePlugi
         if (serving) {
           // Compiled once for each start. Vite restarts for these files as for its
           // own config, and keeps the running server when the new one cannot start.
+          // Do not compile again inside a running server: one change can alter the
+          // columns of several modules, in each environment.
           compile(message => {
             config.logger?.warn(message)
           })

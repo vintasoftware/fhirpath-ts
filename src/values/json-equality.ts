@@ -74,6 +74,7 @@ export function sameChildren(
   isChild: (key: string) => boolean,
   same: (key: string) => boolean
 ): boolean {
+  // No set and no filtered arrays: this runs for every pair of objects that `=` and `~` compare.
   const keysA = Object.keys(a)
   const keysB = Object.keys(b)
   // Counts the children of `a`, each one a child of `b`, less the children of `b`: at zero the keys are the same.
