@@ -2,6 +2,7 @@ import fc from 'fast-check'
 import { type DefaultTreeAdapterMap, html, parseFragment } from 'parse5'
 import { describe, expect, it } from 'vitest'
 
+import { fuzzRuns } from '../testing/fuzz-runs.ts'
 import { ALLOWED_ATTRIBUTES, ALLOWED_ELEMENTS, validateNarrative } from './html-checks.ts'
 
 /**
@@ -167,7 +168,7 @@ describe('narrative validation against an HTML parser', () => {
         return true
       }),
       // CI budget: fresh random cases per run (unseeded, so coverage grows over time).
-      { numRuns: 3000 }
+      { numRuns: fuzzRuns(3000) }
     )
     // Keep the property meaningful: the generator must produce accepted narratives.
     expect(accepted).toBeGreaterThan(100)

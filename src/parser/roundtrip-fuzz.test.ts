@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { SourceSpan } from '../errors.ts'
 import { KEYWORDS } from '../lexer/tokens.ts'
+import { fuzzRuns } from '../testing/fuzz-runs.ts'
 import { stripSpans } from '../testing/strip-spans.ts'
 import { CALENDAR_DURATION_UNITS } from '../values/quantity.ts'
 import type { AstNode } from './ast.ts'
@@ -177,7 +178,7 @@ describe('printer/parser round-trip fuzz', () => {
       }),
       // CI budget: 1000 fresh random cases per run (unseeded, so coverage
       // accumulates across runs); a one-off 20k-run sweep passed before merge.
-      { numRuns: 1000 }
+      { numRuns: fuzzRuns(1000) }
     )
   })
 })

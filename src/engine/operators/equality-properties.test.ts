@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { evaluate } from '../../api/evaluate.ts'
 import { indexesHolding, UNRELATED } from '../../testing/equality-index.ts'
+import { fuzzRuns } from '../../testing/fuzz-runs.ts'
 import { jsonEquals, jsonHash, JsonKeys } from '../../values/json-equality.ts'
 import { toTypedValue } from '../../values/typed-value.ts'
 import { itemEquals } from './equality.ts'
@@ -58,7 +59,9 @@ function respelled(value: unknown): unknown {
  * a value, an `undefined` property against another key), and one comparison
  * takes microseconds, so these laws run many pairs.
  */
-const MANY_PAIRS = { numRuns: 1000 }
+const MANY_PAIRS = { numRuns: fuzzRuns(1000) }
+
+fc.configureGlobal({ numRuns: fuzzRuns(100) })
 
 describe('jsonEquals laws (values host code can build)', () => {
   it('gives one answer whichever side a value is on', () => {

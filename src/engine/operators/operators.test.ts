@@ -663,6 +663,16 @@ describe('comparison (< > <= >=)', () => {
     expect(() => evaluate('true < false')).toThrow(FhirPathTypeError)
     expect(() => evaluate('@T10:00 < @2012-04-15')).toThrow('Cannot compare a time with a date or dateTime')
   })
+
+  // docs/conformance.md, "Deviations from the specification"
+  it.each(['1 = @2020', '1.5 = @T10', "'a' = @2020", 'true = 1', '@2020 = @T10'])(
+    'two values of unrelated types are not equal: %s',
+    expression => {
+      expect(evaluate(expression)).toEqual([false])
+      expect(evaluate(expression.replace('=', '!='))).toEqual([true])
+      expect(() => evaluate(expression.replace('=', '<'))).toThrow('Cannot compare')
+    }
+  )
 })
 
 describe('math', () => {

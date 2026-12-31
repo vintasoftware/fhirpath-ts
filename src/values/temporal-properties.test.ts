@@ -1,8 +1,11 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
+import { fuzzRuns } from '../testing/fuzz-runs.ts'
 import { Temporal } from './datetime.ts'
 import { compareTemporal, type TemporalComparison } from './temporal-compare.ts'
+
+fc.configureGlobal({ numRuns: fuzzRuns(100) })
 
 /**
  * Property-based laws for precision-aware temporal comparison: the ordering
