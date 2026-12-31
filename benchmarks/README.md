@@ -5,6 +5,8 @@ This benchmark compares **fhirpath-ts** with **fhirpath-rs**
 performance-focused Rust FHIRPath engine). It uses the official HL7 R4 cases and
 fixtures in `test-data/official/r4`.
 
+To compare with fhirpath.js, see [fhirpath-js](fhirpath-js/README.md).
+
 Run these benchmarks manually. They are not part of CI. Results depend on the
 machine, so use them for relative comparisons and regression checks.
 

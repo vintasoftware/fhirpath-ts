@@ -1,0 +1,104 @@
+# Speed against fhirpath.js (report-only). See benchmarks/fhirpath-js/README.md.
+#
+# Runners are shared machines, so no job compares its times with another job's:
+# each one times fhirpath.js, `main`, and this branch in turns, and the report
+# takes the median of the ratios. `main` against an unchanged branch shows the
+# noise.
+name: Benchmark
+
+on:
+  push:
+    branches: ['*/bench-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: ${{ matrix.part }} ${{ matrix.replica }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [corpus-official, corpus-fhir, usecases]
+        replica: [1, 2, 3]
+    env:
+      BENCH: benchmarks/fhirpath-js
+      OUT: benchmarks/fhirpath-js/results/${{ matrix.part }}-${{ matrix.replica }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check out main as the base
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          path: base
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build both versions
+        run: |
+          ln -s ../node_modules base/node_modules
+          pnpm exec tsc -p tsconfig.build.json &
+          (cd base && ../node_modules/.bin/tsc -p tsconfig.build.json) &
+          wait %1 && wait %2
+          mkdir -p "$OUT"
+
+      - name: Time the corpora
+        if: startsWith(matrix.part, 'corpus')
+        env:
+          SUITES: ${{ matrix.part == 'corpus-official' && 'official-r4,official-r5' || 'fhirpathjs-corpus,r4-invariants,r4-search-params,fhirpathjs-benchmark' }}
+        run: |
+          node "$BENCH/extract.ts"
+          run() { node "$BENCH/run.mjs" "$1" "$2" "$BENCH/results/workload.json" "$OUT/$3.json" "--suites=$SUITES"; }
+          run js node_modules/fhirpath js-1
+          run ts base base-1
+          run ts . head-1
+          run ts . head-2
+          run ts base base-2
+          run js node_modules/fhirpath js-2
+
+      - name: Time the use cases
+        if: matrix.part == 'usecases'
+        run: |
+          run() { node "$BENCH/usecases.mjs" "$1" "$2" "$OUT/$3.json"; }
+          run js node_modules/fhirpath js-1
+          run ts base base-1
+          run ts . head-1
+          run ts . head-2
+          run ts base base-2
+          run js node_modules/fhirpath js-2
+          node "$BENCH/startup.mjs" "$OUT/startup.json" fhirpath.js=js:node_modules/fhirpath base=ts:base branch=ts:.
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.part }}-${{ matrix.replica }}
+          path: ${{ env.OUT }}
+
+  report:
+    needs: measure
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: results
+
+      - name: Report
+        run: node benchmarks/fhirpath-js/report.mjs results | tee -a "$GITHUB_STEP_SUMMARY"
