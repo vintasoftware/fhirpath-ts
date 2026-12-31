@@ -327,6 +327,13 @@ An Integer has 32 bits, as FHIRPath 3.0.0 defines it: `1000000 * 1000000` is emp
 and `2147483648` is a Long, which `evaluate()` returns as a `bigint`. fhirpath.js
 returns a number for both.
 
+Two values of unrelated types are not equal: `1 = @2020` is false and `1 != @2020`
+is true. FHIRPath 3.0.0 says that the operands must have the same type, and gives no
+result when they do not. fhirpath.js answers the same for most pairs, such as
+`'a' = @2020` and `true = 1`, and gives empty for a number and a date or time. An
+order comparison such as `1 < @2020` throws, as the specification says, where
+fhirpath.js gives empty.
+
 ## Property and differential tests
 
 The Smart Forms adapter's offline probes run with
