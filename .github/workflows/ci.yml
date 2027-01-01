@@ -42,7 +42,9 @@ jobs:
         run: pnpm lint
 
       # On the lockfile TypeScript and on TypeScript 7, so the type-level tests
-      # hold on both compilers.
+      # hold on both compilers. The script names each compiler by its path, because
+      # every `typescript-*` alias also installs a `tsc` command, and 7.1's replaces
+      # the lockfile one.
       - name: Typecheck
         run: pnpm typecheck
 
