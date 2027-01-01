@@ -1144,9 +1144,9 @@ class Analyzer {
         ordered: singletonOrder(input.single, input.ordered),
       }
     }
-    const known = input.types ?? input.exactTypes
+    const known = input.exactTypes ?? input.types
     if (custom !== undefined && known?.length === 0 && declarations(this.functions, node.name).length > 1) {
-      // An empty focus selects none of several declarations.
+      // An empty focus selects none of several declarations, also a value whose declared type fits one.
       return singleState([])
     }
     const expressionResult = this.expressionFunctionResult(node, custom, input, scope)

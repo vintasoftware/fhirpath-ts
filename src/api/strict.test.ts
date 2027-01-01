@@ -257,6 +257,9 @@ describe('strict evaluation', () => {
     const declaredMessage = errorMessage(() => strict.evaluate('%value.safe()', undefined, declaredOptions))
     expect(declaredMessage).toContain("Custom function 'safe': Element 'nope' is not defined on FHIR.Observation")
 
+    // Both overloads fit the declared type, and an empty value runs neither.
+    expect(strict.evaluate('%value.safe()', undefined, { ...declaredOptions, env: { value: undefined } })).toEqual([])
+
     const possibleMessage = errorMessage(() =>
       strict.evaluate('opaque().broken()', undefined, {
         functions: {
