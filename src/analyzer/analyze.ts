@@ -1144,7 +1144,8 @@ class Analyzer {
         ordered: singletonOrder(input.single, input.ordered),
       }
     }
-    if (custom !== undefined && input.types?.length === 0 && declarations(this.functions, node.name).length > 1) {
+    const known = input.types ?? input.exactTypes
+    if (custom !== undefined && known?.length === 0 && declarations(this.functions, node.name).length > 1) {
       // An empty focus selects none of several declarations.
       return singleState([])
     }
@@ -1446,15 +1447,16 @@ class Analyzer {
    */
   private declarationFor(name: string, input: StaticState): Declaration | undefined {
     const candidates = declarations(this.functions, name)
-    if (candidates.length <= 1 || input.types?.length === 0) {
+    if (candidates.length <= 1) {
       return candidates[0]
     }
-    if (this.runtime && (input.exactTypes !== undefined || this.model === undefined)) {
+    const exactTypes = input.exactTypes ?? []
+    if (this.runtime && (exactTypes.length > 0 || this.model === undefined)) {
       const resolution = resolveByInput(
         this.model,
         candidates,
         candidate => candidate.signature?.input?.types,
-        input.exactTypes ?? []
+        exactTypes
       )
       return 'resolved' in resolution ? resolution.resolved : mergedDeclaration(candidates)
     }

@@ -264,16 +264,16 @@ function single(
       functions: {
         // No signature: the result type is unknown.
         anything: { fn: (input: unknown[]) => input },
-        // Each declaration answers an empty focus differently, so the one that ran shows.
+        // Each declaration gives another text, so the one that ran shows. An empty focus runs neither.
         describe: {
           overloads: [
             {
               signature: { input: { types: ['System.String'] }, result: { types: ['System.String'] } },
-              fn: (input: unknown[]) => [input.length === 0 ? 'no text' : 'text'],
+              fn: () => ['text'],
             },
             {
               signature: { input: { types: ['System.Integer'] }, result: { types: ['System.String'] } },
-              fn: (input: unknown[]) => [input.length === 0 ? 'no number' : 'number'],
+              fn: () => ['number'],
             },
           ],
         },

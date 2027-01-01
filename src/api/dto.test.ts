@@ -2067,7 +2067,7 @@ describe('analyzeDto', () => {
     expect(() => registered.evaluate('exclusive()', { resourceType: 'Patient' })).not.toThrow()
   })
 
-  it('does not report recursion that an empty focus avoids by running another declaration', () => {
+  it('does not report recursion that an empty focus ends at a name with several declarations', () => {
     const engine = new FhirPathEngine({ model: r4Model })
     class NameLabel extends engine.defineDto('HumanName') {
       label = this.column('family')
@@ -2824,6 +2824,18 @@ describe('a name that several DTOs or overloads declare, on an empty focus', () 
       expect(Row.from(patient)).toEqual({ value: onEmpty })
       expect(Row.from(withObservation, { strict: true })).toEqual({ value })
     }
+  })
+
+  it('a column that two DTOs inherit from one base', () => {
+    class Base extends base.defineDto('Resource') {
+      tagged = this.criteria('meta.tag.exists()')
+    }
+    class PatientTags extends base.defineDto('Patient', { base: Base }) {}
+    class ObservationTags extends base.defineDto('Observation', { base: Base }) {}
+    const engine = base.register(PatientTags, ObservationTags)
+    expect(base.register(PatientTags).evaluate('contained.ofType(Patient).tagged()', patient)).toEqual([false])
+    expect(engine.evaluate('contained.ofType(Patient).tagged()', patient)).toEqual([])
+    expect(engine.evaluate('contained.ofType(Patient).exists(tagged())', patient)).toEqual([false])
   })
 
   it('reports a mistake by the declaration of the focus type', () => {

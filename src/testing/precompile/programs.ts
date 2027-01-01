@@ -337,12 +337,12 @@ const HOST_FUNCTIONS = {
     signature: { result: { types: [DECIMAL] } },
     fn: (input: unknown[]) => input.map(value => Math.trunc(value as number) + 0.5),
   },
-  // Each declaration answers an empty focus differently, so the one that ran shows.
+  // Each declaration has another result type, so the one that ran shows. An empty focus runs neither.
   describe: {
     overloads: [
       {
         signature: { input: { types: [STRING] }, result: { types: [STRING] } },
-        fn: (input: unknown[]) => [input.length === 0 ? 'no text' : 'text'],
+        fn: () => ['text'],
       },
       {
         signature: { input: { types: [INTEGER] }, result: { types: [INTEGER] } },
