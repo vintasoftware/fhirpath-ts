@@ -285,6 +285,11 @@ export function quantityEqualityKeys(quantity: QuantityOperand): readonly string
   return quantity.coded === true ? [...keys, `coded ${ucum}`] : keys
 }
 
+/** The key that `quantityEqualityKeys` gives a whole number with unit '1', without the work on its fraction and unit. */
+export function integerEqualityKey(value: number): string {
+  return `U|${value}/1`
+}
+
 function ucumEqualityKey({ value, unit }: QuantityValue): string {
   const canonical = canonicalizeUnit(unit)
   if (canonical === undefined) {

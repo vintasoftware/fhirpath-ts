@@ -253,6 +253,11 @@ const CASES = {
     kind: 'fresh',
   },
   'integer arithmetic': { input: onePatient, expr: '(1 + 2) * 3 - 4 > 2' },
+  'integer in a list of 12': {
+    input: onePatient,
+    expr: '%score in (0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11)',
+    env: { score: 7 },
+  },
   'decimal arithmetic': { input: onePatient, expr: '(1.5 + 2.25) * 3.1 / 2 > 2.0' },
   'BMI from weight and height': { input: onePatient, expr: '%w / (%h * %h)', env: { w: 72.5, h: 1.81 } },
 }

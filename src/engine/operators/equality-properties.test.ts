@@ -181,6 +181,8 @@ function expectPairLaws(x: string, y: string, env: Env = {}): void {
 const ITEMS = [
   '1',
   '2',
+  '-1',
+  '-1.0',
   '1.0',
   '1.5',
   '1.50',

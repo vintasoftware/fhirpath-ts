@@ -44,11 +44,11 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   value than the engine.
 - Evaluation is faster: 1.5 times on average over the expressions of the test
   suites, and more for `children()`, `descendants()`, `repeat()`, `distinct()`
-  on objects and Quantities, unit conversion, and Integer arithmetic. Removing
-  duplicates among 10 or more Decimals, or among 10 to about 30 large objects that
-  differ only deep inside, takes longer: up to about 1.5 times as long at 10 items,
-  and less with more items. `benchmarks/fhirpath-js` compares the speed with
-  fhirpath.js.
+  on objects and Quantities, unit conversion, Integer arithmetic, and unions of
+  Integers. Removing duplicates among 10 or more Decimals, or among 10 to about 30
+  large objects that differ only deep inside, takes longer: up to about 1.5 times
+  as long at 10 items, and less with more items. `benchmarks/fhirpath-js` compares
+  the speed with fhirpath.js.
 
 ### Fixed
 
