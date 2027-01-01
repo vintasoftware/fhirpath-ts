@@ -241,6 +241,18 @@ describe('= and ~ laws (single items)', () => {
       })
     )
   })
+
+  it('a chain of | keeps the items that union() keeps one operand at a time', () => {
+    const operands = fc.array(fc.constantFrom(...ITEMS, '{}', '%several'), { minLength: 3, maxLength: 8 })
+    fc.assert(
+      fc.property(operands, items => {
+        const options = { env: { several: [2, 1, 2, 'b'] } }
+        const chain = items.map(item => `(${item})`).join(' | ')
+        const steps = items.map(item => `(${item})`).reduce((all, item) => `${all}.union(${item})`)
+        expect(evaluate(chain, {}, options), chain).toEqual(evaluate(steps, {}, options))
+      })
+    )
+  })
 })
 
 /**

@@ -708,6 +708,10 @@ describe('evaluateAsync', () => {
       evaluateAsync('code.coding[0].memberOf(%vs) or code.coding[1].memberOf(%vs)', input, options)
     ).resolves.toEqual([true])
     expect(started).toEqual([1, 2])
+    started.length = 0
+    const chain = [2, 1, 0].map(index => `code.coding[${index}].weight()`).join(' | ')
+    await expect(evaluateAsync(chain, input, options)).resolves.toEqual([3, 2, 1])
+    expect(started).toEqual([1, 2, 3])
   })
 
   it('reports the first failing item, after the answers an earlier item waits for', async () => {

@@ -339,9 +339,9 @@ describe('defineVariable', () => {
       evaluate("defineVariable('n1', 'v1').active | defineVariable('n2', 'v2').select(%n1)", patient)
     ).toThrow('Undefined environment variable %n1')
     // An operand that defines nothing shares its parent's scope, which still holds only the chain's variables.
-    expect(() => evaluate("defineVariable('n1', 'v1').active | %n1", patient)).toThrow(
-      'Undefined environment variable %n1'
-    )
+    for (const union of ["defineVariable('n1', 'v1').active | %n1", "1 | defineVariable('n1', 'v1').active | %n1"]) {
+      expect(() => evaluate(union, patient)).toThrow('Undefined environment variable %n1')
+    }
     expect(evaluate("defineVariable('n1', 'v1').select(%n1 & (%n1 & 'w'))", patient)).toEqual(['v1v1w'])
   })
 

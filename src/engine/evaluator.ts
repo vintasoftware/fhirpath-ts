@@ -22,7 +22,7 @@ import {
   type TypedValue,
   unwrapAll,
 } from '../values/typed-value.ts'
-import { alsoCollecting } from './async.ts'
+import { alsoCollecting, forEachCollecting } from './async.ts'
 import {
   bodyContext,
   type EvaluationContext,
@@ -122,6 +122,9 @@ export function evaluateNode(node: AstNode, context: EvaluationContext, input: T
     case 'unary':
       return evaluateUnary(context, node.operator, evaluateNode(node.operand, context, input))
     case 'binary': {
+      if (isUnion(node) && isUnion(node.left)) {
+        return evaluateUnionChain(node, context, input)
+      }
       // Operator operands are separate chains; variables defined in one are not
       // visible in the other (locked by the official defineVariable tests). Being
       // independent, a suspended left operand also collects the right's requests.
@@ -145,6 +148,31 @@ export function evaluateNode(node: AstNode, context: EvaluationContext, input: T
     }
     /* v8 ignore stop */
   }
+}
+
+function isUnion(node: AstNode): node is AstNode & { kind: 'binary' } {
+  return node.kind === 'binary' && node.operator === '|'
+}
+
+/**
+ * `a | b | c`, which nests to the left, with the duplicates removed once: `|` gets
+ * the items of all the operands together. `(a | b) | c` keeps the same items,
+ * because one that `a | b` keeps equals none before it.
+ */
+function evaluateUnionChain(chain: AstNode, context: EvaluationContext, input: TypedValue[]): TypedValue[] {
+  const operands: AstNode[] = []
+  let node = chain
+  for (; isUnion(node); node = node.left) {
+    operands.push(node.right)
+  }
+  operands.push(node)
+  const items: TypedValue[] = []
+  forEachCollecting(operands.reverse(), operand => {
+    for (const item of evaluateNode(operand, scopeFor(context, operand), input)) {
+      items.push(item)
+    }
+  })
+  return evaluateBinary(context, '|', items, () => [])
 }
 
 type LiteralNode = Extract<AstNode, { kind: 'number' | 'date' | 'dateTime' | 'time' | 'quantity' }>
