@@ -8,6 +8,7 @@ import {
   type Callable,
   DECIMAL,
   type Focus,
+  hasName,
   INTEGER,
   pick,
   type Plan,
@@ -124,8 +125,8 @@ export const calledProgramArb: fc.Arbitrary<Program> = calledPlanArb.map(plan =>
 export const boundProgramArb: fc.Arbitrary<Program> = calledPlanArb.map(plan => writeProgram(plan, true))
 
 /**
- * `boundProgramArb` with only the calls that the checker types exactly: no two columns share a name, and every
- * value of a call's focus fits the column.
+ * `boundProgramArb` with only the calls that the checker types exactly: every value of a call's focus fits the
+ * column.
  */
 export const fittingProgramArb: fc.Arbitrary<Program> = calledPlanArb.map(plan => writeProgram(plan, true, true))
 
@@ -217,8 +218,7 @@ function writeProgram(plans: ProgramPlan, bound: boolean, fittingCalls = false):
     // Registration fails where two columns of one name take the same values, so the second gets a name of its own.
     const columns = plan.columns.map(column => {
       const taken =
-        kind === 'dto' &&
-        callables.some(other => other.name === column.name && (fittingCalls || typesOverlap(model, other.root, type)))
+        kind === 'dto' && callables.some(other => other.name === column.name && typesOverlap(model, other.root, type))
       return { ...column, name: taken ? `${column.name}${classes.length}` : column.name }
     })
     const own: Callable[] = []
@@ -234,7 +234,7 @@ function writeProgram(plans: ProgramPlan, bound: boolean, fittingCalls = false):
       }
       const { text, types, many } = writer.write(plan)
       own.push({ name, root: type, types, many })
-      const declared = typed && types?.length === 1 ? specifier(types[0] as string) : undefined
+      const declared = typed && types?.length === 1 ? types.filter(hasName).map(specifier)[0] : undefined
       return { name, expression: text, criteria, type: declared }
     })
     if (kind === 'dto') {
@@ -345,8 +345,8 @@ const HOST_FUNCTIONS = {
         fn: (input: unknown[]) => [input.length === 0 ? 'no text' : 'text'],
       },
       {
-        signature: { input: { types: [INTEGER] }, result: { types: [STRING] } },
-        fn: (input: unknown[]) => [input.length === 0 ? 'no number' : 'number'],
+        signature: { input: { types: [INTEGER] }, result: { types: [INTEGER] } },
+        fn: (input: unknown[]) => [input.length],
       },
     ],
   },

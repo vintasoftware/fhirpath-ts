@@ -374,9 +374,8 @@ Generated tests cover behavior that a fixed example list may miss:
 - the same generated classes, checked by `analyzeDto` and run on the engine:
   each value of a column has a type the checker infers, and a column that the
   checker calls single gives at most one value. The test does not look for
-  errors that the checker misses. It leaves out calls to a name that several
-  columns share, and calls on a focus that may hold a value the column does not
-  fit.
+  errors that the checker misses. It leaves out calls on a focus that may hold a
+  value the column does not fit.
 
 A table in `src/api/dto-called-column-names.test.ts` crosses each kind of name
 that a DTO, its engine, or a call binds for a column (`vars`, `env`,

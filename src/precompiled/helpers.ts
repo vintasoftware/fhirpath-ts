@@ -234,11 +234,14 @@ interface NativeFunction {
 
 /**
  * A call to a native host function, from its declaration. Of several overloads,
- * `chosen` is the one the focus types select; an empty focus takes the first.
+ * `chosen` is the one the focus types select; an empty focus selects none.
  */
 export function native(entry: unknown, chosen: number, input: Items, ...args: Read[]): Items {
   const { overloads } = entry as { overloads?: readonly NativeFunction[] }
-  const declared = overloads === undefined ? entry : overloads[input.length > 0 ? chosen : 0]
+  if (overloads !== undefined && overloads.length > 1 && input.length === 0) {
+    return []
+  }
+  const declared = overloads === undefined ? entry : overloads[chosen]
   return collection((declared as NativeFunction).fn(plain(input), ...args.map(read => plain(read()))))
 }
 

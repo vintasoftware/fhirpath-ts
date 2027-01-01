@@ -2775,19 +2775,61 @@ describe('a called column that reads its caller context', () => {
     expect(Row.from(component)).toEqual({ firstLabel: undefined, codings: undefined })
     expect(analyzeDto(Row)).toEqual([])
   })
+})
 
-  it('accepts a call to a later declaration of a name, because an empty focus runs the first', () => {
-    class NameDto extends r4.defineDto('HumanName') {
-      owner = this.column("'Patient/' + %resource.id")
+describe('a name that several DTOs or overloads declare, on an empty focus', () => {
+  const patient = { resourceType: 'Patient', id: 'p1' } as const
+  const withObservation = { ...patient, contained: [{ resourceType: 'Observation', status: 'final' }] } as const
+  const size = (type: string, result: string, fn: (input: unknown[]) => unknown[]) => ({
+    signature: { input: { types: [type] }, result: { types: [result], single: true } },
+    fn,
+  })
+  const base = new FhirPathEngine({
+    model: r4Model,
+    functions: {
+      size: {
+        overloads: [
+          size('Patient', 'System.Integer', input => [input.length]),
+          size('Observation', 'System.String', () => ['text']),
+        ],
+      },
+    },
+  })
+  class PatientDto extends base.defineDto('Patient') {
+    total = this.column('count()')
+    known = this.criteria('id.exists()')
+    alone = this.column('count()')
+  }
+  class ObservationDto extends base.defineDto('Observation') {
+    total = this.column('status')
+    known = this.criteria('status.exists()')
+  }
+
+  // Whichever declaration is registered first. A name with one declaration runs it, as `count()` runs.
+  it.each([
+    ['contained.ofType(Observation).total()', undefined, 'final'],
+    ['contained.ofType(Patient).total()', undefined, undefined],
+    ['contained.ofType(Observation).known()', undefined, true],
+    ['contained.ofType(Observation).size()', undefined, 'text'],
+    ['contained.ofType(Patient).alone()', 0, 0],
+  ])('%s', (expression, onEmpty, value) => {
+    for (const dtos of [
+      [PatientDto, ObservationDto],
+      [ObservationDto, PatientDto],
+    ] as const) {
+      class Row extends base.register(...dtos).defineView('Patient') {
+        value = this.column(expression as string)
+      }
+      expect(analyzeDto(Row)).toEqual([])
+      expect(Row.from(patient)).toEqual({ value: onEmpty })
+      expect(Row.from(withObservation, { strict: true })).toEqual({ value })
     }
-    class ConceptDto extends r4.defineDto('CodeableConcept') {
-      owner = this.column('%resource.title')
+  })
+
+  it('reports a mistake by the declaration of the focus type', () => {
+    class Row extends base.register(PatientDto, ObservationDto).defineView('Patient') {
+      value = this.column('contained.ofType(Observation).first().total() > 5')
     }
-    const observation = { resourceType: 'Observation', id: 'o1', valueQuantity: { value: 1 } } as const
-    class Row extends r4.register(NameDto, ConceptDto).defineView('Observation') {
-      owner = this.column('value.ofType(CodeableConcept).owner()')
-    }
-    expect(Row.from(observation)).toEqual({ owner: 'Patient/o1' })
-    expect(analyzeDto(Row)).toEqual([])
+    expect(analyzeDto(Row)).toMatchObject([{ code: 'operand-type' }])
   })
 })

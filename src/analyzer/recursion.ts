@@ -5,12 +5,11 @@ import { LOGIC_OPERATORS } from '../values/shared-rules.ts'
 import type { Declaration, DeclaredFunction } from './analyze.ts'
 
 /**
- * The name of a function that a call to the first declaration of `name` always
- * reaches while that function is already running, so the call throws whatever
- * the data. Undefined when some data may end the recursion. `functions` is the
- * caller's table, and each body's own functions lie over its caller's, as in
- * `bodyContext`. An overloaded name is not followed from a body, because the
- * focus selects the declaration.
+ * The name of a function that a call to `name` always reaches while that
+ * function is already running, so the call throws whatever the data. Undefined
+ * when some data may end the recursion, as an empty focus ends it at an
+ * overloaded name. `functions` is the caller's table, and each body's own
+ * functions lie over its caller's, as in `bodyContext`.
  */
 export function certainRecursion(
   name: string,
@@ -18,7 +17,7 @@ export function certainRecursion(
   running: readonly Declaration[] = []
 ): string | undefined {
   const [first, ...others] = declarations(functions, name)
-  if (first === undefined || (running.length > 0 && others.length > 0)) {
+  if (first === undefined || others.length > 0) {
     return undefined
   }
   if (running.includes(first)) {

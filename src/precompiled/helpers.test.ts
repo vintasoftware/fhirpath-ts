@@ -166,7 +166,8 @@ describe('precompiled helpers', () => {
     expect(fn).toHaveBeenCalledWith([1.5, 'text', 2, { value: 3 }], [2])
     const overloads = [{ fn: () => 'first' }, { fn: () => 'second' }]
     expect(helpers.native({ overloads }, 1, ['a'])).toEqual(['second'])
-    expect(helpers.native({ overloads }, 1, [])).toEqual(['first'])
+    expect(helpers.native({ overloads }, 1, [])).toEqual([])
+    expect(helpers.native({ overloads: overloads.slice(0, 1) }, 0, [])).toEqual(['first'])
   })
 
   // A JSON number prints without an exponent, as the engine's Decimal does.

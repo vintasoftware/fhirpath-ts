@@ -223,18 +223,16 @@ describe('strict evaluation', () => {
         ],
       },
     } as const
-    expect(strict.evaluate('safe()', undefined, { functions: safeFunctions })).toEqual(['ok'])
+    expect(strict.evaluate('safe()', undefined, { functions: safeFunctions })).toEqual([])
     expect(strict.evaluate('safe()', { resourceType: 'CustomResource' }, { functions: safeFunctions })).toEqual(['ok'])
 
     expect(
       strict.evaluate('%value.safe()', undefined, { env: { value: undefined }, functions: safeFunctions })
-    ).toEqual(['ok'])
+    ).toEqual([])
     expect(
       strict.evaluate('%value.safe()', undefined, { env: { value: { opaque: true } }, functions: safeFunctions })
     ).toEqual(['ok'])
-    expect(strict.evaluate('%value.safe()', undefined, { vars: { value: [] }, functions: safeFunctions })).toEqual([
-      'ok',
-    ])
+    expect(strict.evaluate('%value.safe()', undefined, { vars: { value: [] }, functions: safeFunctions })).toEqual([])
     expect(
       strict.evaluate('%value.safe()', undefined, {
         vars: { value: [{ type: 'FHIR.CustomResource', value: { resourceType: 'CustomResource' } }] },
@@ -249,7 +247,7 @@ describe('strict evaluation', () => {
           fromEnv: { expression: '%value.safe()', env: { value: undefined } },
         },
       })
-    ).toEqual(['ok'])
+    ).toEqual([])
 
     const declaredOptions: EvaluateOptions = {
       env: { value: observation },

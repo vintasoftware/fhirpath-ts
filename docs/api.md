@@ -1223,6 +1223,8 @@ input type fits. Empty or unknown focus types remain allowed.
 
 An overloaded function carries the declarations of each overload. A statically
 known focus selects the first compatible declaration, matching runtime dispatch.
+An empty focus has no type to select one by, so the call is empty. The same holds
+for a column name that several DTOs register.
 If the focus cannot distinguish the overloads safely, TypeScript keeps the
 result opaque.
 

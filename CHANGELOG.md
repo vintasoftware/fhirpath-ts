@@ -19,6 +19,14 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - **Breaking:** without a model, every type test throws for a `System` name that
   does not exist, such as `1 is System.Banana` or `ofType(System.string)`. They
   answered `false` or empty. No other name is refused without a model.
+- **Breaking:** a call on an empty focus is empty when several declarations share
+  the name: columns of several DTOs, or the `overloads` of a function. It ran the
+  first one, for any type of focus. With a `total` of `count()` on Patient and of
+  `status` on Observation, `contained.ofType(Observation).total()` gave `0` without
+  an Observation. A criteria column of a shared name gives empty there, where it
+  gave `false`. A name with one declaration still runs it. The checkers, strict
+  evaluation, and the TypeScript types already described the call this way, and a
+  precompiled build could give another value than the engine.
 
 ### Fixed
 

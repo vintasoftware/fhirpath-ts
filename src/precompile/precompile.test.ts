@@ -529,7 +529,7 @@ const PATIENT_EXPRESSIONS = [
   'name.given(birthDate)',
   'tagged().count()',
   'tagged().first()',
-  // A host function with two declarations: the focus type selects one, and an empty focus the first.
+  // A host function with two declarations: the focus type selects one, and an empty focus none.
   'gender.describe()',
   'multipleBirth.ofType(integer).describe()',
   // A list of one overload
@@ -2395,7 +2395,7 @@ describe('classes the compiler refuses', () => {
     }
   )
 
-  // The engine picks the declaration by the focus, and runs the first one on an empty focus.
+  // The engine picks the declaration by the focus, and runs none on an empty focus.
   it('a call to a name that two DTOs declare', () => {
     const engine = new FhirPathEngine({ model: r4Model })
     class NameDto extends engine.defineDto('HumanName') {
@@ -2414,7 +2414,7 @@ describe('classes the compiler refuses', () => {
     expect(reasons(AddressDto)).toEqual([refusal])
     expect(reasons(Row)).toEqual([refusal])
     expect(outcome(Row, { resourceType: 'Patient', address: [{ city: 'Recife' }] })).toEqual({ value: [1] })
-    expect(outcome(Row, sparse)).toEqual({ value: ['name'] })
+    expect(outcome(Row, sparse)).toEqual({ value: [] })
   })
 
   it.each([
