@@ -67,6 +67,9 @@ function elementInfo(type: string, element: string): ElementInfo | undefined {
   if (known !== undefined) {
     return known
   }
+  if (elementNames.get(type)?.has(element) === false) {
+    return undefined
+  }
   const found = findElement(localName(type), element)
   if (!found) {
     return undefined
@@ -109,6 +112,15 @@ function baseChain(name: string): readonly string[] {
   return chain
 }
 
+/**
+ * Each known type's element names, by type as given. Only types the model has
+ * are kept, so the model bounds the entries. `children()` and a read of an
+ * unknown element ask for the list of every item.
+ */
+const elementLists = new Map<string, readonly string[]>()
+/** The same names as sets, which tell an unknown element without a walk up the bases. */
+const elementNames = new Map<string, ReadonlySet<string>>()
+
 /** Canonical names of known types, so resolving one does not build a new string each time. */
 const canonicalNames = new Map<string, string>()
 
@@ -150,7 +162,11 @@ export const r4Model: ModelProvider = {
 
   getElement: elementInfo,
 
-  listElements(type: string): string[] | undefined {
+  listElements(type: string): readonly string[] | undefined {
+    const known = elementLists.get(type)
+    if (known !== undefined) {
+      return known
+    }
     let current: string | undefined = localName(type)
     if (!lookupType(current)) {
       return undefined
@@ -175,7 +191,10 @@ export const r4Model: ModelProvider = {
     // The tables carry each inherited element only on the type that declares
     // it, so the walk yields own elements before inherited ones; sorting gives
     // callers one stable order independent of where an element is declared.
-    return names.sort()
+    const list = Object.freeze(names.sort())
+    elementLists.set(type, list)
+    elementNames.set(type, new Set(list))
+    return list
   },
 
   valuePattern(type: string): string | undefined {

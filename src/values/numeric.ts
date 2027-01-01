@@ -1,5 +1,13 @@
+import { FhirPathTypeError } from '../errors.ts'
 import { Decimal } from './decimal.ts'
-import { SYSTEM_DECIMAL, SYSTEM_INTEGER, SYSTEM_LONG, systemTypeOf, type TypedValue } from './typed-value.ts'
+import {
+  isInteger32,
+  SYSTEM_DECIMAL,
+  SYSTEM_INTEGER,
+  SYSTEM_LONG,
+  systemTypeOf,
+  type TypedValue,
+} from './typed-value.ts'
 
 export type NumericKind = 'Integer' | 'Long' | 'Decimal'
 
@@ -23,14 +31,38 @@ export function asNumeric(item: TypedValue): NumericOperand | undefined {
   }
   switch (systemTypeOf(item)) {
     case SYSTEM_INTEGER:
-      return { kind: 'Integer', value: Decimal.fromString(String(item.value as number)) as Decimal }
+      return { kind: 'Integer', value: integerDecimal(item.value) }
     case SYSTEM_LONG:
-      return { kind: 'Long', value: Decimal.fromString((item.value as bigint).toString()) as Decimal }
+      return { kind: 'Long', value: integerDecimal(item.value) }
     case SYSTEM_DECIMAL:
       return { kind: 'Decimal', value: item.value as Decimal }
     default:
       return undefined
   }
+}
+
+/** An Integer's or a Long's value, which invalid data may hold as text. */
+function integerDecimal(value: unknown): Decimal {
+  return typeof value === 'bigint' || Number.isSafeInteger(value)
+    ? new Decimal(BigInt(value as bigint | number), 0)
+    : (Decimal.fromString(String(value)) as Decimal)
+}
+
+/**
+ * Two Integers as numbers, whose sums, products, and order a double gives
+ * exactly. Undefined for any other pair, and for a number outside 32 bits.
+ */
+export function integerPair(a: TypedValue, b: TypedValue): readonly [number, number] | undefined {
+  const { value: left } = a
+  const { value: right } = b
+  return typeof left === 'number' &&
+    typeof right === 'number' &&
+    isInteger32(left) &&
+    isInteger32(right) &&
+    systemTypeOf(a) === SYSTEM_INTEGER &&
+    systemTypeOf(b) === SYSTEM_INTEGER
+    ? [left, right]
+    : undefined
 }
 
 /** The wider of two numeric kinds: Decimal > Long > Integer (spec implicit conversion). */
@@ -54,7 +86,12 @@ export function wrapNumeric(value: Decimal, kind: NumericKind): TypedValue | und
   if (kind === 'Decimal') {
     return { type: SYSTEM_DECIMAL, value }
   }
-  const big = BigInt(value.trimTrailingZeros().toString())
+  const whole = value.trimTrailingZeros()
+  if (whole.scale !== 0) {
+    // Whole operands give whole results, so an operand was not one: data can hold `"valueInteger": 1.5`.
+    throw new FhirPathTypeError(`Expected a whole number in a value of type ${kind}`)
+  }
+  const big = whole.digits
   if (kind === 'Integer') {
     return big >= INTEGER_MIN && big <= INTEGER_MAX ? { type: SYSTEM_INTEGER, value: Number(big) } : undefined
   }

@@ -19,6 +19,18 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - **Breaking:** without a model, every type test throws for a `System` name that
   does not exist, such as `1 is System.Banana` or `ofType(System.string)`. They
   answered `false` or empty. No other name is refused without a model.
+- **Breaking:** `descendants()` returns every descendant node, as fhirpath.js,
+  HAPI, and Firely do. It left out a node that was equal to one nearer to the
+  input, so `descendants().ofType(Coding).code` could miss an answer that repeats
+  another one, and `descendants().count()` can now be larger. For distinct nodes,
+  add `.distinct()`.
+  [Deviations from the specification](docs/conformance.md#deviations-from-the-specification)
+  quotes the text.
+- **Breaking:** `r4Model.listElements()` returns a frozen list, and
+  `ModelProvider.listElements` returns `readonly string[]`. Copy the list before
+  you sort or change it. A custom model that freezes its lists gets the faster
+  `children()` and `descendants()`; its `getElement` answers for those names must
+  then stay the same.
 - **Breaking:** a call on an empty focus is empty when several declarations share
   the name: columns of several DTOs, also one that they inherit from a `base`, or
   the `overloads` of a function. It ran the first one, for any type of focus. With a
@@ -30,6 +42,13 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   `contained.ofType(Patient).exists(known())` is `false` there. The TypeScript types
   already described the call this way, and a precompiled build could give another
   value than the engine.
+- Evaluation is faster: 1.5 times on average over the expressions of the test
+  suites, and more for `children()`, `descendants()`, `repeat()`, `distinct()`
+  on objects and Quantities, unit conversion, and Integer arithmetic. Removing
+  duplicates among 10 or more Decimals, or among 10 to about 30 large objects that
+  differ only deep inside, takes longer: up to about 1.5 times as long at 10 items,
+  and less with more items. `benchmarks/fhirpath-js` compares the speed with
+  fhirpath.js.
 
 ### Fixed
 
@@ -39,6 +58,9 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
 - `new FhirPathEngine()` copies its `varTypes`, as it copies its other defaults. A
   change to that record after construction no longer changes what strict
   evaluation reports.
+- Arithmetic on an `integer` element whose JSON holds a fraction, such as
+  `"valueInteger": 1.5`, throws `FhirPathTypeError`. It threw a `SyntaxError`
+  whose message repeated the value.
 
 ### Security
 

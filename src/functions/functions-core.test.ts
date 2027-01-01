@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import { evaluate } from '../api/evaluate.ts'
 import { FhirPathRuntimeError, FhirPathTypeError } from '../errors.ts'
+import type { ModelProvider } from '../model/provider.ts'
 import { r4Model } from '../r4/index.ts'
+import { UNRELATED } from '../testing/equality-index.ts'
 import type { TypedValue } from '../values/typed-value.ts'
 import { MAX_REPEAT_ITEMS } from './filtering.ts'
 
@@ -155,8 +157,8 @@ describe('filtering and projection', () => {
 
   it('distinct() keeps two values exactly when = is not true for them', () => {
     // Every kind the deduplication index keys differently: numbers and quantities
-    // by canonical unit, calendar words, opaque units, temporals at each precision
-    // and zone, strings, and booleans.
+    // by canonical unit, temperatures, calendar words, opaque units, temporals at
+    // each precision and zone, strings, and booleans.
     const values = [
       '1',
       '1.0',
@@ -165,6 +167,9 @@ describe('filtering and projection', () => {
       "1 '1'",
       "1 'g'",
       "1000 'mg'",
+      "37 'Cel'",
+      "98.6 '[degF]'",
+      "37 'K'",
       '1 day',
       "1 'd'",
       '24 hours',
@@ -178,6 +183,8 @@ describe('filtering and projection', () => {
       "100 '%'",
       "1 '{tablet}'",
       "1 '[foo]'",
+      "1.0 '[foo]'",
+      "1 '[bar]'",
       "1 'cm'",
       "10 'mm'",
       "1 'g/m'",
@@ -202,10 +209,14 @@ describe('filtering and projection', () => {
     for (const a of values) {
       for (const b of values) {
         const equal = evaluate(`${a} = ${b}`)[0] === true
-        expect([`${a}, ${b}`, evaluate(`(${a}).combine(${b}).distinct().count()`)]).toEqual([
-          `${a}, ${b}`,
-          [equal ? 1 : 2],
-        ])
+        const pair = `(${a}).combine(${b})`
+        const kept = equal ? 1 : 2
+        expect([pair, evaluate(`${pair}.distinct().count()`)]).toEqual([pair, [kept]])
+        // Among more items, distinct() finds the pair by key.
+        const among = evaluate(`%unrelated.combine(${pair}).distinct().count()`, undefined, {
+          env: { unrelated: UNRELATED },
+        })
+        expect([pair, among]).toEqual([pair, [UNRELATED.length + kept]])
       }
     }
   })
@@ -340,8 +351,119 @@ describe('tree navigation', () => {
     expect(descendants.some(item => (item as { resourceType?: string }).resourceType === 'Patient')).toBe(false)
   })
 
+  it('children() of a primitive whose JSON holds an object are its id and extensions', () => {
+    // Not valid FHIR, but input is not validated.
+    const malformed = { resourceType: 'Patient', gender: { a: 1 }, _gender: { id: 'g', extension: [{ url: 'u' }] } }
+    expect(evaluate('gender.children()', malformed, { model: r4Model })).toEqual([{ url: 'u' }, 'g'])
+  })
+
+  it('children() of a class instance include the elements that its getters give', () => {
+    class LazyPatient {
+      readonly resourceType = 'Patient'
+      readonly id = 'p'
+      get gender(): string {
+        return 'other'
+      }
+    }
+    expect(evaluate('children()', new LazyPatient(), { model: r4Model })).toEqual(['other', 'p'])
+  })
+
+  it('children() keep the order of the model, whatever the order of the JSON keys', () => {
+    const inOrder = { resourceType: 'Patient', active: true, birthDate: '1980-01-01', gender: 'other', id: 'p' }
+    const reversed = Object.fromEntries(Object.entries(inOrder).reverse())
+    expect(evaluate('children()', inOrder, { model: r4Model })).toEqual([true, '1980-01-01', 'other', 'p'])
+    expect(evaluate('children()', reversed, { model: r4Model })).toEqual([true, '1980-01-01', 'other', 'p'])
+  })
+
+  it('children() read one type of a choice element, the first that holds a value', () => {
+    const extension = { url: 'u', valueString: 's', valueBoolean: true, _valueBase64Binary: { id: 'b' } }
+    const input = { resourceType: 'Patient', extension: [extension] }
+    const children = (text: string): unknown[] => evaluate(text, input, { model: r4Model })
+    expect(children('extension.value.id')).toEqual(['b'])
+    expect(children('extension.children().id')).toEqual(['b'])
+    expect(children('extension.children().count()')).toEqual([2])
+  })
+
+  it('descendants() keeps every node, equal ones included', () => {
+    const coding = { system: 'http://example.org/yes-no', code: 'yes' }
+    const response = {
+      resourceType: 'QuestionnaireResponse',
+      item: [
+        { linkId: '1', answer: [{ valueCoding: coding }] },
+        { linkId: '2', answer: [{ valueCoding: { ...coding } }] },
+        { linkId: 'group', item: [{ linkId: '3', answer: [{ valueCoding: { ...coding } }] }] },
+      ],
+    }
+    for (const options of [undefined, { model: r4Model }]) {
+      expect(evaluate("descendants().where(code = 'yes').count()", response, options)).toEqual([3])
+      expect(evaluate("descendants().where($this = 'yes').count()", response, options)).toEqual([3])
+      expect(evaluate('descendants().count()', response, options)).toEqual([20])
+    }
+    expect(evaluate('descendants().ofType(Coding).code', response, { model: r4Model })).toEqual(['yes', 'yes', 'yes'])
+  })
+
+  it('descendants() reads the extensions of a primitive, with a value and without', () => {
+    const extension = (valueString: string): object => ({ extension: [{ url: 'u', valueString }] })
+    const input = { resourceType: 'Patient', gender: 'male', _gender: extension('a'), _birthDate: extension('b') }
+    expect(evaluate('descendants().ofType(Extension).value', input, { model: r4Model })).toEqual(['b', 'a'])
+  })
+
+  it('descendants() returns an object once for each place that holds it', () => {
+    const shared = { code: 'a' }
+    expect(evaluate('descendants().code', { first: shared, second: { third: shared } })).toEqual(['a', 'a'])
+  })
+
+  it('descendants() ends on a host object that holds itself', () => {
+    const item: Record<string, unknown> = { linkId: 'a' }
+    item['item'] = [item, { linkId: 'b' }]
+    const response = { resourceType: 'QuestionnaireResponse', item: [item] }
+    // The second time, the item is returned and not walked again.
+    expect(evaluate('descendants().linkId', response)).toEqual(['a', 'a', 'b'])
+    expect(evaluate('descendants().linkId', response, { model: r4Model })).toEqual(['a', 'a', 'b'])
+    expect(evaluate('descendants().linkId', item)).toEqual(['a', 'b'])
+  })
+
   it('name.children() flattens per item', () => {
     expect(evaluate('name.children().count()', patient)).toEqual([10])
+  })
+
+  it('children() reads the elements of the model it is given, also when models share their lists', () => {
+    const withInteger64: ModelProvider = {
+      ...r4Model,
+      getElement: (type, element) => {
+        const info = r4Model.getElement(type, element)
+        return info && type === 'FHIR.Extension' && element === 'value'
+          ? { ...info, types: [...info.types, 'integer64'] }
+          : info
+      },
+    }
+    const resource = {
+      resourceType: 'Patient',
+      extension: [{ url: 'http://example.org/size', valueInteger64: '5' }],
+    }
+    expect(evaluate('extension.children()', resource, { model: r4Model })).toEqual(['http://example.org/size'])
+    expect(evaluate('extension.children()', resource, { model: withInteger64 })).toEqual([
+      'http://example.org/size',
+      '5',
+    ])
+    expect(evaluate('extension.children()', resource, { model: r4Model })).toEqual(['http://example.org/size'])
+  })
+
+  it('children() reads each type of a model that returns one frozen list for several types', () => {
+    const elements = Object.freeze(['value'])
+    const types: Record<string, string[]> = { 'FHIR.Single': ['string'], 'FHIR.Choice': ['string', 'integer'] }
+    const model: ModelProvider = {
+      namespace: 'FHIR',
+      resolveType: name => (`FHIR.${name}` in types ? `FHIR.${name}` : undefined),
+      isSubtypeOf: (type, base) => type === base,
+      listElements: type => (type in types ? elements : undefined),
+      getElement: (type, element) => {
+        const names = element === 'value' ? types[type] : undefined
+        return names && { types: names, isCollection: false, isChoice: names.length > 1 }
+      },
+    }
+    expect(evaluate('children()', { resourceType: 'Single', value: 'a' }, { model })).toEqual(['a'])
+    expect(evaluate('children()', { resourceType: 'Choice', valueInteger: 1 }, { model })).toEqual([1])
   })
 })
 

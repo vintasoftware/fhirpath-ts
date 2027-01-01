@@ -222,7 +222,7 @@ some amount below 5 mg. Using one as a quantity, in a comparison, arithmetic,
 or a conversion such as `toString()`, throws a `FhirPathRuntimeError`, whatever
 its `system`. Its elements still read, and `distinct()`, `union()`, `in`, the
 other membership functions, and the answer matching of `weight()` compare it by
-its JSON, so tree walks such as `descendants()` work on data that holds one.
+its JSON, so tree walks such as `repeat()` work on data that holds one.
 FHIRPath defines those functions through `=`, which throws here, so comparing by
 JSON is a deliberate difference. fhirpath.js differs as well: it throws only for
 such a Quantity with a UCUM code, and throws in `in`, `union()`, and `repeat()`

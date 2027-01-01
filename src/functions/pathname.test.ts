@@ -4,6 +4,7 @@ import { analyzeExpression, analyzeExpressionDetailed } from '../analyzer/index.
 import { compile, type EvaluateOptions } from '../api/compile.ts'
 import { FhirPathEngine } from '../api/engine.ts'
 import { evaluate } from '../api/evaluate.ts'
+import { contextResources } from '../engine/context.ts'
 import type { Patient } from '../r4/generated/type-maps.ts'
 import { r4Model } from '../r4/index.ts'
 
@@ -172,6 +173,11 @@ describe('pathname()', () => {
     expect(evaluate("repeat(item).where(linkId = 'i534').pathname(true)", questionnaireResponse, options)).toEqual([
       'QuestionnaireResponse.item[2].item[8].item[1].item[1]',
     ])
+  })
+
+  it('collects where paths start once, not for each item', () => {
+    const { anchors } = contextResources([{ type: 'FHIR.Patient', value: patient }])
+    expect(anchors()).toBe(anchors())
   })
 
   it('keeps the path of items that pass through unchanged', () => {

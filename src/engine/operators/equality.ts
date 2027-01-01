@@ -2,18 +2,20 @@ import { Temporal } from '../../values/datetime.ts'
 import { Decimal } from '../../values/decimal.ts'
 import {
   isElementKey,
-  jsonEqualityKey,
   jsonEquals,
+  jsonHash,
+  JsonKeys,
   NO_CHILDREN,
   sameChildren,
   sameItems,
   sameSidecars,
 } from '../../values/json-equality.ts'
 import { jsonValue } from '../../values/json-numbers.ts'
-import { asNumeric } from '../../values/numeric.ts'
+import { asNumeric, integerPair } from '../../values/numeric.ts'
 import {
   compareQuantities,
   hasComparator,
+  isFhirQuantityType,
   quantitiesEquivalent,
   quantityEqualityKeys,
   quantityOperand,
@@ -53,6 +55,10 @@ export function pairEquals(a: TypedValue, b: TypedValue): boolean | undefined {
   if (plain !== undefined && plainSystemType(b) === plain) {
     return a.value === b.value
   }
+  const integers = integerPair(a, b)
+  if (integers) {
+    return integers[0] === integers[1]
+  }
   const numericA = asNumeric(a)
   const numericB = asNumeric(b)
   if (numericA && numericB) {
@@ -86,7 +92,7 @@ export function pairEquals(a: TypedValue, b: TypedValue): boolean | undefined {
  * `=` as membership and deduplication use it: `in`, `contains`, and every
  * `EqualityIndex` lookup. A FHIR Quantity with a comparator, which `=` refuses,
  * is compared by its JSON here, as other complex values are, so `distinct()`,
- * `union()`, and tree walks such as `descendants()` still work on data that holds one.
+ * `union()`, and tree walks such as `repeat()` still work on data that holds one.
  */
 export function itemEquals(a: TypedValue, b: TypedValue): boolean {
   if (hasComparator(a) || hasComparator(b)) {
@@ -96,31 +102,25 @@ export function itemEquals(a: TypedValue, b: TypedValue): boolean {
 }
 
 /**
- * Items indexed for `=` (`itemEquals`) lookups, in insertion order. `=` is not
+ * Items for `=` (`itemEquals`) lookups, in insertion order. `=` is not
  * transitive (an untyped object deep-equals a FHIR Quantity that equals another
  * by unit conversion), so a lookup index keeps every item; only deduplication
- * drops one, through `add`. Every JSON-backed item answers in O(1) amortized
- * time: Strings and Booleans by value, temporals/quantities/valueless primitives
- * through `equalityKeys`, and complex objects through `jsonEqualityKey` (split
- * across all complex items and unkeyed complex items to preserve untyped-object
- * ↔ FHIR Quantity semantics). Only non-JSON values that cannot be keyed fall
- * back to linear `itemEquals` scans.
+ * drops one, through `add`.
+ *
+ * Strings, Booleans, and temporals, which equal only items of their own kind,
+ * are looked up by text. An item that `=` compares as JSON is looked up among
+ * those of its hash, and a number or a quantity among the `amounts`. A FHIR
+ * Quantity is in both: it equals an untyped object of the same JSON.
  */
 export class EqualityIndex {
   readonly items: TypedValue[] = []
-  private readonly keys = new Set<string>()
-  /** The values of String items, which equal each other exactly when the values do. */
+  /** The texts (`textOf`) of the items of each kind: two of a kind are equal exactly when their texts are. */
   private readonly strings = new Set<string>()
-  /** The values of Boolean items, as text. */
   private readonly booleans = new Set<string>()
-  /** Canonical JSON keys of every keyable complex item, keyed FHIR Quantities included. */
-  private readonly jsonKeys = new Set<string>()
-  /** Canonical JSON keys of keyable complex items that have no `equalityKeys`. */
-  private readonly unkeyedJsonKeys = new Set<string>()
-  /** Complex items that could not produce a canonical JSON key (non-JSON values or String/Boolean-typed objects). */
-  private readonly unkeyableComplex: TypedValue[] = []
-  /** Valueless primitives whose `_field` children could not produce a canonical JSON key. */
-  private readonly unkeyableValueless: TypedValue[] = []
+  private readonly temporals = new Set<string>()
+  private readonly amounts = new ItemGroup(amountKeys)
+  private byHash: Map<number, ItemGroup> | undefined
+  private jsonKeys: KeysOf | undefined
 
   constructor(items: Iterable<TypedValue> = []) {
     for (const item of items) {
@@ -130,137 +130,188 @@ export class EqualityIndex {
 
   /** True when an item `=` to this one is present. */
   has(item: TypedValue): boolean {
-    const plain = this.plainValues(item)
-    if (plain !== undefined) {
-      return plain.has(String(item.value))
-    }
-    const keys = equalityKeys(item)
-    const complex = isComplex(item)
-    return this.find(item, keys, complex, complex ? complexJsonKey(item) : undefined)
+    const texts = this.textsOfKind(item)
+    return texts === undefined ? this.holds(item, itemHash(item)) : texts.has(textOf(item))
   }
 
   /** Inserts the item unless an item `=` to it is present; true when inserted. */
   add(item: TypedValue): boolean {
-    const plain = this.plainValues(item)
-    if (plain !== undefined) {
-      const text = String(item.value)
-      if (plain.has(text)) {
+    const texts = this.textsOfKind(item)
+    if (texts !== undefined) {
+      const text = textOf(item)
+      if (texts.has(text)) {
         return false
       }
-      plain.add(text)
-      this.items.push(item)
-      return true
+      texts.add(text)
+    } else {
+      const hash = itemHash(item)
+      if (this.holds(item, hash)) {
+        return false
+      }
+      this.store(item, hash)
     }
-    const keys = equalityKeys(item)
-    const complex = isComplex(item)
-    const jKey = complex ? complexJsonKey(item) : undefined
-    if (this.find(item, keys, complex, jKey)) {
-      return false
-    }
-    this.store(item, keys, complex, jKey)
+    this.items.push(item)
     return true
   }
 
   /** Inserts the item without looking for an equal one. */
   insert(item: TypedValue): void {
-    const plain = this.plainValues(item)
-    if (plain !== undefined) {
-      plain.add(String(item.value))
-      this.items.push(item)
-      return
+    const texts = this.textsOfKind(item)
+    if (texts !== undefined) {
+      texts.add(textOf(item))
+    } else {
+      this.store(item, itemHash(item))
     }
-    const keys = equalityKeys(item)
-    const complex = isComplex(item)
-    this.store(item, keys, complex, complex ? complexJsonKey(item) : undefined)
+    this.items.push(item)
   }
 
-  /** The set a String or Boolean item's value is kept in; undefined for any other item. */
-  private plainValues(item: TypedValue): Set<string> | undefined {
+  private holds(item: TypedValue, hash: number | undefined): boolean {
+    return (
+      (hash !== undefined && this.byHash?.get(hash)?.has(item) === true) ||
+      (isAmount(item, hash) && this.amounts.has(item))
+    )
+  }
+
+  private store(item: TypedValue, hash: number | undefined): void {
+    if (isAmount(item, hash)) {
+      this.amounts.insert(item)
+    }
+    if (hash === undefined) {
+      return
+    }
+    this.byHash ??= new Map()
+    let group = this.byHash.get(hash)
+    if (group === undefined) {
+      group = new ItemGroup((this.jsonKeys ??= jsonKeyReader()))
+      this.byHash.set(hash, group)
+    }
+    group.insert(item)
+  }
+
+  /** The texts of the items of this one's kind; undefined for a kind that text does not decide. */
+  private textsOfKind(item: TypedValue): Set<string> | undefined {
     if (item.value === undefined) {
       return undefined
+    }
+    if (item.value instanceof Temporal) {
+      return this.temporals
     }
     const plain = plainSystemType(item)
     return plain === undefined ? undefined : plain === SYSTEM_STRING ? this.strings : this.booleans
   }
+}
 
-  private find(
-    item: TypedValue,
-    keys: readonly string[] | undefined,
-    complex: boolean,
-    jKey: string | undefined
-  ): boolean {
-    if (item.value === undefined) {
-      if (keys !== undefined) {
-        return (
-          this.hasKey(keys) ||
-          (this.unkeyableValueless.length > 0 && this.unkeyableValueless.some(existing => itemEquals(existing, item)))
-        )
-      }
-      return this.items.some(existing => existing.value === undefined && itemEquals(existing, item))
-    }
-    if (!complex) {
-      return keys !== undefined && this.hasKey(keys)
-    }
-    if (keys !== undefined) {
-      if (this.hasKey(keys)) {
-        return true
-      }
-      if (jKey !== undefined) {
-        return (
-          this.unkeyedJsonKeys.has(jKey) ||
-          (this.unkeyableComplex.length > 0 && this.unkeyableComplex.some(existing => itemEquals(existing, item)))
-        )
-      }
-      return this.items.some(existing => isComplex(existing) && itemEquals(existing, item))
-    }
-    if (jKey !== undefined) {
-      return (
-        this.jsonKeys.has(jKey) ||
-        (this.unkeyableComplex.length > 0 && this.unkeyableComplex.some(existing => itemEquals(existing, item)))
-      )
-    }
-    return this.items.some(existing => isComplex(existing) && itemEquals(existing, item))
+/**
+ * How many comparisons a group makes before it reads keys: about what the keys of
+ * a few items cost. The limit is on the total, not on the items, because many
+ * lookups in a short list also cost more than its keys. A group of one item does
+ * not count them: one comparison costs less than one key.
+ * `src/testing/equality-index.ts` reads it, so that the tests of the keys pass it.
+ */
+export const MAX_COMPARISONS = 36
+
+/** The keys of an item in a group: two equal items share one. Undefined for an item to compare with every other. */
+type KeysOf = (item: TypedValue) => readonly (string | number)[] | undefined
+
+/**
+ * Items that are compared one by one at first. After `MAX_COMPARISONS`, an item is
+ * compared only with those that share a key with it, or that have none.
+ *
+ * The keys are exact. A second hash in their place would let data that is made to
+ * collide put every item under one key, and take seconds for 8,000 short texts.
+ */
+class ItemGroup {
+  /** In insertion order while they are compared one by one, then by key. */
+  private held: TypedValue[] | Map<string | number | undefined, TypedValue[]> = []
+  private comparisons = 0
+  private readonly keysOf: KeysOf
+  /** The last item looked up, with its keys: `EqualityIndex.add` inserts it next. */
+  private last: { readonly item: TypedValue; readonly keys: ReturnType<KeysOf> } | undefined
+
+  constructor(keysOf: KeysOf) {
+    this.keysOf = keysOf
   }
 
-  private hasKey(keys: readonly string[]): boolean {
-    return keys.some(key => this.keys.has(key))
-  }
-
-  private addKeys(keys: readonly string[]): void {
-    for (const key of keys) {
-      this.keys.add(key)
+  has(item: TypedValue): boolean {
+    if (Array.isArray(this.held)) {
+      const items = this.held
+      if (items.length > 1) {
+        this.comparisons += items.length
+      }
+      if (this.comparisons <= MAX_COMPARISONS) {
+        return items.some(other => itemEquals(other, item))
+      }
+      this.held = new Map()
+      for (const other of items) {
+        this.insert(other)
+      }
     }
+    const { held } = this
+    const keys = this.keysOf(item)
+    this.last = { item, keys }
+    const holdsEqual = (sharing: TypedValue[] | undefined): boolean =>
+      sharing?.some(other => itemEquals(other, item)) === true
+    return keys === undefined
+      ? [...held.values()].some(holdsEqual)
+      : keys.some(key => holdsEqual(held.get(key))) || holdsEqual(held.get(undefined))
   }
 
-  private store(
-    item: TypedValue,
-    keys: readonly string[] | undefined,
-    complex: boolean,
-    jKey: string | undefined
-  ): void {
-    if (item.value === undefined) {
-      if (keys !== undefined) {
-        this.addKeys(keys)
+  insert(item: TypedValue): void {
+    const { held } = this
+    if (Array.isArray(held)) {
+      held.push(item)
+      return
+    }
+    const keys = this.last?.item === item ? this.last.keys : this.keysOf(item)
+    for (const key of keys ?? [undefined]) {
+      const sharing = held.get(key)
+      if (sharing === undefined) {
+        held.set(key, [item])
       } else {
-        this.unkeyableValueless.push(item)
-      }
-    } else {
-      if (keys !== undefined) {
-        this.addKeys(keys)
-      }
-      if (complex) {
-        if (jKey !== undefined) {
-          this.jsonKeys.add(jKey)
-          if (keys === undefined) {
-            this.unkeyedJsonKeys.add(jKey)
-          }
-        } else {
-          this.unkeyableComplex.push(item)
-        }
+        sharing.push(item)
       }
     }
-    this.items.push(item)
   }
+}
+
+/** True for an item that `=` may compare as a number or a quantity: any item without a hash, and a FHIR Quantity. */
+function isAmount(item: TypedValue, hash: number | undefined): boolean {
+  return hash === undefined || (item.value !== undefined && isFhirQuantityType(typeLocalName(item.type)))
+}
+
+/**
+ * Keys that decide `=` between two amounts, which are numbers and quantities: two
+ * of them are equal exactly when they share one. Only a duration has more than
+ * one. A number takes the key of a Quantity with unit '1', which it equals. None
+ * for an item that is no amount, a FHIR Quantity with a comparator included.
+ */
+function amountKeys(item: TypedValue): readonly string[] {
+  const quantity = hasComparator(item) ? undefined : quantityOperand(item)
+  return quantity === undefined ? [] : quantityEqualityKeys(quantity)
+}
+
+/** The text that decides `=` between two Strings, two Booleans, or two temporals. */
+function textOf({ value }: TypedValue): string {
+  return value instanceof Temporal ? temporalEqualityKey(value) : String(value)
+}
+
+/** The JSON that `itemEquals` compares: a complex item's value, or a valueless primitive's children. */
+function comparedJson(item: TypedValue): unknown {
+  return item.value === undefined ? (item.primitiveElement ?? NO_CHILDREN) : item.value
+}
+
+/** Keys of the JSON that `itemEquals` compares, for the groups of one index. */
+function jsonKeyReader(): KeysOf {
+  const json = new JsonKeys()
+  return item => {
+    const key = json.of(comparedJson(item))
+    return key === undefined ? undefined : [key]
+  }
+}
+
+/** The hash of an item that `itemEquals` may compare as JSON; undefined for any other. */
+function itemHash(item: TypedValue): number | undefined {
+  return item.value === undefined || isComplex(item) ? jsonHash(comparedJson(item)) : undefined
 }
 
 /** Duplicate elimination with `=` semantics: `distinct()`, `|`, `union()`, and `intersect()`. */
@@ -273,46 +324,6 @@ export function distinctItems(input: Iterable<TypedValue>): TypedValue[] {
     distinct.add(item)
   }
   return distinct.items
-}
-
-/**
- * Keys that decide `itemEquals` on their own: two keyed items are equal exactly
- * when they share one. Only a duration has more than one. A number takes the key
- * of a Quantity with unit '1', which it equals. A valueless FHIR primitive takes
- * the canonical JSON key of its `_field` children. Undefined for complex values other than comparator-free
- * FHIR Quantities (which `EqualityIndex` indexes via `complexJsonKey`). A String
- * or Boolean item that holds a string or boolean never reaches it: `EqualityIndex`
- * keeps those by value.
- */
-function equalityKeys(item: TypedValue): readonly string[] | undefined {
-  if (item.value === undefined) {
-    const key = jsonEqualityKey(item.primitiveElement ?? NO_CHILDREN)
-    return key === undefined ? undefined : [`v${key}`]
-  }
-  if (item.value instanceof Temporal) {
-    return [`t${temporalEqualityKey(item.value)}`]
-  }
-  if (hasComparator(item)) {
-    return undefined
-  }
-  const quantity = quantityOperand(item)
-  if (quantity) {
-    return quantityEqualityKeys(quantity)
-  }
-  return undefined
-}
-
-/**
- * Canonical JSON key for a complex item. String- or Boolean-typed items holding
- * an object (invalid data) compare by `===` against each other rather than
- * `jsonEquals`, so they stay unkeyable and fall back to `itemEquals`.
- */
-function complexJsonKey(item: TypedValue): string | undefined {
-  const type = systemTypeOf(item)
-  if (type === SYSTEM_STRING || type === SYSTEM_BOOLEAN) {
-    return undefined
-  }
-  return jsonEqualityKey(item.value)
 }
 
 /**

@@ -3,9 +3,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { evaluate } from '../../api/evaluate.ts'
 import { FhirPathRuntimeError, FhirPathTypeError } from '../../errors.ts'
 import { r4, r4Model } from '../../r4/index.ts'
+import { indexesHolding, UNRELATED } from '../../testing/equality-index.ts'
+import { Temporal } from '../../values/datetime.ts'
 import { Decimal } from '../../values/decimal.ts'
-import { jsonEqualityKey, jsonEquals } from '../../values/json-equality.ts'
-import { EqualityIndex, itemEquals } from './equality.ts'
+import { jsonEquals, JsonKeys } from '../../values/json-equality.ts'
+import { temporalEqualityKey } from '../../values/temporal-compare.ts'
+import type { TypedValue } from '../../values/typed-value.ts'
+import { itemEquals } from './equality.ts'
 
 /** `{}` for empty, `true`/`false` for booleans — mirrors the spec's truth tables. */
 function triLiteral(value: boolean | undefined): string {
@@ -260,10 +264,8 @@ describe('equality (=, !=)', () => {
         expect(runMasked('name.given.intersect(birthDate).count()')).toEqual([1])
         expect(runMasked('name.given.exclude(birthDate).count()')).toEqual([3])
         expect(runMasked('name.given.repeat($this).count()')).toEqual([4])
-        // descendants() keeps valueless primitives at deeper rounds when their `_field` children differ,
-        // and drops ones whose `_field` children match a prior round.
-        expect(runMasked("descendants().where($this.hasValue().not() and id = 'g2').count()")).toEqual([1])
-        expect(runMasked("descendants().where(extension.value = 'unknown').count()")).toEqual([3])
+        // descendants() keeps equal ones: birthDate, gender, and given[0] to given[2].
+        expect(runMasked("descendants().where(extension.value = 'unknown').count()")).toEqual([5])
         // A valueless primitive never equals a complex object with identical JSON.
         expect(evaluate('(birthDate | %obj).count()', masked, { ...options, env: { obj: dar('unknown') } })).toEqual([
           2,
@@ -330,7 +332,7 @@ describe('equality (=, !=)', () => {
         ).toEqual([8_000])
       })
 
-      it('keeps jsonEqualityKey and EqualityIndex aligned with jsonEquals and itemEquals on edge cases', () => {
+      it('keeps JsonKeys and EqualityIndex aligned with jsonEquals and itemEquals on edge cases', () => {
         const samples: unknown[] = [
           {},
           { _a: null },
@@ -356,12 +358,11 @@ describe('equality (=, !=)', () => {
           { a: [null] },
           { a: [false] },
         ]
+        const keys = new JsonKeys()
         for (const a of samples) {
-          const keyA = jsonEqualityKey(a)
-          expect(keyA).toBeTypeOf('string')
+          expect(keys.of(a)).toBeTypeOf('number')
           for (const b of samples) {
-            const keyB = jsonEqualityKey(b)
-            expect(keyA === keyB).toBe(jsonEquals(a, b))
+            expect(keys.of(a) === keys.of(b)).toBe(jsonEquals(a, b))
           }
         }
 
@@ -378,7 +379,7 @@ describe('equality (=, !=)', () => {
           cyclic,
           { _a: [null, { x: [undefined] }] },
         ]) {
-          expect(jsonEqualityKey(unkeyable)).toBeUndefined()
+          expect(keys.of(unkeyable)).toBeUndefined()
         }
 
         // Non-transitive FHIR Quantity ↔ untyped object parity in both insertion orders.
@@ -395,28 +396,57 @@ describe('equality (=, !=)', () => {
         expect(itemEquals(fhirMeters, fhirCentimeters)).toBe(true)
         expect(itemEquals(fhirCentimeters, untypedMeters)).toBe(false)
 
-        const qtyFirst = new EqualityIndex([fhirMeters])
-        expect(qtyFirst.has(untypedMeters)).toBe(true)
-        expect(qtyFirst.has(fhirCentimeters)).toBe(true)
-
-        const untypedFirst = new EqualityIndex([untypedMeters])
-        expect(untypedFirst.has(fhirMeters)).toBe(true)
-        expect(untypedFirst.has(fhirCentimeters)).toBe(false)
+        for (const qtyFirst of indexesHolding(fhirMeters)) {
+          expect(qtyFirst.has(untypedMeters)).toBe(true)
+          expect(qtyFirst.has(fhirCentimeters)).toBe(true)
+        }
+        for (const untypedFirst of indexesHolding(untypedMeters)) {
+          expect(untypedFirst.has(fhirMeters)).toBe(true)
+          expect(untypedFirst.has(fhirCentimeters)).toBe(false)
+        }
 
         // Non-plain object fallback and String-typed object fallback agree in both orders.
         const plainEmpty = { type: 'Object', value: {} }
         const dateObject = { type: 'Object', value: new Date(1) }
-        expect(new EqualityIndex([plainEmpty]).has(dateObject)).toBe(itemEquals(plainEmpty, dateObject))
-        expect(new EqualityIndex([dateObject]).has(plainEmpty)).toBe(itemEquals(dateObject, plainEmpty))
+        for (const index of indexesHolding(plainEmpty)) {
+          expect(index.has(dateObject)).toBe(itemEquals(plainEmpty, dateObject))
+        }
+        for (const index of indexesHolding(dateObject)) {
+          expect(index.has(plainEmpty)).toBe(itemEquals(dateObject, plainEmpty))
+        }
 
         const stringObjA = { type: 'System.String', value: { a: 1 } }
         const stringObjB = { type: 'System.String', value: { a: 1 } }
         const untypedObj = { type: 'Object', value: { a: 1 } }
-        expect(new EqualityIndex([stringObjA]).has(stringObjB)).toBe(false)
-        expect(new EqualityIndex([stringObjA]).has(untypedObj)).toBe(true)
-        expect(new EqualityIndex([untypedObj]).has(stringObjA)).toBe(true)
+        for (const index of indexesHolding(stringObjA)) {
+          expect(index.has(stringObjB)).toBe(false)
+          expect(index.has(untypedObj)).toBe(true)
+        }
+        for (const index of indexesHolding(untypedObj)) {
+          expect(index.has(stringObjA)).toBe(true)
+        }
+
+        // A String that spells the text a date is found by is not that date.
+        const date = Temporal.parseDate('2020-01-01') as Temporal
+        for (const index of indexesHolding({ type: 'System.Date', value: date })) {
+          expect(index.has({ type: 'System.Date', value: Temporal.parseDate('2020-01-01') })).toBe(true)
+          expect(index.has({ type: 'System.String', value: temporalEqualityKey(date) })).toBe(false)
+        }
       })
     })
+  })
+
+  it('EqualityIndex keeps every item it is given, also after a lookup of another', () => {
+    const numbers = [1, 2, 3].map(value => ({ type: 'System.Integer', value }))
+    // JSON holds no undefined array item, so these have no key. They share a hash.
+    const withoutKey = ['a', 'b', 'c'].map(id => ({ type: 'Object', value: { x: [undefined], _x: [{ id }] } }))
+    for (const [held, inserted, missing] of [numbers, withoutKey] as [TypedValue, TypedValue, TypedValue][]) {
+      for (const index of indexesHolding(held)) {
+        expect(index.has(missing)).toBe(false)
+        index.insert(inserted)
+        expect([held, inserted, missing].map(item => index.has(item))).toEqual([true, true, false])
+      }
+    }
   })
 
   it('compares element ids, which ~ ignores (#131)', () => {
@@ -684,6 +714,10 @@ describe('math', () => {
     ['1 / 0', []],
     ['1 div 0', []],
     ['1 mod 0', []],
+    // An Integer has no negative zero.
+    ['0 * -1', [0]],
+    ['-4 mod 2', [0]],
+    ['-1 div 2', [0]],
     ['1.5 + 1', [2.5]],
     ['{} + 1', []],
     ['1 + {}', []],
@@ -894,6 +928,10 @@ describe('membership and union', () => {
   it('keeps a time and a dateTime with the same clock time apart', () => {
     // A time is ordered on 1970-01-01, so only its kind tells it from this dateTime.
     expect(evaluate('(@T10:30 | @1970-01-01T10:30).count()')).toEqual([2])
+    const env = { unrelated: UNRELATED }
+    expect(evaluate('(%unrelated | @T10:30 | @1970-01-01T10:30).count()', undefined, { env })).toEqual([
+      UNRELATED.length + 2,
+    ])
   })
 
   it('keeps apart the items `=` tells apart when a string element holds an object', () => {
@@ -1187,6 +1225,17 @@ describe('a FHIR Quantity with a comparator', () => {
     expect(run(expression)).toEqual(expected)
   })
 
+  it('is found by its JSON, however an index holds it', () => {
+    const bound = (comparator: string): TypedValue => ({
+      type: 'FHIR.Quantity',
+      value: { ...observation.valueQuantity, comparator },
+    })
+    for (const index of indexesHolding(bound('<'))) {
+      expect(index.has(bound('<'))).toBe(true)
+      expect(index.has(bound('>'))).toBe(false)
+    }
+  })
+
   it('stops at the first unmatched item in ~ before touching a later comparator Quantity', () => {
     expect(run("('a' | Observation.value) ~ ('b' | 5 'mg')")).toEqual([false])
     expect(run("('x' | 'a' | Observation.value) ~ ('x' | 'b' | 5 'mg')")).toEqual([false])
@@ -1365,8 +1414,13 @@ describe('duplicates among durations', () => {
     })
     expect(items).toHaveLength(amounts.length * 3)
     for (const a of items) {
+      const indexes = indexesHolding(a.item)
       for (const b of items) {
-        expect(new EqualityIndex([a.item]).has(b.item), `${a.label} and ${b.label}`).toBe(itemEquals(a.item, b.item))
+        const equal = itemEquals(a.item, b.item)
+        expect(
+          indexes.map(index => index.has(b.item)),
+          `${a.label} and ${b.label}`
+        ).toEqual(indexes.map(() => equal))
       }
     }
   })

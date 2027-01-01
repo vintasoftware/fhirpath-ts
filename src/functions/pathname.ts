@@ -19,9 +19,10 @@ registerFunction('pathname', {
   evaluate: (context, input, args, evaluateNode) => {
     const short =
       args.length === 1 && booleanArgument('pathname', evaluateNode(argAt(args, 0), context, input)) === true
+    const anchors = context.pathAnchors()
     const result: TypedValue[] = []
     for (const item of input) {
-      const path = pathOf(context, context.pathAnchors, item, short)
+      const path = pathOf(context, anchors, item, short)
       if (path !== undefined) {
         result.push({ type: SYSTEM_STRING, value: path })
       }

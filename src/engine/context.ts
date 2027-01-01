@@ -319,6 +319,22 @@ export interface Frame {
   hidesIndex?: string
 }
 
+/** An expression-defined function on the call stack, by its `HostExpressionFunction.declaration`. */
+interface RunningFunction {
+  readonly declaration: object
+  readonly caller: RunningFunction | undefined
+}
+
+/** Whether a body of this declaration is running. */
+export function isRunning(context: EvaluationContext, declaration: object): boolean {
+  for (let running = context.running; running !== undefined; running = running.caller) {
+    if (running.declaration === declaration) {
+      return true
+    }
+  }
+  return false
+}
+
 export interface EvaluationContext {
   /** Host services and their answer cache; present only under `evaluateAsync()`. */
   async: AsyncServices | undefined
@@ -329,7 +345,7 @@ export interface EvaluationContext {
    * input, and the input items otherwise. An `env` override of
    * `%rootResource` does not move it.
    */
-  pathAnchors: ReadonlySet<TypedValue>
+  pathAnchors: () => ReadonlySet<TypedValue>
   /** The host's environment variables by name (without the `%`). Values are collections. */
   env: NameTable<TypedValue[]>
   /**
@@ -356,13 +372,11 @@ export interface EvaluationContext {
   /** Host-supplied functions by name; never contains a built-in name (`hostFunctionTable` rejects overrides). */
   functions: NameTable<HostFunction>
   /**
-   * Declarations of the expression-defined functions currently on the call
-   * stack (`HostExpressionFunction.declaration`). One shared Set per evaluation
-   * (context copies keep the reference), so a definition that reaches itself —
-   * directly or through another definition — fails as recursion instead of
-   * overflowing the stack.
+   * The expression-defined functions whose bodies this context runs in, the
+   * innermost first, so a definition that reaches itself — directly or through
+   * another definition — fails as recursion instead of overflowing the stack.
    */
-  activeExpressionFunctions: Set<object>
+  running: RunningFunction | undefined
   /** Regex engine for the matches() family; undefined means the built-in RegExp. */
   regex: RegexEngine | undefined
   /** Sanitizer htmlChecks() also requires to accept the narrative; undefined means none. */
@@ -579,7 +593,7 @@ export function contextOver(settings: ContextSettings): EvaluationContext {
     trace: settings.trace ?? ignoreTrace,
     variables: new VariableScope(),
     functions: settings.tables.functions(),
-    activeExpressionFunctions: new Set(),
+    running: undefined,
     regex: settings.regex,
     narrativeSanitizer: settings.narrativeSanitizer,
     frame: { parent: undefined, thisValue: settings.root, index: undefined, total: undefined },
@@ -660,22 +674,28 @@ export function hostFunctionTable(functions: Record<string, HostFunction>): Name
  */
 export function contextResources(root: TypedValue[]): {
   owner: { resource: TypedValue[]; rootResource: TypedValue[] } | undefined
-  anchors: ReadonlySet<TypedValue>
+  anchors: () => ReadonlySet<TypedValue>
 } {
   if (!root.some(isTypedValue)) {
     const owned = root.every(item => isResourceJson(item.value))
-    return { owner: owned ? { resource: root, rootResource: root } : undefined, anchors: new Set(root) }
+    return { owner: owned ? { resource: root, rootResource: root } : undefined, anchors: once(() => new Set(root)) }
   }
   const owners = root.map(owningResource)
   const owner = owners[0]
   if (owners.every(found => found === undefined)) {
-    return { owner: undefined, anchors: new Set(root.map(topAncestor)) }
+    return { owner: undefined, anchors: once(() => new Set(root.map(topAncestor))) }
   }
   if (owner === undefined || owners.some(found => found?.value !== owner.value)) {
     throw new FhirPathTypeError('The typed input items have different owning resources; evaluate each one separately')
   }
   const rootResource = rootResourceOf(owner)
-  return { owner: { resource: [owner], rootResource: [rootResource] }, anchors: new Set([rootResource]) }
+  return { owner: { resource: [owner], rootResource: [rootResource] }, anchors: once(() => new Set([rootResource])) }
+}
+
+/** Builds a value on the first call and keeps it: most evaluations never ask, and `pathname()` may ask for every item. */
+function once<Value extends object>(build: () => Value): () => Value {
+  let built: Value | undefined
+  return () => (built ??= build())
 }
 
 function topAncestor(value: TypedValue): TypedValue {
@@ -698,6 +718,7 @@ export function bodyContext(
 ): EvaluationContext {
   return {
     ...context,
+    running: { declaration: host.declaration, caller: context.running },
     env: host.env === undefined ? context.env : host.env(context.env, context.model),
     functions: overlaid(context.functions, host.functions),
     frame: { parent: context.frame, thisValue: input, index: undefined, total: undefined },

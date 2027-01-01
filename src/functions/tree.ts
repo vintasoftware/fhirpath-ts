@@ -1,6 +1,5 @@
-import { EqualityIndex } from '../engine/operators/equality.ts'
-import { childValue } from '../fhir/element-origin.ts'
-import { readModelProperty, readPrimitiveMetadata } from '../fhir/model-navigation.ts'
+import { childValue, elementOrigin } from '../fhir/element-origin.ts'
+import { readModelChildren, readPrimitiveMetadata } from '../fhir/model-navigation.ts'
 import type { ModelProvider } from '../model/provider.ts'
 import { toTypedChild, type TypedValue } from '../values/typed-value.ts'
 import { registerFunction } from './registry.ts'
@@ -20,11 +19,7 @@ export function childrenOf(item: TypedValue, model?: ModelProvider): TypedValue[
   if (model && item.type.startsWith(`${model.namespace}.`)) {
     const elements = model.listElements?.(item.type)
     if (elements !== undefined) {
-      const typed: TypedValue[] = []
-      for (const element of elements) {
-        typed.push(...(readModelProperty(model, item, element) ?? []))
-      }
-      return typed
+      return readModelChildren(model, item, elements)
     }
   }
   const result: TypedValue[] = []
@@ -51,34 +46,50 @@ registerFunction('children', {
   evaluate: (context, input) => input.flatMap(item => childrenOf(item, context.model)),
 })
 
+/**
+ * Whether `descendants()` reads the children of an item: a primitive has some
+ * only in its `_field` sibling, and an object inside itself, which host code can
+ * build and JSON cannot hold, has had its children read. `seen` holds the
+ * objects met before this one, so plain JSON never costs a walk up the ancestors.
+ */
+function hasUnreadChildren(item: TypedValue, seen: Set<unknown>): boolean {
+  const { value } = item
+  if (typeof value !== 'object' || value === null) {
+    return item.primitiveElement !== undefined
+  }
+  if (!seen.has(value)) {
+    seen.add(value)
+    return true
+  }
+  for (let origin = elementOrigin(item); origin !== undefined; origin = elementOrigin(origin.parent)) {
+    if (origin.parent.value === value) {
+      return false
+    }
+  }
+  return true
+}
+
 registerFunction('descendants', {
   minArity: 0,
   maxArity: 0,
   evaluate: (context, input) => {
-    // repeat(children()): collect transitively, excluding the input itself. The
-    // dedup granularity differs from repeat() on purpose and is pinned by the
-    // official suites: descendants() keeps `=`-equal siblings produced in the same
-    // round (a batch filter against prior rounds only), where repeat() collapses
-    // them (incremental within-round dedup). They cannot share one closure.
-    //
-    // An item is a duplicate when its value is one seen in a prior round, or it
-    // is `=` to a prior item. The index updates only between rounds, preserving
-    // the batch semantics.
-    const collected = new EqualityIndex()
-    const seenValues = new Set<unknown>()
-    const isDuplicate = (item: TypedValue): boolean =>
-      (item.value !== undefined && seenValues.has(item.value)) || collected.has(item)
-    let current = input.flatMap(item => childrenOf(item, context.model))
-    while (current.length > 0) {
-      const fresh = current.filter(item => !isDuplicate(item))
-      for (const item of fresh) {
-        if (item.value !== undefined) {
-          seenValues.add(item.value)
+    // Every node, level by level, equal nodes included: see "Deviations from the
+    // specification" in docs/conformance.md.
+    const descendants: TypedValue[] = []
+    const seen = new Set<unknown>(input.map(item => item.value))
+    let parents = input
+    while (parents.length > 0) {
+      const next: TypedValue[] = []
+      for (const parent of parents) {
+        for (const child of childrenOf(parent, context.model)) {
+          descendants.push(child)
+          if (hasUnreadChildren(child, seen)) {
+            next.push(child)
+          }
         }
-        collected.insert(item)
       }
-      current = fresh.flatMap(item => childrenOf(item, context.model))
+      parents = next
     }
-    return collected.items
+    return descendants
   },
 })

@@ -169,9 +169,9 @@ makes `~` compare all child properties except `id` elements.
 
 Two names that differ only by an extension on `family` are different names, and
 `distinct()`, `isDistinct()`, `|`, `union()`, `intersect()`, `exclude()`, `in`,
-`contains`, `subsetOf()`, `supersetOf()`, `repeat()`, and `descendants()` keep
-them apart (the official `testComplexEquality19` and `20`). Four differences
-from fhirpath.js remain:
+`contains`, `subsetOf()`, `supersetOf()`, and `repeat()` keep them apart (the
+official `testComplexEquality19` and `20`). Four differences from fhirpath.js
+remain:
 
 - A valued bare primitive compares by its value, as FHIRPath 3.0.0 says for each
   primitive type: `name[0].family = name[1].family` is true when only an
@@ -195,6 +195,16 @@ from fhirpath.js remain:
   can hold, is compared as a child by both engines.
 
 ## Deviations from the specification
+
+`descendants()` returns every descendant node, equal nodes included. FHIRPath
+3.0.0 says that it "returns a collection with all descendant nodes" and also
+calls it "a shorthand for `repeat(children())`", which keeps one of several
+equal items: 30 references to one patient anywhere in a Bundle would count as 1.
+The official suites pass with either reading, and HAPI, Firely, and fhirpath.js
+return every node. For distinct nodes, write `descendants().distinct()`. The
+shorthand written out, `repeat(children())`, gives fewer: it never reads the
+children of a node that it drops, such as the `1000 'mg'` beside an equal
+`1 'g'`, and it fails after 10,000 items.
 
 `union()`, `|`, and `combine()` keep the order of their sources: the input's
 items, then the argument's. FHIRPath 3.0.0 gives `union()` no order, and

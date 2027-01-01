@@ -155,10 +155,12 @@ describe('precompileDtos', { timeout: 60_000 }, () => {
       { id: 'sparse', name: ' ', loud: undefined, hasPhone: false, clinic: 'North', label: '  (sparse)' },
     ])
     // The parser, the evaluator, and the R4 model are in the engine bundle only.
-    expect(interpreted.code).toContain('evaluateNode')
-    expect(compiled.code).not.toContain('evaluateNode')
-    expect(compiled.code).not.toContain('tokenize')
-    expect(compiled.code.length).toBeLessThan(interpreted.code.length / 14)
+    for (const name of ['tokenize', 'evaluateNode', 'ImagingStudy']) {
+      expect(interpreted.code).toContain(name)
+      expect(compiled.code).not.toContain(name)
+    }
+    // Any other part of the engine would show in the size.
+    expect(compiled.code.length).toBeLessThan(interpreted.code.length / 10)
   })
 
   it('redirects engine imports that the build aliases to files', async () => {
