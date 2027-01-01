@@ -15,7 +15,6 @@ import { asNumeric, integerPair } from '../../values/numeric.ts'
 import {
   compareQuantities,
   hasComparator,
-  integerEqualityKey,
   isFhirQuantityType,
   quantitiesEquivalent,
   quantityEqualityKeys,
@@ -24,7 +23,6 @@ import {
 } from '../../values/quantity.ts'
 import { compareTemporal, temporalEqualityKey } from '../../values/temporal-compare.ts'
 import {
-  isInteger32,
   SYSTEM_BOOLEAN,
   SYSTEM_QUANTITY,
   SYSTEM_STRING,
@@ -288,10 +286,6 @@ function isAmount(item: TypedValue, hash: number | undefined): boolean {
  * for an item that is no amount, a FHIR Quantity with a comparator included.
  */
 function amountKeys(item: TypedValue): readonly string[] {
-  // Of the amounts, only an Integer holds a JavaScript number.
-  if (typeof item.value === 'number' && isInteger32(item.value)) {
-    return [integerEqualityKey(item.value)]
-  }
   const quantity = hasComparator(item) ? undefined : quantityOperand(item)
   return quantity === undefined ? [] : quantityEqualityKeys(quantity)
 }

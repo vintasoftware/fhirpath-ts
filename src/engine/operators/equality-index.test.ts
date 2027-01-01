@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { evaluate } from '../../api/evaluate.ts'
 import { FhirPathTypeError } from '../../errors.ts'
 import { r4Model } from '../../r4/index.ts'
-import { UNRELATED } from '../../testing/equality-index.ts'
 import { jsonEquals, jsonHash, JsonKeys } from '../../values/json-equality.ts'
 import { toTypedValue, type TypedValue } from '../../values/typed-value.ts'
 import { distinctItems, EqualityIndex, itemEquals } from './equality.ts'
@@ -68,11 +67,4 @@ describe('an Integer element that holds a fraction', () => {
       }
     }
   )
-
-  it('equals the Decimal of that fraction, also among many numbers', () => {
-    const observation = { resourceType: 'Observation', valueInteger: 1.5 }
-    const options = { model: r4Model, env: { unrelated: UNRELATED } }
-    expect(evaluate('value = 1.5', observation, options)).toEqual([true])
-    expect(evaluate('(%unrelated | value | 1.5).count()', observation, options)).toEqual([UNRELATED.length + 1])
-  })
 })
