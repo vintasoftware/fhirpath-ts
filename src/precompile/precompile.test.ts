@@ -2418,6 +2418,30 @@ describe('classes the compiler refuses', () => {
   })
 
   it.each([
+    ['contained.ofType(Observation).size().ofType(System.Integer)', undefined],
+    ["contained.ofType(Observation).size() < 'b'", undefined],
+    ["contained.ofType(Observation).size() & '!'", '!'],
+  ])('a native function with two result types, on an empty focus: %s', (expression, value) => {
+    const size = (type: string, result: string, fn: (input: unknown[]) => unknown[]) => ({
+      signature: { input: { types: [type] }, result: { types: [result], single: true } },
+      fn,
+    })
+    const overloads = [
+      size('Patient', 'System.Integer', input => [input.length]),
+      size('Observation', 'System.String', () => ['text']),
+    ]
+    const { engine, precompiled } = both(lib => {
+      const base = new lib.FhirPathEngine({ model: lib.r4Model, functions: { size: { overloads } } })
+      class Row extends base.defineView('Patient') {
+        value = this.column(expression as string)
+      }
+      return { Row }
+    })
+    expect(outcome(engine.Row, { resourceType: 'Patient' })).toEqual({ value })
+    expect(outcome(precompiled.Row, { resourceType: 'Patient' })).toEqual({ value })
+  })
+
+  it.each([
     ['date', 'its callerEnv declares %day as date, a type a build does not check a value against'],
     [
       'System.Quantity',
