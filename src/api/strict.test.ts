@@ -223,18 +223,16 @@ describe('strict evaluation', () => {
         ],
       },
     } as const
-    expect(strict.evaluate('safe()', undefined, { functions: safeFunctions })).toEqual(['ok'])
+    expect(strict.evaluate('safe()', undefined, { functions: safeFunctions })).toEqual([])
     expect(strict.evaluate('safe()', { resourceType: 'CustomResource' }, { functions: safeFunctions })).toEqual(['ok'])
 
     expect(
       strict.evaluate('%value.safe()', undefined, { env: { value: undefined }, functions: safeFunctions })
-    ).toEqual(['ok'])
+    ).toEqual([])
     expect(
       strict.evaluate('%value.safe()', undefined, { env: { value: { opaque: true } }, functions: safeFunctions })
     ).toEqual(['ok'])
-    expect(strict.evaluate('%value.safe()', undefined, { vars: { value: [] }, functions: safeFunctions })).toEqual([
-      'ok',
-    ])
+    expect(strict.evaluate('%value.safe()', undefined, { vars: { value: [] }, functions: safeFunctions })).toEqual([])
     expect(
       strict.evaluate('%value.safe()', undefined, {
         vars: { value: [{ type: 'FHIR.CustomResource', value: { resourceType: 'CustomResource' } }] },
@@ -249,7 +247,7 @@ describe('strict evaluation', () => {
           fromEnv: { expression: '%value.safe()', env: { value: undefined } },
         },
       })
-    ).toEqual(['ok'])
+    ).toEqual([])
 
     const declaredOptions: EvaluateOptions = {
       env: { value: observation },
@@ -258,6 +256,9 @@ describe('strict evaluation', () => {
     }
     const declaredMessage = errorMessage(() => strict.evaluate('%value.safe()', undefined, declaredOptions))
     expect(declaredMessage).toContain("Custom function 'safe': Element 'nope' is not defined on FHIR.Observation")
+
+    // Both overloads fit the declared type, and an empty value runs neither.
+    expect(strict.evaluate('%value.safe()', undefined, { ...declaredOptions, env: { value: undefined } })).toEqual([])
 
     const possibleMessage = errorMessage(() =>
       strict.evaluate('opaque().broken()', undefined, {
@@ -273,6 +274,24 @@ describe('strict evaluation', () => {
       })
     )
     expect(possibleMessage).toContain("Custom function 'broken': Element 'nope' is not defined on FHIR.Observation")
+  })
+
+  it('checks a call on an empty value by no overload, whichever is registered first', () => {
+    const overloads = [
+      { expression: "'text'", signature: { input: { types: ['Patient'] } } },
+      { minArity: 1, maxArity: 1, signature: { input: { types: ['Observation'] } }, fn: () => 1 },
+    ]
+    const env = { value: undefined }
+    for (const functions of [{ f: { overloads } }, { f: { overloads: [...overloads].reverse() } }]) {
+      for (const expression of ['f() > 5', '%value.f() > 5', '%value.f(1)', '{}.f(1)']) {
+        expect(strict.evaluate(expression, undefined, { env, functions })).toEqual([])
+      }
+      // A declared type still selects one.
+      const envTypes = { value: { type: 'Observation' } } as const
+      expect(strict.evaluate('%value.f(1)', undefined, { env, envTypes, functions })).toEqual([])
+      expect(() => strict.evaluate('%value.f()', undefined, { env, envTypes, functions })).toThrow('[wrong-arity]')
+      expect(() => strict.evaluate('%value.f(1, 2)', undefined, { env, functions })).toThrow('[wrong-arity]')
+    }
   })
 
   it('selects an overload by a type name that no item of the input has', () => {

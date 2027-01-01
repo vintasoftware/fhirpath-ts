@@ -264,16 +264,16 @@ function single(
       functions: {
         // No signature: the result type is unknown.
         anything: { fn: (input: unknown[]) => input },
-        // Each declaration answers an empty focus differently, so the one that ran shows.
+        // Each declaration gives another text, so the one that ran shows. An empty focus runs neither.
         describe: {
           overloads: [
             {
               signature: { input: { types: ['System.String'] }, result: { types: ['System.String'] } },
-              fn: (input: unknown[]) => [input.length === 0 ? 'no text' : 'text'],
+              fn: () => ['text'],
             },
             {
               signature: { input: { types: ['System.Integer'] }, result: { types: ['System.String'] } },
-              fn: (input: unknown[]) => [input.length === 0 ? 'no number' : 'number'],
+              fn: () => ['number'],
             },
           ],
         },
@@ -529,7 +529,7 @@ const PATIENT_EXPRESSIONS = [
   'name.given(birthDate)',
   'tagged().count()',
   'tagged().first()',
-  // A host function with two declarations: the focus type selects one, and an empty focus the first.
+  // A host function with two declarations: the focus type selects one, and an empty focus none.
   'gender.describe()',
   'multipleBirth.ofType(integer).describe()',
   // A list of one overload
@@ -2395,7 +2395,7 @@ describe('classes the compiler refuses', () => {
     }
   )
 
-  // The engine picks the declaration by the focus, and runs the first one on an empty focus.
+  // The engine picks the declaration by the focus, and runs none on an empty focus.
   it('a call to a name that two DTOs declare', () => {
     const engine = new FhirPathEngine({ model: r4Model })
     class NameDto extends engine.defineDto('HumanName') {
@@ -2414,7 +2414,31 @@ describe('classes the compiler refuses', () => {
     expect(reasons(AddressDto)).toEqual([refusal])
     expect(reasons(Row)).toEqual([refusal])
     expect(outcome(Row, { resourceType: 'Patient', address: [{ city: 'Recife' }] })).toEqual({ value: [1] })
-    expect(outcome(Row, sparse)).toEqual({ value: ['name'] })
+    expect(outcome(Row, sparse)).toEqual({ value: [] })
+  })
+
+  it.each([
+    ['contained.ofType(Observation).size().ofType(System.Integer)', undefined],
+    ["contained.ofType(Observation).size() < 'b'", undefined],
+    ["contained.ofType(Observation).size() & '!'", '!'],
+  ])('a native function with two result types, on an empty focus: %s', (expression, value) => {
+    const size = (type: string, result: string, fn: (input: unknown[]) => unknown[]) => ({
+      signature: { input: { types: [type] }, result: { types: [result], single: true } },
+      fn,
+    })
+    const overloads = [
+      size('Patient', 'System.Integer', input => [input.length]),
+      size('Observation', 'System.String', () => ['text']),
+    ]
+    const { engine, precompiled } = both(lib => {
+      const base = new lib.FhirPathEngine({ model: lib.r4Model, functions: { size: { overloads } } })
+      class Row extends base.defineView('Patient') {
+        value = this.column(expression as string)
+      }
+      return { Row }
+    })
+    expect(outcome(engine.Row, { resourceType: 'Patient' })).toEqual({ value })
+    expect(outcome(precompiled.Row, { resourceType: 'Patient' })).toEqual({ value })
   })
 
   it.each([

@@ -169,11 +169,13 @@ export function specifier(type: string): string {
   return type.startsWith('System.') ? type : typeLocalName(type)
 }
 
-/** The value narrowed to each of its types that `ofType()` can name, which the type of one backbone element is not. */
+/** Whether a type has a name that `ofType()` and a column's `type` can use. The type of a backbone element has none. */
+export const hasName = (type: string): boolean =>
+  type.startsWith('System.') || model.resolveType(specifier(type)) === type
+
+/** The value narrowed to each of its types that has a name. */
 function narrowed({ text, types = [], many }: Focus): Focus[] {
-  return types
-    .filter(type => type.startsWith('System.') || model.resolveType(specifier(type)) === type)
-    .map(type => ({ text: dot(text, `ofType(${specifier(type)})`), types: [type], many }))
+  return types.filter(hasName).map(type => ({ text: dot(text, `ofType(${specifier(type)})`), types: [type], many }))
 }
 
 /** The elements of a value, or the types that `ofType()` narrows a choice element to. */
@@ -384,7 +386,8 @@ export class Writer {
     const typed: (() => Focus)[] = narrowed({ ...focus, text }).map(next => () => next)
     const same: (() => Focus)[] = []
     if (kinds.has('String') || kinds.has('Numeric')) {
-      native.push(() => to('describe()', { types: [STRING], many: true }))
+      const described = [...(kinds.has('String') ? [STRING] : []), ...(kinds.has('Numeric') ? [INTEGER] : [])]
+      native.push(() => to('describe()', { types: described, many: true }))
     }
     if (kinds.has('String')) {
       native.push(() => to('letters()', { types: [STRING], many: true }))

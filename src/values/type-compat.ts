@@ -280,9 +280,10 @@ export type InputResolution<T> = { resolved: T } | { unsatisfied: UnsatisfiedInp
 
 /**
  * Selects the first same-name declaration accepted by the focus. If none fits,
- * the result combines their expected and found types into one error. Unknown or
- * empty focus selects the first declaration; registration prevents ambiguous
- * known focus types.
+ * the result combines their expected and found types into one error. A focus of
+ * unknown type selects the first declaration; registration prevents ambiguous
+ * known focus types. A call on an empty focus is empty when there are several
+ * declarations, so its callers do not use the answer then.
  */
 export function resolveByInput<T>(
   model: ModelProvider | undefined,
