@@ -55,6 +55,10 @@ function evaluateHostFunction(
   context: EvaluationContext,
   input: TypedValue[]
 ): TypedValue[] {
+  // An empty focus has no type to choose a declaration by.
+  if (input.length === 0 && 'overloads' in entry && entry.overloads.length > 1) {
+    return []
+  }
   const host = resolveHostCall(name, entry, context, input)
   if ('ast' in host) {
     if (args.length > 0) {

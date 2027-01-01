@@ -1120,7 +1120,7 @@ class Analyzer {
     }
     this.checkArity(node, arityOf(resolved))
     if (custom !== undefined) {
-      this.checkRecursion(node, custom)
+      this.checkRecursion(node)
     }
     const signature =
       (registered !== undefined ? FUNCTION_SIGNATURES[node.name] : undefined) ?? this.toSignature(custom?.signature)
@@ -1144,6 +1144,11 @@ class Analyzer {
         ordered: singletonOrder(input.single, input.ordered),
       }
     }
+    const known = input.exactTypes ?? input.types
+    if (custom !== undefined && known?.length === 0 && declarations(this.functions, node.name).length > 1) {
+      // An empty focus selects none of several declarations, also a value whose declared type fits one.
+      return singleState([])
+    }
     const expressionResult = this.expressionFunctionResult(node, custom, input, scope)
     if (expressionResult !== undefined) {
       return callResult(expressionResult, this.runtime)
@@ -1153,11 +1158,10 @@ class Analyzer {
 
   /**
    * Reports a call that always recurses. A call inside a body is part of the
-   * call to it, which is the one reported. Only the first declaration of a name
-   * is certain to run, because an empty focus runs it too.
+   * call to it, which is the one reported.
    */
-  private checkRecursion(node: AstNode & { kind: 'call' }, declaration: Declaration): void {
-    if (this.activeExpressionFunctions.size > 0 || declaration !== declarations(this.functions, node.name)[0]) {
+  private checkRecursion(node: AstNode & { kind: 'call' }): void {
+    if (this.activeExpressionFunctions.size > 0) {
       return
     }
     const repeated = certainRecursion(node.name, this.functions)
@@ -1436,21 +1440,23 @@ class Analyzer {
   }
 
   /**
-   * Selects a host declaration from the focus. An empty focus runs the first
-   * one, as `resolveByInput` does. One match keeps its full signature. Several matches are merged conservatively. No match merges their
-   * input types so `checkCallInput` can report one error.
+   * Selects a host declaration from the focus. One match keeps its full
+   * signature. Several matches are merged conservatively. No match merges their
+   * input types so `checkCallInput` can report one error. An empty focus selects
+   * none, and `walkCall` gives its result.
    */
   private declarationFor(name: string, input: StaticState): Declaration | undefined {
     const candidates = declarations(this.functions, name)
-    if (candidates.length <= 1 || input.types?.length === 0) {
+    if (candidates.length <= 1) {
       return candidates[0]
     }
-    if (this.runtime && (input.exactTypes !== undefined || this.model === undefined)) {
+    const exactTypes = input.exactTypes ?? []
+    if (this.runtime && (exactTypes.length > 0 || this.model === undefined)) {
       const resolution = resolveByInput(
         this.model,
         candidates,
         candidate => candidate.signature?.input?.types,
-        input.exactTypes ?? []
+        exactTypes
       )
       return 'resolved' in resolution ? resolution.resolved : mergedDeclaration(candidates)
     }

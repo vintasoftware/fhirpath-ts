@@ -127,10 +127,10 @@ export type HostSingleFunction = HostNativeFunction | HostExpressionFunction
 /**
  * Several functions registered under one name, told apart by the focus each was
  * written for. A call runs the first whose `inputTypes` the focus satisfies (see
- * `resolveHostCall`), so two DTOs may both declare a `displayText` column as
- * long as a CodeableConcept can never be a Coding. Every member must declare
- * `inputTypes` for that to mean anything, which is what `withDtos` (api/dto.ts)
- * checks before it builds one.
+ * `resolveHostCall`), and none of several on an empty focus, so two DTOs may both
+ * declare a `displayText` column as long as a CodeableConcept can never be a
+ * Coding. Every member must declare `inputTypes` for that to mean anything, which
+ * is what `withDtos` (api/dto.ts) checks before it builds one.
  */
 export interface HostOverloadedFunction {
   overloads: readonly HostSingleFunction[]

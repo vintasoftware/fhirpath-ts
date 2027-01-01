@@ -31,6 +31,17 @@ See [RELEASING.md](RELEASING.md) for how a version gets cut and published.
   you sort or change it. A custom model that freezes its lists gets the faster
   `children()` and `descendants()`; its `getElement` answers for those names must
   then stay the same.
+- **Breaking:** a call on an empty focus is empty when several declarations share
+  the name: columns of several DTOs, also one that they inherit from a `base`, or
+  the `overloads` of a function. It ran the first one, for any type of focus. With a
+  `total` of `count()` on Patient and of `status` on Observation,
+  `contained.ofType(Observation).total()` gave `0` without an Observation. A
+  criteria column `known` on both gives empty there, where it gave `false`. A name
+  with one declaration still runs it. To keep the old value, give each column a name
+  of its own, or write what an empty focus gives:
+  `contained.ofType(Patient).exists(known())` is `false` there. The TypeScript types
+  already described the call this way, and a precompiled build could give another
+  value than the engine.
 - Evaluation is faster: 1.5 times on average over the expressions of the test
   suites, and more for `children()`, `descendants()`, `repeat()`, `distinct()`
   on objects and Quantities, unit conversion, and Integer arithmetic. Removing

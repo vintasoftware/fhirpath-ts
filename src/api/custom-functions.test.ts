@@ -331,13 +331,13 @@ describe('custom functions in the analyzer', () => {
     const on = (type: string, expression: string) => ({ expression, signature: { input: { types: [type] } } })
     const functions: Record<string, CustomFunction> = {
       loop: { expression: 'loop()' },
-      // An empty focus runs the first declaration.
+      // An empty focus runs neither declaration.
       endsFirst: { overloads: [on('Patient', 'id'), on('HumanName', 'loop()')] },
       loopsFirst: { overloads: [on('HumanName', 'loop()'), on('Patient', 'id')] },
       through: { expression: 'loopsFirst()' },
     }
     const input = { resourceType: 'Patient', id: 'p' }
-    for (const expression of ['name.endsFirst()', 'loopsFirst()', 'through()']) {
+    for (const expression of ['name.endsFirst()', 'name.loopsFirst()', 'loopsFirst()', 'through()']) {
       expect(analyzeExpression(expression, { model: r4Model, inputType: 'Patient', functions })).toEqual([])
       expect(() => evaluate(expression, input, { model: r4Model, functions })).not.toThrow()
     }
